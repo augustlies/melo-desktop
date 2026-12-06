@@ -88,7 +88,7 @@ try {
   const denoZip = join(temporary, "deno.zip");
   await download(denoUrl, denoZip);
   if (platform === "win32") {
-    run("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command", `Expand-Archive -LiteralPath ${powershellLiteral(denoZip)} -DestinationPath ${powershellLiteral(temporary)} -Force`]);
+    run("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command", `Expand-Archive -Path ${powershellLiteral(denoZip)} -DestinationPath ${powershellLiteral(temporary)} -Force`]);
   } else {
     run("unzip", ["-oq", denoZip, "-d", temporary]);
   }

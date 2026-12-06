@@ -3,10 +3,11 @@
 Status: IN PROGRESS — P0 in progress. Repository started empty (only TASK.md and docs/RESEARCH.md existed). No acceptance item is marked complete until its full stated verification passes.
 
 ## 本轮完成（2026-12-07）
-- 按要求重读 `TASK.md`、`PROGRESS.md` 和 `docs/RESEARCH.md` 第五章 5.1–5.4。继续优先处理 P0.4 CI：sidecar staging 脚本现在会在放入资源目录前实际启动下载来的目标平台 yt-dlp 与 Deno，并核对输出版本，提前检测下载内容损坏、解压遗漏或不可执行问题。Linux x64 实测 staging 成功并分别确认 yt-dlp `2026.12.06`、Deno `2.9.8`。当前会话仍无 `gh`/GitHub token，Actions API 对私有仓库返回 404；也没有 Windows runner，故无法确认历史/本次 Actions 结果及 Windows 分支，P0.4 不勾选。
-- `node --check scripts/fetch-sidecars.mjs` 与完整 sidecar 下载、解压、版本执行验证通过。无新增功能验收项完成；未将 staging 脚本的本地 Linux 验证夸大为 Windows NSIS/CI 通过。
-- 本轮重新完整验证 Linux 可用性：Rust fmt/clippy/test（18 tests）、前端 build/test（2 tests）与 `pnpm tauri build` 均通过，生成 deb/rpm；依赖树检查没有 `openssl-sys`。Cargo 输出预锁定但尚未接入的 `opus-decoder` unused dependency 提示；Vitest 有既存 jsdom canvas 提示，均未导致检查失败。Windows sidecar staging、NSIS 包及安装/音频运行仍待 Actions/Windows 实机验证。
-- 本轮没有实现新的验收功能，P0.1–P2 所有项保持未勾选；上述 CI 访问限制是本轮未能推进 P0.4 验收的阻塞，不把 Linux 本地构建当作 Windows CI 通过。
+- 按 TASK.md 新增的 01:05 交接读取仓库外 `/root/work/md-ci/latest-ci-failure.txt`，基于真实 GitHub Actions 错误修复 P0.4：Windows PowerShell 改用 `Expand-Archive -Path ... -DestinationPath ... -Force`，不再调用不存在的 ZipFileExtensions 三参数重载；Linux Rust job 在 clippy/test 之前安装 pnpm 依赖并 `pnpm build`，保证 Tauri `generate_context!()` 所需 `dist/` 存在。
+- 安装 cargo-xwin、LLVM/LLD 与 MSVC CRT，并通过 `PATH=$HOME/.local/bin:$PATH cargo xwin check --manifest-path src-tauri/Cargo.toml --target x86_64-pc-windows-msvc`。首次交叉检查另发现仓库缺少 Windows 必需的 `src-tauri/icons/icon.ico`；从现有仓库图标 PNG 派生包含 16–256px 六尺寸的 ICO 并纳入版本控制后，Windows MSVC Rust `cargo check` 成功。该检查不是 Windows NSIS 构建或安装测试。
+- Sidecar staging 的 Node 语法检查与 Linux x64 实际下载/执行验证通过（yt-dlp `2026.12.06`、Deno `2.9.8`）。本机没有 `gh`，也没有私有 Actions 授权，故修复后的 Windows runner 与远端 CI 尚不能确认，P0.4 不勾选。
+- 验证通过：`cargo fmt --manifest-path src-tauri/Cargo.toml --check`、`cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets -- -D warnings`、`cargo test --manifest-path src-tauri/Cargo.toml`（18 tests）、`pnpm build`、`pnpm test`（2 tests）、`cargo tree` openssl-sys 门禁及 Windows `cargo xwin check`。Cargo 仍提示验收预锁定但未集成的 `opus-decoder` unused manifest dependency；Vitest 的 jsdom canvas 提示仍存在，不影响通过。
+- 本轮仅修 CI 缺陷与补齐 Windows 图标/本地交叉编译环境，不代表 P0.1–P2 验收完成；所有清单状态维持原样。Linux `pnpm tauri build` 本轮未重跑。
 
 ## 验收清单
 
@@ -91,6 +92,6 @@ Status: IN PROGRESS — P0 in progress. Repository started empty (only TASK.md a
 - P0.3 尚未完成；P0.4 仅已铺设基础 CI/release 工作流，仍未完成验收。所有 P1/P2 项均未开始/未验收。未引入音频测试素材或第三方专有素材，无密钥、Cookie、token，也未添加 LICENSE。
 
 ## 下一轮
-1. 首要解开 P0.4 验收阻塞：在可授权的 GitHub 环境检查 `61fa0e5` 后 Actions 结果，确认 Linux sidecar staging、Clippy/Test 和 Windows sidecar/Deno/NSIS；按真实日志修复并 rerun，绿灯前不勾选。若仍只能在本机操作，则安装 `cargo-xwin`/LLVM 并尝试 Windows MSVC target 编译冒烟，但这不能替代 Windows runner NSIS artifact。
-2. P0.4 有结果后继续 P0.3：评估在线整轨缓冲与 PCM 内存占用，推进可控分块/渐进解码；真实 YTM/B站与声卡播放标待主人实机验证。
+1. 在可授权的 GitHub 环境检查本轮推送提交对应 Actions，确认 Linux clippy/test、Windows sidecar staging 与 NSIS artifact；若失败，按 runner 新日志修复并 rerun。cargo-xwin 的 Windows MSVC `cargo check` 已在本地通过，但不能替代原生 Windows NSIS artifact / 安装验收。
+2. P0.4 远端验证确认后继续 P0.3：评估在线整轨缓冲与 PCM 内存占用，推进可控分块/渐进解码；真实 YTM/B站与声卡播放标待主人实机验证。
 3. P0.2 无边框拖拽、玻璃交互、Playwright 截图仍待验；P0.3 时钟精度、队列欠载/实际设备发声未验证。所有 P1/P2 均未开始。

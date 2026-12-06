@@ -37,3 +37,6 @@
 - 没屏幕可以 apt 装 xvfb，用 xvfb-run 跑 pnpm tauri dev 做运行态冒烟；截图用 Vite preview + Playwright。
 - 尽早把 .github/workflows（Windows NSIS 构建）推上去，让 CI 并行跑起来。
 - （12-07 00:10）GitHub Actions 从 7a3419b 起全红：Windows NSIS 挂在「Download yt-dlp and Deno sidecars」步骤；Rust checks (Linux) 挂在 cargo clippy -D warnings（CI 上多半是 sidecar 二进制缺失或未用依赖告警）。下一轮先修好 CI 再继续功能，CI 绿了才算 P0.4。sidecar 下载要用固定版本 URL、Windows 用 pwsh 或 bash 都行但要写对文件名（带 target triple 后缀）。
+- （12-07 01:05）titan 看不到私有仓库的 Actions 日志，看护会把失败日志放到 /root/work/md-ci/latest-ci-failure.txt（仓库外），先读它再改，别盲修。dcfadb3 的两个真实原因：
+  1. Rust checks (Linux)：clippy 时 tauri::generate_context!() panic——frontendDist "../dist" 不存在。CI 在跑 cargo clippy/test 前要先 pnpm build（或 mkdir -p dist 放个占位 index.html）。
+  2. Windows NSIS：PowerShell 7 里 [System.IO.Compression.ZipFileExtensions]::ExtractToDirectory 三参数重载不存在，deno zip 没解压，后面 copy deno.exe 报 ENOENT。改用 Expand-Archive -Path x.zip -DestinationPath dir -Force，或 tar -xf（Windows 自带 bsdtar）。
