@@ -51,10 +51,6 @@ async function download(url, destination) {
   }
 }
 
-function powershellLiteral(value) {
-  return `'${value.replaceAll("'", "''")}'`;
-}
-
 function run(command, args) {
   const result = spawnSync(command, args, { stdio: "inherit", shell: false, timeout: 15 * 60 * 1000 });
   if (result.error) throw result.error;
@@ -88,7 +84,9 @@ try {
   const denoZip = join(temporary, "deno.zip");
   await download(denoUrl, denoZip);
   if (platform === "win32") {
-    run("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command", `Expand-Archive -Path ${powershellLiteral(denoZip)} -DestinationPath ${powershellLiteral(temporary)} -Force`]);
+    // Expand-Archive currently calls an incompatible .NET overload on hosted
+    // PowerShell 7; Windows' bundled tar handles the release ZIP reliably.
+    run("tar", ["-xf", denoZip, "-C", temporary]);
   } else {
     run("unzip", ["-oq", denoZip, "-d", temporary]);
   }
