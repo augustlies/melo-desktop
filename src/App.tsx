@@ -2,10 +2,12 @@ import { useState } from 'react'
 import {
   AudioLines, Disc3, Heart, Home, Library, ListMusic, MoreHorizontal,
   Pause, Play, Plus, Search, SkipBack, SkipForward, SlidersHorizontal,
-  Volume2, Waves,
+  Volume2, Waves, Sparkles,
 } from 'lucide-react'
 import './App.css'
 import { GlassPlayButton } from './components/glass/GlassPlayButton'
+import { WindowControls } from './components/WindowControls'
+import { useAppearance } from './lib/useAppearance'
 
 const pinned = [
   { title: '晚风收藏', subtitle: '歌单 · 32 首', art: 'art-sunset' },
@@ -24,9 +26,10 @@ export default function App() {
   const [playing, setPlaying] = useState(true)
   const [active, setActive] = useState('首页')
   const [liked, setLiked] = useState(false)
+  const { solid, reducedEffects, toggleAppearance } = useAppearance()
 
   return (
-    <main className="app-shell">
+    <main className="app-shell" data-theme="dark">
       <div className="ambient ambient-one" /><div className="ambient ambient-two" />
       <aside className="sidebar">
         <div className="brand"><span className="brand-mark"><Waves size={19} /></span><span>melo</span></div>
@@ -48,8 +51,8 @@ export default function App() {
 
       <section className="main-view">
         <header className="topbar" data-tauri-drag-region>
-          <div className="breadcrumbs"><span>周五，12月 6日</span><span className="crumb-dot">·</span><span>为你精选</span></div>
-          <div className="top-actions"><button className="icon-button" aria-label="搜索"><Search size={18} /></button><button className="profile"><span className="avatar small">M</span><span>听众</span></button></div>
+          <div className="breadcrumbs" data-tauri-drag-region><span data-tauri-drag-region>你的音乐空间</span><span className="crumb-dot" data-tauri-drag-region>·</span><span data-tauri-drag-region>为你精选</span></div>
+          <div className="top-actions"><button className="appearance-toggle" aria-label="纯色模式" aria-pressed={solid} disabled={reducedEffects} title={reducedEffects ? '已跟随系统减少动态效果设置' : '切换液态玻璃 / 纯色'} onClick={toggleAppearance}><Sparkles size={15} /><span>{solid ? '纯色' : '液态玻璃'}</span></button><WindowControls /></div>
         </header>
         <div className="content-scroll">
           <section className="greeting"><div className="eyebrow"><span className="eyebrow-line" /> YOUR SOUND, YOUR SPACE</div><h1>让音乐，<em>慢下来。</em></h1><p>把此刻的心情，交给下一首歌。</p></section>
@@ -71,7 +74,7 @@ export default function App() {
 
       <div className="player-wrap"><div className="player-bar">
         <div className="now-playing"><span className="cover now-cover art-sunset" /><div className="now-copy"><strong>Sunset Lover</strong><small>Petit Biscuit</small></div><button className={`like-button ${liked ? 'liked' : ''}`} aria-label="喜欢当前歌曲" onClick={() => setLiked(!liked)}><Heart size={16} fill={liked ? 'currentColor' : 'none'} /></button></div>
-        <div className="player-center"><div className="transport"><button aria-label="上一首"><SkipBack size={16} fill="currentColor" /></button><GlassPlayButton label={playing ? '暂停' : '播放'} onClick={() => setPlaying(!playing)}>{playing ? <Pause size={17} fill="currentColor" /> : <Play size={17} fill="currentColor" />}</GlassPlayButton><button aria-label="下一首"><SkipForward size={16} fill="currentColor" /></button></div><div className="timeline"><span>1:24</span><div className="progress"><i /></div><span>3:57</span></div></div>
+        <div className="player-center"><div className="transport"><button aria-label="上一首"><SkipBack size={16} fill="currentColor" /></button><GlassPlayButton solid={solid} label={playing ? '暂停' : '播放'} onClick={() => setPlaying(!playing)}>{playing ? <Pause fill="currentColor" /> : <Play fill="currentColor" />}</GlassPlayButton><button aria-label="下一首"><SkipForward size={16} fill="currentColor" /></button></div><div className="timeline"><span>1:24</span><div className="progress"><i /></div><span>3:57</span></div></div>
         <div className="player-right"><button className="icon-button queue-button" aria-label="播放队列"><ListMusic size={17} /></button><Volume2 size={17} /><div className="volume"><i /></div></div>
       </div></div>
     </main>

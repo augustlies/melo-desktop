@@ -26,6 +26,17 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - run: pnpm build
       - run: pnpm test
+      - name: Install Chromium for browser acceptance tests
+        run: pnpm exec playwright install --with-deps chromium
+      - run: pnpm test:e2e
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: melo-browser-evidence
+          path: |
+            docs/screenshots/*.png
+            test-results/
+          retention-days: 7
 
   rust-linux:
     name: Rust checks (Linux)
@@ -38,7 +49,8 @@ jobs:
           sudo apt-get install -y \
             build-essential curl file libasound2-dev libdbus-1-dev libgtk-3-dev \
             libayatana-appindicator3-dev librsvg2-dev libwebkit2gtk-4.1-dev \
-            libpipewire-0.3-dev libxdo-dev pkg-config unzip
+            libpipewire-0.3-dev libxdo-dev pkg-config unzip \
+            xvfb openbox xdotool x11-utils scrot fonts-noto-cjk
       - uses: pnpm/action-setup@v4
         with:
           version: 10
@@ -59,6 +71,16 @@ jobs:
       - run: cargo fmt --manifest-path src-tauri/Cargo.toml --check
       - run: cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets -- -D warnings
       - run: cargo test --manifest-path src-tauri/Cargo.toml
+      - name: Native Linux window and database acceptance
+        run: pnpm test:desktop
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: melo-native-linux-evidence
+          path: |
+            docs/screenshots/p0-native-linux.png
+            test-results/native-failure.png
+          retention-days: 7
       - name: Ensure OpenSSL is not in the dependency graph
         run: |
           if cargo tree --manifest-path src-tauri/Cargo.toml | grep -q openssl-sys; then

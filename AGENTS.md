@@ -26,3 +26,23 @@ pnpm test
 ```
 
 For desktop changes also run `pnpm tauri dev` / `pnpm tauri build` where the host dependencies permit. Add tests for behavior, not merely snapshots. Keep Linux screenshot evidence under `docs/screenshots/`; mark tests requiring Windows, audio hardware, or live credentials as pending owner verification rather than claiming them complete.
+
+Browser acceptance: run `pnpm build && pnpm test:e2e` after installing Playwright Chromium. Native Linux acceptance: `pnpm test:desktop` launches `pnpm tauri dev` on its own Xvfb/Openbox/D-Bus session with temporary app data; it needs xvfb, openbox, xdotool, x11-utils, and scrot. Never run this driver on an existing desktop display. Keep Rust build output out of the Vite file watcher.
+
+## Acceptance checklist (research chapter 5.4)
+
+Check an item only with recorded evidence in `PROGRESS.md`. Hardware/live-account checks remain pending owner verification; do not block subsequent implementation on those checks.
+
+- [x] P0.1 Tauri 2, React/TypeScript/Vite, Tailwind 4 and glisse toolchain; glisse skill installed; pinned Rust audio/SQLite/rustls dependencies, no openssl-sys.
+- [x] P0.2 Linux `pnpm tauri dev`: frameless drag region, floating glisse playback control, full research library schema initialized with WAL. Screenshot and pointer-driven native window evidence recorded. Legacy prototype V1 upgrades to schema 2 without losing tracks.
+- [ ] P0.3 Bundled yt-dlp + JS runtime: search/resolve YTM WebM Opus, Bilibili DASH and local FLAC/MP3; native decode, play/pause/switch/seek without Opus panic. Audio hardware/live sources pending.
+- [ ] P0.4 Windows release/CI NSIS installer, actual Windows 10/11 installation/startup/WASAPI playback. CI artifact exists; owner verification pending.
+- [ ] P1.1 Envelope credential vault: keyring 32-byte key + AES-256-GCM file; >4,000-byte Windows Cookie restart round-trip.
+- [ ] P1.2 Independent YTM WebView login/manual Cookie fallback; Spotify BYOK PKCE loopback login and saved tracks/playlist ISRC sync.
+- [ ] P1.3 Spotify/YTM/Bilibili/CSV/M3U playlist import; lazy matching, duration/version filtering tests, background matching and automatic source fallback.
+- [ ] P1.4 ListenBrainz lookup/radio; optional Last.fm/LLM interfaces; tested cooldown/skip penalties, 70/30 queues and artist spacing.
+- [ ] P1.5 Full JSON/CSV/M3U8 export/import and SQLite restore of playlists, likes, bans and history; exclude credentials/audio.
+- [ ] P2.1 Pin/reorder Speed Dial, HCT palette worker, 2,000-track virtualized scrolling, layered effects and glass/solid appearance.
+- [ ] P2.2 Local → TTML/YRC → LRCLIB → YTM lyrics, independent rAF word clock with no React renders during word progression.
+- [ ] P2.3 souvlaki SMTC/MPRIS metadata, position and local PNG artwork; Windows Snap Layout/multiple DPI owner verification.
+- [ ] P2.4 ReplayGain/EBU R128, gapless/rubato; rustypipe/BotGuard with yt-dlp fallback; OpenSubsonic/HTTP/plugin providers and private GitHub/WebDAV metadata sync.

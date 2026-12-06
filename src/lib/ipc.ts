@@ -1,7 +1,16 @@
 import { invoke } from '@tauri-apps/api/core'
 import { listen, type UnlistenFn } from '@tauri-apps/api/event'
+import { getCurrentWindow } from '@tauri-apps/api/window'
 
 let requestSequence = 0
+
+export const isDesktop = () => '__TAURI_INTERNALS__' in window
+export type WindowAction = 'minimize' | 'toggleMaximize' | 'close'
+
+export async function controlWindow(action: WindowAction): Promise<void> {
+  if (!isDesktop()) return
+  await getCurrentWindow()[action]()
+}
 
 export interface AppStatus {
   requestId: number

@@ -1,6 +1,16 @@
 # 施工进度 / Handoff
 
-Status: IN PROGRESS — P0 in progress. Repository started empty (only TASK.md and docs/RESEARCH.md existed). No acceptance item is marked complete until its full stated verification passes.
+Status: IN PROGRESS — P0.1/P0.2 已验收，继续 P0.3。Windows NSIS CI 已产出安装包；Windows 实机/真实账号/音频硬件验证仍待主人进行。
+
+## 本轮完成（2026-12-07，北京时间：P0.1/P0.2 验收）
+- 先读取 TASK.md、PROGRESS.md、RESEARCH 第五章及当前 Actions：最近三次（截至 `47680277037`）均全绿，未继续盲修已有 CI。通过 skill-installer 从 `0kzh/glisse/skills/glisse` 安装并阅读官方 glisse 指南（与报告要求的 skills 安装来源相同），依据实际 API 使用 `size="sm"`、`icon` 和 `--lg-*` 变量，移除直接覆盖玻璃按钮材质的样式。P0.1 是依赖/工具链验收，不因 Opus 尚未接入而继续挂起；Opus 实播属于 P0.3。
+- 完成无边框窗口的最小化、最大化/还原、关闭按钮及对应最小权限；原生操作统一通过 `src/lib/ipc.ts`。修正标题栏子元素拖拽标记，预览模式禁用原生窗口按钮，错误可重试且操作序号阻止旧错误覆盖新状态。
+- 增加玻璃/纯色切换与本地持久化，跟随系统减少动态/透明效果自动降级；纯色模式卸载 glisse 按钮效果、停止背景模糊，保留键盘操作。滚动区加 CSS containment，900×600 最小窗口不再把播放条挤出窗口；Vite 忽略 Rust 构建目录且端口冲突时明确失败。
+- 原生运行检查发现旧 V1 只有 `schema_migrations/tracks` 两张骨架表，与研究 5.2 不符。新增 `002_library_schema.sql` 补齐全部九张业务表与索引，并事务迁移旧曲目、音源路径、时长与时间戳。旧 V1 保留为历史迁移，当前 user_version=2；每个连接启用 WAL、foreign_keys、synchronous=NORMAL 和 busy_timeout。测试覆盖旧库保留、重复初始化、外键拒绝孤儿、唯一约束、级联清理、未来版本拒绝降级。
+- 新增 `pnpm test:desktop`：独立 Xvfb + Openbox + D-Bus + 临时 XDG 数据/配置目录启动真实 `pnpm tauri dev`，通过 xdotool 真正拖动窗口、点击最大化/还原/最小化/关闭，查询实际生成 SQLite 的表、schema=2 与 WAL；所有这些验收通过。没有接触现存显示会话/其他服务。GTK/Xvfb 的标题栏双击最大化实验未通过，保留已验证的自定义最大化按钮，不宣称双击验证成功；后续 Windows/Snap Layout 验证需关注该行为。
+- 新增 3 项 Playwright Chromium 行为验收（玻璃/纯色持久化、键盘播放按钮、系统偏好动态切换、最小窗口与滚动可达性）；Vitest 修正跨测试残留的 DOM，增加窗口命令/失败/过期错误及纯色交互测试。保存并目视核对 `docs/screenshots/p0-home-glass.png`、`p0-home-solid.png`、`p0-native-linux.png`。尚未实现的曲库/播放/歌词/设置页不伪造截图。
+- CI 纳入 Chromium 浏览器验收与独立 Linux 原生窗口验收，上传对应截图/失败证据；README 补齐中英双语桌面构建及验证命令，并明确 UI 仍为演示数据、尚未与音频 IPC 打通。AGENTS.md 补入研究要求的 P0→P2 验收清单，P0.1/P0.2 勾选。
+- 本地已通过：Rust fmt/Clippy、23 项 Rust tests、`pnpm build`、7 项 Vitest、3 项 Chromium tests、`pnpm test:desktop`、`pnpm tauri build`（deb/rpm），依赖树无 openssl-sys/FFmpeg；Windows MSVC `cargo xwin check` 也通过。保留既存 `opus-decoder` 未使用 manifest 提示与 jsdom canvas 提示，均非失败。推送后继续检查本轮 CI，不以本地通过冒充远端成功。
 
 ## 本轮完成（2026-12-07）
 - 继续 P0.3 音频解码安全性：整曲解码原先没有 PCM 输出上限，512 MiB 的在线压缩音频可能膨胀成远大于输入的内存占用。本轮为 Symphonia 解码增加 512 MiB f32 PCM 上限，在追加每个 packet 解码结果前以 checked arithmetic 预检并返回明确的 `PcmLimitExceeded` 错误；限制同时覆盖本地文件与在线流，未触及 Tauri IPC/引擎锁行为。新增低额度上限拒绝与边界额度成功测试。
@@ -16,8 +26,8 @@ Status: IN PROGRESS — P0 in progress. Repository started empty (only TASK.md a
 ## 验收清单
 
 ### P0 — 工程骨架、原生音频与双端构建
-- [ ] P0.1 Tauri 2 + React/TypeScript/Vite + Tailwind v4 + glisse toolchain; Rust dependencies pinned/checked, no openssl-sys.
-- [ ] P0.2 Linux Tauri dev launch, frameless drag region, floating glass player, SQLite V1 WAL initialization.
+- [x] P0.1 Tauri 2 + React/TypeScript/Vite + Tailwind v4 + glisse toolchain/skill; Rust dependencies pinned/checked, no openssl-sys.
+- [x] P0.2 Linux Tauri dev launch, pointer-verified frameless drag/window controls, floating glass control with solid fallback, complete library schema/WAL (legacy V1 → schema 2), Chromium/native screenshots.
 - [ ] P0.3 yt-dlp + JS runtime packaging; YTM/Bilibili/local decode and native play/pause/seek checks.
 - [ ] P0.4 Windows release workflow and NSIS CI artifact; Windows installation/audio owner verification pending.
 
@@ -98,6 +108,7 @@ Status: IN PROGRESS — P0 in progress. Repository started empty (only TASK.md a
 - P0.3 尚未完成；P0.4 仅已铺设基础 CI/release 工作流，仍未完成验收。所有 P1/P2 项均未开始/未验收。未引入音频测试素材或第三方专有素材，无密钥、Cookie、token，也未添加 LICENSE。
 
 ## 下一轮
-1. CI run `47677782468` 已全绿，继续在每个推送后用 `gh run list -R augustlies/melo-desktop` 检查；Windows installer artifact 已下载核对，Windows 实机安装/WASAPI 验证待主人进行。cargo-xwin 的 Windows MSVC `cargo check` 已通过，不替代实机验收。
-2. 继续 P0.3，评估分块/渐进式解码（避免在线流整轨缓冲与 PCM 双份内存）；优先补可注入的解码超限/格式样本测试，再决定架构改造。真实 YTM/B站与声卡播放标待主人实机验证。
-3. P0.2 无边框拖拽、玻璃交互、Playwright 截图仍待验；P0.3 时钟精度、队列欠载/实际设备发声未验证。所有 P1/P2 均未开始。
+1. 继续 P0.3：目前 App 仍是演示曲目与本地 UI 播放开关，必须将搜索/本地导入、音频加载和 Ready/Error/Finished 事件真正接入界面，再验收点播/暂停/切歌/Seek；所有 invoke/listen 留在 ipc.ts，增加防旧请求覆盖的序号。
+2. 音频重点：接入 opus-decoder（当前只锁定未使用，YTM WebM Opus 不能据此声称能解码）；评估渐进/分块解码替代整轨下载 + 整轨 PCM。加入不依赖声卡的引擎输出注入/空设备，验证暂停、seek、切歌取消与时钟/队列尾部排空；现有时钟只基于入队进度，尚不准确。
+3. 真实 YTM/B站解析、Windows 安装/WASAPI 与真实耳朵听音继续标待主人实机验证，不阻塞其他代码建设。P0.4 Windows NSIS artifact 已有全绿证据；每次推送用 gh 检查最新 CI。标题栏双击在 GTK/Xvfb 未验收，最大化按钮已验收；Windows Snap Layout 留待 P2.3。
+4. P0.1/P0.2 本轮已完成；P1/P2 尚未开始。P2.1 已有基础纯色切换，但 Speed Dial 持久化排序、palette worker、2,000 首虚拟列表与其余页面截图仍需完整施工。

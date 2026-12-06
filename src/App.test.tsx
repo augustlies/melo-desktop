@@ -12,10 +12,27 @@ describe('home player shell', () => {
 
   it('toggles playback and likes the current track', () => {
     render(<App />)
-    fireEvent.click(screen.getAllByRole('button', { name: '暂停' })[0])
-    expect(screen.getAllByRole('button', { name: '播放' })).toHaveLength(1)
-    const likeButtons = screen.getAllByRole('button', { name: '喜欢当前歌曲' })
-    fireEvent.click(likeButtons[1])
-    expect(likeButtons[1]).toHaveClass('liked')
+    fireEvent.click(screen.getByRole('button', { name: '暂停' }))
+    expect(screen.getByRole('button', { name: '播放' })).toBeInTheDocument()
+    const likeButton = screen.getByRole('button', { name: '喜欢当前歌曲' })
+    fireEvent.click(likeButton)
+    expect(likeButton).toHaveClass('liked')
+  })
+
+  it('persists solid mode and keeps playback controls available without glisse effects', () => {
+    const view = render(<App />)
+    fireEvent.click(screen.getByRole('button', { name: '纯色模式' }))
+    expect(document.documentElement).toHaveAttribute('data-perf', 'low')
+    expect(screen.getByRole('button', { name: '暂停' })).toHaveClass('solid-play-button')
+    fireEvent.click(screen.getByRole('button', { name: '暂停' }))
+    expect(screen.getByRole('button', { name: '播放' })).toBeInTheDocument()
+    view.unmount()
+    render(<App />)
+    expect(screen.getByRole('button', { name: '纯色模式' })).toHaveAttribute('aria-pressed', 'true')
+  })
+
+  it('disables native window controls in browser preview', () => {
+    render(<App />)
+    expect(screen.getByRole('button', { name: '关闭窗口' })).toBeDisabled()
   })
 })
