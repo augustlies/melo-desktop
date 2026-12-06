@@ -29,8 +29,12 @@ Status: IN PROGRESS — P0 in progress. Repository started empty (only TASK.md a
 - 实现 SQLite V1 初始迁移：应用数据目录自动建库、WAL、foreign keys、schema version 与幂等初始化；加入临时文件数据库测试。
 - 新建独占前端边界 `src/lib/ipc.ts` 与带 request ID 的原生 `app_status` command。未让组件直接调用 Tauri API。
 - 为项目 `.gitignore` 添加 Rust 构建产物与生成目录忽略项。
+- 本轮继续 P0.1：锁定 `symphonia 0.6.1`（AAC/FLAC/MP3/Ogg/Vorbis/WAV 等）、`opus-decoder 0.1.1`、`cpal 0.18.0`（Linux PipeWire/PulseAudio）、`stream-download 0.16.1`（关闭默认 TLS，启用 rustls）及 `tauri-plugin-shell 2.6.0`；注册 shell 插件。更新并提交 Cargo.lock。
+- 为补齐本机音频构建环境安装 ALSA、PipeWire、PulseAudio 开发头文件。后续运行检查可成功编译上述依赖。
 
 ## 验证与环境情况
+- `cargo check --manifest-path src-tauri/Cargo.toml`: 通过（包含本轮新加的 Rust 音频、rustls 流下载与 shell 插件依赖）。
+- `cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets -- -D warnings`: 通过；Cargo 额外提示四个尚未进入 Rust 模块的新增依赖暂未被 crate 引用，待音频模块落地时消除。
 - `cargo test --manifest-path src-tauri/Cargo.toml`: 通过，1 个 SQLite 初始化测试。
 - `cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets -- -D warnings`: 通过。
 - `cargo tree --manifest-path src-tauri/Cargo.toml`: 无 `openssl-sys`；当前仅 SQLite/Tauri 基础依赖，还未加入音频/网络/Sidecar 依赖。
@@ -44,6 +48,6 @@ Status: IN PROGRESS — P0 in progress. Repository started empty (only TASK.md a
 - P0.3/P0.4 与所有 P1/P2 项均未开始/未验收。未引入音频测试素材或第三方专有素材，无密钥、Cookie、token，也未添加 LICENSE。
 
 ## 下一轮
-1. 继续 P0.1：核对可用 crate 版本和特性，加入要求的原生音频依赖与 tauri-plugin-shell（保持 rustls/无 OpenSSL）；Cargo tree 审查后跑 Clippy/test。
+1. 继续 P0.1/P0.3：落地 Rust audio 模块基础（Symphonia 解码测试、CPAL 输出边界、命令通道），让当前锁定的音频依赖真实进入实现；检查 Opus 解码桥接方式，避免误以为 `opus-decoder` 自动集成进 Symphonia。
 2. 继续 P0.2：把 glisse 组件限制在 `src/components/glass/` 并用于底部悬浮播放条，完善拖动 CSS/按钮权限；尝试 Tauri dev 并记录 GUI 环境限制。
 3. 此后按序做 yt-dlp/JS runtime sidecar 与 Windows CI/release；未通过完整验收的 checklist 一律保持未勾选。
