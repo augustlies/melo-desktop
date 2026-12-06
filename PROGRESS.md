@@ -44,7 +44,7 @@ Status: IN PROGRESS — P0 in progress. Repository started empty (only TASK.md a
 - `cargo tree --manifest-path src-tauri/Cargo.toml`: 无 `openssl-sys`（已包含音频、rustls 流下载及 Tauri shell 依赖）。
 - `pnpm build`: 通过；`pnpm test`: 通过（1 file, 2 tests）。首次接入 glisse 时测试暴露 jsdom 缺少 `ResizeObserver`/`matchMedia`，已通过测试环境 polyfill 修复；渲染仍会输出 jsdom 未实现 canvas `getContext` 的提示，不影响两项测试通过。
 - `pnpm tauri build`: 通过，生成 Debian 和 RPM 安装包。初始默认 AppImage 打包因缺少工具所需方形图标失败；暂把 Linux targets 收敛到可成功生成的 deb/rpm。
-- 本机没有屏幕/桌面会话，也没有声卡；`pnpm tauri dev` 运行态、拖拽/玻璃控件、Playwright 截图与真实音频仍未验证。Windows release/CI 还未创建和执行，Windows 安装及 WASAPI 待主人实机验证。
+- 本机没有物理屏幕/桌面会话；使用 `timeout 45s xvfb-run -a pnpm tauri dev` 冒烟通过：Vite ready、Tauri Rust app 编译完成并启动，进程持续运行至预期 timeout（124）后终止。该方式只证明启动无崩溃，不验证视觉/拖拽/玻璃交互；Playwright 截图仍未做。无声卡，CPAL 真实输出、Windows release/CI 及 WASAPI 仍未验证，Windows 安装待主人实机验证。
 
 ## 决策 / 坑
 - 本轮 Symphonia 编译验证暴露其 0.6.1 API 与旧示例不同（AudioDecoderOptions、AudioCodecParameters、TrackType、`next_packet() -> Option<Packet>`），实现已适配实际锁定依赖；单测通过。解码器目前整段解码到内存，适用于确定性验证/原型，不作为长音频实时流播放方案；本轮建立 CPAL 有界输出队列，但还未实现播放命令线程与 decoder -> output 管线。
