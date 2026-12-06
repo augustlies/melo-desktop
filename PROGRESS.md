@@ -24,25 +24,26 @@ Status: IN PROGRESS — P0 in progress. Repository started empty (only TASK.md a
 - [ ] P2.4 ReplayGain/gapless/resampling, rustypipe fallback, OpenSubsonic, plugin/sync options.
 
 ## 本轮完成
-- Read TASK.md, this initially absent PROGRESS.md (created), and `docs/RESEARCH.md` chapter 5.1–5.4 as required.
-- Scaffolded the initial React/Vite web preview: simplified Chinese Melo-style home screen, pinned Speed Dial cards, sample track list, sidebar and floating player controls; responsive/reduced-motion/low-perf CSS baseline.
-- Added Tailwind CSS v4/Vite integration, Vitest + Testing Library setup, and initial home/player interaction tests.
-- Added AGENTS.md architecture/security/check instructions and bilingual README build notes. Glisse is installed but not imported yet; by design future usage must live only under `src/components/glass/`.
+- 按要求重读 `TASK.md`、`PROGRESS.md` 与 `docs/RESEARCH.md` 第五章 5.1–5.4，沿 P0 顺序推进。
+- 配置 Rust stable 1.100.1、Clippy 与 Debian Tauri 构建依赖；添加 Tauri v2 CLI 和单 crate `src-tauri/` Rust package、Tauri 配置、无边框主窗 capability 与应用图标。
+- 实现 SQLite V1 初始迁移：应用数据目录自动建库、WAL、foreign keys、schema version 与幂等初始化；加入临时文件数据库测试。
+- 新建独占前端边界 `src/lib/ipc.ts` 与带 request ID 的原生 `app_status` command。未让组件直接调用 Tauri API。
+- 为项目 `.gitignore` 添加 Rust 构建产物与生成目录忽略项。
 
 ## 验证与环境情况
-- `pnpm build`: passed.
-- `pnpm test`: passed (1 file, 2 tests). Initial runs caught duplicated accessible controls; selectors were corrected.
-- Committed as `142aa01` (`feat: scaffold Melo desktop web preview`) and pushed to `origin/main`.
-- Rust toolchain: unavailable; `rustup` reports no default toolchain selected. Therefore Cargo checks, Tauri commands/build, audio checks, screenshot capture, cargo-xwin, and CI/release validation are not done.
-- The homepage is a static UI preview only; sample playback controls do not yet produce audio. No native backend or Windows CI has been created.
-- No secrets, cookies, media assets copied from reference projects, or license file added.
+- `cargo test --manifest-path src-tauri/Cargo.toml`: 通过，1 个 SQLite 初始化测试。
+- `cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets -- -D warnings`: 通过。
+- `cargo tree --manifest-path src-tauri/Cargo.toml`: 无 `openssl-sys`；当前仅 SQLite/Tauri 基础依赖，还未加入音频/网络/Sidecar 依赖。
+- `pnpm build` 与 `pnpm test`: 通过（1 file, 2 tests）。
+- `pnpm tauri build`: 通过，生成 Debian 和 RPM 安装包。初始默认 AppImage 打包因缺少工具所需方形图标失败；暂把 Linux targets 收敛到可成功生成的 deb/rpm。
+- 本机没有屏幕/桌面会话，也没有声卡；`pnpm tauri dev` 运行态、拖拽/玻璃控件、Playwright 截图与真实音频仍未验证。Windows release/CI 还未创建和执行，Windows 安装及 WASAPI 待主人实机验证。
 
-## Decisions / pitfalls
-- Start with browser-previewable frontend shell before Tauri/Rust because the repository had no implementation and this host has no configured Rust toolchain.
-- Drawn gradients are used instead of bundled album art to avoid unlicensed third-party content. Real palette extraction remains for P2.
-- Do not mark unverified requirements complete. Establish toolchain and native scaffold as the next P0 step.
+## 决策 / 坑
+- 配置了 Rust stable 并装齐 Linux WebKitGTK 4.1、librsvg 等 Tauri 开发依赖，已消除上一轮 Rust 未配置的阻塞。
+- 暂不勾选 P0.1 / P0.2：依赖锁定清单（symphonia/cpal/opus/stream-download/shell plugin）、glisse 使用边界内的浮动播放器接入与 Linux GUI dev 验证仍未完成；数据库建库本身具备自动化验证。
+- P0.3/P0.4 与所有 P1/P2 项均未开始/未验收。未引入音频测试素材或第三方专有素材，无密钥、Cookie、token，也未添加 LICENSE。
 
 ## 下一轮
-1. Rerun `pnpm test` and `pnpm build`; fix until both pass.
-2. Install/configure Rust stable if the environment permits, then add Tauri v2 CLI/backend and SQLite V1 migration/WAL initialization.
-3. Implement the exclusive IPC module and core native command; continue P0.1/P0.2. Maintain screenshots under `docs/screenshots/` once Playwright/Chromium is installed.
+1. 继续 P0.1：核对可用 crate 版本和特性，加入要求的原生音频依赖与 tauri-plugin-shell（保持 rustls/无 OpenSSL）；Cargo tree 审查后跑 Clippy/test。
+2. 继续 P0.2：把 glisse 组件限制在 `src/components/glass/` 并用于底部悬浮播放条，完善拖动 CSS/按钮权限；尝试 Tauri dev 并记录 GUI 环境限制。
+3. 此后按序做 yt-dlp/JS runtime sidecar 与 Windows CI/release；未通过完整验收的 checklist 一律保持未勾选。
