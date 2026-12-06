@@ -1,6 +1,8 @@
+import { createWriteStream } from "node:fs";
 import { chmod, copyFile, mkdir, mkdtemp, rm, stat } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { pipeline } from "node:stream/promises";
 import { spawnSync } from "node:child_process";
 
 const platform = process.platform;
@@ -18,24 +20,35 @@ const outputDir = join("src-tauri", "sidecars");
 const temporary = await mkdtemp(join(tmpdir(), "melo-sidecars-"));
 
 async function download(url, destination) {
-  const curl = platform === "win32" ? "curl.exe" : "curl";
+  const attempts = 4;
   console.log(`Downloading ${url}`);
-  run(curl, [
-    "--fail",
-    "--location",
-    "--retry",
-    "3",
-    "--retry-all-errors",
-    "--connect-timeout",
-    "30",
-    "--user-agent",
-    "melo-desktop-build",
-    "--output",
-    destination,
-    url,
-  ]);
-  const { size } = await stat(destination);
-  if (size === 0) throw new Error(`Download ${url}: empty response`);
+  for (let attempt = 1; attempt <= attempts; attempt += 1) {
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(new Error("download timed out")), 15 * 60 * 1000);
+    try {
+      const response = await fetch(url, {
+        redirect: "follow",
+        headers: { "user-agent": "melo-desktop-build" },
+        signal: controller.signal,
+      });
+      if (!response.ok || !response.body) {
+        throw new Error(`HTTP ${response.status} ${response.statusText}`);
+      }
+      await pipeline(response.body, createWriteStream(destination), { signal: controller.signal });
+      const { size } = await stat(destination);
+      if (size === 0) throw new Error("empty response");
+      return;
+    } catch (error) {
+      await rm(destination, { force: true });
+      if (attempt === attempts) {
+        throw new Error(`Download ${url} failed after ${attempts} attempts: ${error}`);
+      }
+      console.warn(`Download attempt ${attempt}/${attempts} failed: ${error}; retrying`);
+      await new Promise((resolve) => setTimeout(resolve, attempt * 1000));
+    } finally {
+      clearTimeout(timeout);
+    }
+  }
 }
 
 function powershellLiteral(value) {
