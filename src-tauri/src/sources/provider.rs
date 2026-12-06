@@ -226,6 +226,7 @@ mod tests {
                 platform: "csv".into(),
                 origin_id: None,
                 tracks: vec![ImportTrack {
+                    loved: false,
                     title: "Song".into(),
                     artist: "Artist".into(),
                     album: None,

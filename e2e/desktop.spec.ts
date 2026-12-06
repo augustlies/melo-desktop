@@ -8,7 +8,7 @@ test('library preview shows import routes without enabling native file or accoun
   await expect(page.getByLabel('歌单链接')).toBeDisabled()
   await page.getByLabel('筛选曲库').fill('Tycho')
   await expect(page.getByRole('group', { name: 'A Walk - Tycho' })).toBeVisible()
-  await expect(page.getByRole('group')).toHaveCount(1)
+  await expect(page.getByRole('group', { name: / - / })).toHaveCount(1)
   await page.getByLabel('筛选曲库').clear()
   expect(await page.locator('.content-scroll [data-glisse-backdrop]').count()).toBe(0)
   await page.screenshot({ path: 'docs/screenshots/p1-library.png' })
@@ -25,6 +25,7 @@ test('library import UI with an explicitly simulated IPC backend', async ({ page
       metadata: { currentWindow: { label: 'main' } }, transformCallback: () => 1,
       invoke: async (command: string, args: Record<string, unknown>) => {
         if (command === 'plugin:event|listen') return 1
+        if (command === 'metadata_restore_pending') return { requestId: args.requestId, data: null }
         if (command === 'library_read') return { requestId: args.requestId, data: { tracks: imported ? tracks : [], playlists: imported ? [{ id: 'list', name: 'Quiet Hours', platform: 'csv', count: 2 }] : [] } }
         if (command === 'plugin:dialog|open') return '/synthetic/Quiet Hours.csv'
         if (command === 'playlist_import_file') { imported = true; return { requestId: args.requestId, data: { playlistId: 'list', tracks: 2 } } }
@@ -98,5 +99,53 @@ test('recommendation actions with a simulated IPC queue preserve origins and ban
   await expect(page.locator('.now-copy strong')).toHaveText('After the Rain 5')
   await page.locator('.content-scroll').evaluate(element => { element.scrollTop = 450 })
   await page.screenshot({ path: 'docs/screenshots/p1-recommendations-fixture.png' })
+  expect(await page.locator('.content-scroll [data-glisse-backdrop]').count()).toBe(0)
+})
+
+test('metadata export and checked restore confirmation with an explicitly simulated backend', async ({ page }) => {
+  await page.addInitScript(() => {
+    const summary = { tracks: 32, playlists: 2, loved: 21, banned: 1, history: 105, sha256: 'verified-digest' }
+    const calls: { command: string; args: Record<string, unknown> }[] = []
+    Object.defineProperty(globalThis, '__meloBackupCalls', { value: calls })
+    let pending: typeof summary | null = null
+    Object.defineProperty(globalThis, '__TAURI_INTERNALS__', { value: {
+      metadata: { currentWindow: { label: 'main' } }, transformCallback: () => 1,
+      invoke: async (command: string, args: Record<string, unknown>) => {
+        calls.push({ command, args })
+        if (command === 'plugin:event|listen') return 1
+        if (command === 'library_read') return { requestId: args.requestId, data: { tracks: [], playlists: [{ id: 'list', name: 'Night Drive', platform: 'local', count: 32 }] } }
+        if (command === 'metadata_restore_pending') { if (args.cancel) pending = null; return { requestId: args.requestId, data: pending } }
+        if (command === 'plugin:dialog|save') return '/synthetic/playlist.csv'
+        if (command === 'plugin:dialog|open') return '/synthetic/library.json'
+        if (command === 'metadata_inspect') return { requestId: args.requestId, data: summary }
+        if (command === 'metadata_restore_stage') { pending = summary; return { requestId: args.requestId, data: summary } }
+        if (command === 'metadata_export') return { requestId: args.requestId, data: null }
+        return null
+      },
+    } })
+    Object.defineProperty(globalThis, '__TAURI_EVENT_PLUGIN_INTERNALS__', { value: { unregisterListener: () => {} } })
+  })
+  await page.goto('/')
+  await page.getByRole('button', { name: '曲库', exact: true }).click()
+  await page.getByText('备份与迁移', { exact: false }).first().click()
+  await page.getByRole('button', { name: 'Night Drive32' }).click()
+  await page.getByRole('button', { name: '导出 CSV' }).click()
+  await expect(page.getByText('当前列表已导出，可用 CSV / M3U 导入入口重新带入曲库。')).toBeVisible()
+  const calls = () => page.evaluate(() => (globalThis as unknown as { __meloBackupCalls: { command: string; args: Record<string, unknown> }[] }).__meloBackupCalls)
+  expect((await calls()).find(c => c.command === 'metadata_export')?.args).toMatchObject({ playlist: 'list', format: 'csv' })
+  await page.getByRole('button', { name: '从 JSON 恢复' }).click()
+  const dialog = page.getByRole('dialog', { name: '恢复你的音乐收藏' })
+  await expect(dialog).toBeVisible()
+  await expect(dialog.getByText('105', { exact: true })).toBeVisible()
+  expect((await calls()).filter(c => c.command === 'metadata_restore_stage')).toHaveLength(0)
+  await page.screenshot({ path: 'docs/screenshots/p1-portability-confirm-fixture.png' })
+  await dialog.getByRole('button', { name: '保留当前曲库' }).click()
+  await page.getByRole('button', { name: '从 JSON 恢复' }).click()
+  await dialog.getByRole('button', { name: '确认下次启动恢复' }).click()
+  await expect(page.getByText('恢复已准备好 · 32 首 / 2 个歌单')).toBeVisible()
+  expect((await calls()).find(c => c.command === 'metadata_restore_stage')?.args).toMatchObject({ sha256: 'verified-digest' })
+  await page.getByRole('button', { name: '取消待恢复备份' }).click()
+  await expect(page.getByText('已取消恢复，当前曲库保留。')).toBeVisible()
+  await page.screenshot({ path: 'docs/screenshots/p1-portability-fixture.png' })
   expect(await page.locator('.content-scroll [data-glisse-backdrop]').count()).toBe(0)
 })

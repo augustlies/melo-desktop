@@ -123,6 +123,10 @@ pub fn persist(path: &Path, mut batch: ImportBatch) -> Result<ImportSummary, Str
         let is_new = existing.is_none();
         let id = existing.unwrap_or_else(|| uuid::Uuid::now_v7().to_string());
         tx.execute("INSERT INTO tracks(id,title,artist,album,duration_ms,isrc,norm_key,created_at,updated_at) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?8) ON CONFLICT(id) DO UPDATE SET album=COALESCE(tracks.album,excluded.album),isrc=COALESCE(tracks.isrc,excluded.isrc),updated_at=excluded.updated_at",params![id,track.title,track.artist,track.album,track.duration_ms as i64,track.isrc,norm,now]).map_err(err)?;
+        if track.loved {
+            tx.execute("UPDATE tracks SET loved=1 WHERE id=?", [&id])
+                .map_err(err)?;
+        }
         if let Some(source) = &track.source {
             cache_tx(&tx, &id, source, 1.0, now).map_err(err)?;
         }
@@ -241,6 +245,7 @@ pub fn adopt_candidate(
             .ok_or("点播曲目缺少原始视频页")?,
     )?;
     let mut metadata = crate::sources::import::ImportTrack {
+        loved: false,
         title: candidate.title.clone(),
         artist: candidate
             .artist
@@ -296,6 +301,7 @@ mod tests {
             platform: "csv".into(),
             origin_id: Some("test".into()),
             tracks: vec![ImportTrack {
+                loved: false,
                 title: "Song".into(),
                 artist: "Artist".into(),
                 album: None,

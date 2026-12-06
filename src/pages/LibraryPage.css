@@ -19,3 +19,14 @@
 .library-empty { padding:60px 20px; text-align:center; color:#9cb2a5; }
 .library-empty h2 { color:#cbded2; font-size:20px; margin:18px 0 12px; }
 .library-empty p { font-size:13px; }
+.library-portability { margin:18px 0; border-block:1px solid #bedac51c; }
+.library-portability summary { display:flex; align-items:center; gap:10px; cursor:pointer; padding:16px 0; color:#c7dbce; font-size:13px; }
+.library-portability summary span { margin-left:auto; color:#91a69a; font-size:11px; }
+.portability-content { padding:0 0 16px; color:#adbfaf; font-size:12px; line-height:1.8; }
+.portability-content > p { margin:0 0 14px; }
+.portability-actions { display:flex; gap:10px; flex-wrap:wrap; margin:16px 0; }
+.restore-pending { border:1px solid #b5d7b933; border-radius:14px; padding:16px; margin-top:16px; background:#254c352c; }
+.restore-pending button { border:1px solid #c5dbc933; border-radius:10px; background:none; color:#c9dfcb; padding:7px 12px; }
+.backup-counts { display:flex; flex-wrap:wrap; justify-content:space-between; gap:18px; margin:24px 0; }
+.backup-counts dt { font-size:12px; color:#a6b9ae; }
+.backup-counts dd { margin:8px 0 0; font-size:27px; color:#d7e9d8; }

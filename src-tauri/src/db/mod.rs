@@ -7,6 +7,7 @@ const MIGRATION_3: &str = include_str!("migrations/003_external_track_ids.sql");
 const MIGRATION_4: &str = include_str!("migrations/004_recommendations.sql");
 const SCHEMA_VERSION: i64 = 4;
 pub mod library;
+pub mod portability;
 pub mod recs;
 pub mod spotify;
 

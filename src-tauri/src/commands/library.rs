@@ -99,6 +99,7 @@ pub async fn library_import_local(
         let tracks = files
             .into_iter()
             .map(|file| ImportTrack {
+                loved: false,
                 title: std::path::Path::new(&file)
                     .file_stem()
                     .and_then(|v| v.to_str())
@@ -229,6 +230,7 @@ pub async fn playlist_import_url(
                     .as_deref()
                     .and_then(|v| crate::sources::import::page_source(v).ok());
                 ImportTrack {
+                    loved: false,
                     title: c.title,
                     artist: c.artist.unwrap_or_default(),
                     album: c.album,

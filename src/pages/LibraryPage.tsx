@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { Download, FolderOpen, Link, Search } from 'lucide-react'
 import * as ipc from '../lib/ipc'
+import { LibraryPortability } from '../components/LibraryPortability'
 import { TrackList } from '../components/TrackList'
 import { GlassAction } from '../components/glass/GlassSurface'
 import type { PlayableTrack } from '../lib/usePlayer'
@@ -85,6 +86,7 @@ export function LibraryPage({ solid, currentKey, onSelect, onQueue, previewTrack
     <div className="library-heading"><div><h1>你的音乐，<em>在这里。</em></h1><p>从任何地方带来，留在自己的曲库。</p></div><GlassAction solid={solid} icon={<Download />} disabled={!ipc.isDesktop() || busy} onClick={() => void importList('file')}>导入 CSV / M3U</GlassAction></div>
     <form className="playlist-import" onSubmit={event => { event.preventDefault(); void importList('url') }}><Link size={18} /><input aria-label="歌单链接" placeholder="粘贴 Spotify / YouTube 歌单或 B 站收藏夹链接" value={url} onChange={event => setUrl(event.target.value)} disabled={busy || !ipc.isDesktop()} /><button disabled={busy || !ipc.isDesktop() || !url.trim()}>{busy ? '正在读取歌单…' : '带入曲库'}</button></form>
     <p className="library-hint">Spotify 链接需先在「账号」连接自己的 Client ID；也可从文件迁入。原有红心、屏蔽和播放记录会保留。</p>
+    <LibraryPortability solid={solid} playlist={playlist} />
     {notice && <p role="status" className="library-notice">{notice}</p>}{error && <p role="alert" className="playback-error">{error}</p>}
     {!ipc.isDesktop() && <p className="empty-note">当前为界面预览。在桌面应用中导入并保存你的歌单。</p>}
     <div className="playlist-tabs" aria-label="曲库歌单"><button aria-pressed={playlist === null} onClick={() => setPlaylist(null)}>全部音乐</button><button aria-pressed={playlist === 'loved'} onClick={() => setPlaylist('loved')}>我喜欢的</button>{data.playlists.map(list => <button key={list.id} aria-pressed={playlist === list.id} onClick={() => setPlaylist(list.id)}>{list.name}<small>{list.count}</small></button>)}</div>

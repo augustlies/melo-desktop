@@ -5,7 +5,7 @@ import { LibraryPage } from './LibraryPage'
 vi.mock('../lib/ipc', () => ({
   isDesktop: () => true, readLibrary: vi.fn(), loveTrack: vi.fn(), choosePlaylistFile: vi.fn(),
   importPlaylistFile: vi.fn(), importPlaylistUrl: vi.fn(), onMatchProgress: vi.fn(),
-  beginBackgroundMatch: vi.fn(), cancelBackgroundMatch: vi.fn(),
+  beginBackgroundMatch: vi.fn(), cancelBackgroundMatch: vi.fn(), pendingRestore: vi.fn(),
 }))
 const track: ipc.LibraryTrack = { id: 'one', title: 'Song', artist: 'Artist', album: 'Album', durationMs: 180000, isrc: 'USAAA1234567', loved: false, matchStatus: 'unmatched' }
 const library: ipc.LibraryData = { playlists: [{ id: 'list', name: 'Imported', platform: 'csv', count: 1 }], tracks: [track] }
@@ -13,6 +13,7 @@ let progress: (event: ipc.MatchProgress) => void
 const props = { solid: true, currentKey: '', onSelect: vi.fn(), onQueue: vi.fn(), previewTracks: [] }
 beforeEach(() => {
   vi.resetAllMocks()
+  vi.mocked(ipc.pendingRestore).mockResolvedValue({ requestId: 1, data: null })
   vi.mocked(ipc.readLibrary).mockResolvedValue({ requestId: 1, data: library })
   vi.mocked(ipc.onMatchProgress).mockImplementation(async callback => { progress = callback; return vi.fn<() => void>() })
   vi.mocked(ipc.loveTrack).mockResolvedValue({ requestId: 2, data: null })

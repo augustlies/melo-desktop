@@ -2,6 +2,7 @@
 """Run only inside a dedicated Xvfb + D-Bus session (see pnpm test:desktop)."""
 
 import os
+import json
 import math
 import struct
 import wave
@@ -81,6 +82,24 @@ def drag_titlebar(window):
 
 def window_closed():
     return subprocess.run(['xdotool', 'search', '--onlyvisible', '--name', '^Melo$'], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL).returncode == 1
+
+
+
+def choose_native_file(title, file):
+    chooser = eventually(lambda: command('xdotool', 'search', '--onlyvisible', '--name', title).splitlines()[0], f'Native chooser did not open: {title}')
+    command('xdotool', 'windowactivate', '--sync', chooser, 'key', 'ctrl+l')
+    time.sleep(0.3)
+    # Save dialogs keep a selected basename with an unselected extension.
+    # Replace the entire entry, otherwise typing a full path can append .json twice.
+    command('xdotool', 'key', '--clearmodifiers', 'ctrl+a')
+    command('xdotool', 'type', '--clearmodifiers', '--delay', '3', str(file))
+    time.sleep(0.5)
+    command('xdotool', 'key', '--clearmodifiers', 'Return')
+    time.sleep(0.8)
+    if subprocess.run(['xdotool', 'search', '--onlyvisible', '--name', title], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL).returncode == 0:
+        box = geometry(chooser)
+        command('xdotool', 'mousemove', '--sync', str(box['X'] + box['WIDTH'] - 50), str(box['Y'] + box['HEIGHT'] - 25), 'click', '1')
+    time.sleep(0.5)
 
 
 def main():
@@ -238,6 +257,45 @@ def main():
                         return connection.execute("SELECT COUNT(*) FROM play_events WHERE end_reason='playing' AND played_ms>=500").fetchone()[0] >= 1
                 eventually(next_track_is_playing, 'Next local recommendation did not publish a durable playing checkpoint')
                 command('scrot', '--overwrite', '--focused', 'docs/screenshots/p1-recommendations-playing-native.png')
+                # Full metadata portability through actual GTK save/open and restart.
+                # Keep the recorder paused so the exported checkpoint is a stable fixture.
+                command('xdotool', 'mousemove', '--sync', str(box['X'] + 795), str(box['Y'] + box['HEIGHT'] - 75), 'click', '1')
+                time.sleep(1)
+                with sqlite3.connect(database) as connection:
+                    first = connection.execute("SELECT track_id FROM play_events ORDER BY id LIMIT 1").fetchone()[0]
+                    connection.execute("INSERT INTO track_tags VALUES (?, 'native-test-tag')", (first,))
+                    connection.execute("INSERT INTO lyrics_cache VALUES (?, 'local', 'lrc', '[00:00]Synthetic lyrics', NULL, 1)", (first,))
+                    connection.execute("INSERT INTO artwork_palette_cache VALUES ('native-hash', 4278255360, '{}', 1)")
+                    connection.execute("INSERT INTO external_track_ids VALUES ('spotify','synthetic-native-id',?)", (first,))
+                command('xdotool', 'mousemove', '--sync', str(box['X'] + 85), str(box['Y'] + 258), 'click', '1')
+                command('xdotool', 'mousemove', '--sync', str(box['X'] + 950), str(box['Y'] + 350), 'click', '--repeat', '20', '--delay', '20', '4')
+                time.sleep(1)
+                command('xdotool', 'mousemove', '--sync', str(box['X'] + 370), str(box['Y'] + 420), 'click', '1')
+                time.sleep(0.5)
+                backup_file = Path(scratch) / 'melo-library.json'
+                command('xdotool', 'mousemove', '--sync', str(box['X'] + 355), str(box['Y'] + 498), 'click', '1')
+                choose_native_file('备份完整曲库', backup_file)
+                eventually(backup_file.exists, 'Real JSON export was not saved')
+                exported = json.loads(backup_file.read_text())
+                assert exported['format'] == 'melo-library' and exported['schemaVersion'] == 4
+                assert len(exported['tables']['tracks']['rows']) == 62
+                assert len(exported['tables']['play_events']['rows']) >= 2
+                assert len(exported['tables']) == 11
+                assert not any(key in exported for key in ('credentials', 'audio', 'tokens'))
+                command('scrot', '--overwrite', '--focused', 'docs/screenshots/p1-portability-native.png')
+                command('xdotool', 'mousemove', '--sync', str(box['X'] + 480), str(box['Y'] + 498), 'click', '1')
+                choose_native_file('选择完整 JSON 备份', backup_file)
+                time.sleep(1)
+                command('scrot', '--overwrite', '--focused', 'docs/screenshots/p1-portability-confirm-native.png')
+                command('xdotool', 'mousemove', '--sync', str(box['X'] + 575), str(box['Y'] + 541), 'click', '1')
+                pending_file = database.parent / 'metadata-restore.pending.json'
+                eventually(pending_file.exists, 'Real restore confirmation did not stage the checked backup')
+                assert json.loads(pending_file.read_text()) == exported
+                print('PASS: real GTK JSON export/open, 62 tracks / 11 tables / actual playback history, explicit checked restore confirmation', flush=True)
+                # The pending file is written before the IPC reply closes the modal.
+                # Wait for its top-layer dismissal before hitting the main titlebar.
+                time.sleep(1)
+                command('xdotool', 'windowactivate', '--sync', window)
                 click(window, 63)
                 eventually(window_closed, 'Close control did not close the native window')
                 def history_flushed():
@@ -245,6 +303,34 @@ def main():
                         return connection.execute("SELECT COUNT(*) FROM play_events WHERE end_reason='playing'").fetchone()[0] == 0
                 eventually(history_flushed, 'Normal window close did not flush the active history checkpoint')
                 print('PASS: custom close control closes the native window and flushes playback history', flush=True)
+                # Stop the old dev/Vite group before starting a second one.
+                old_dev = children[-1]
+                try:
+                    os.killpg(old_dev.pid, signal.SIGTERM)
+                except ProcessLookupError:
+                    pass
+                old_dev.wait(timeout=15)
+                # Actually remove SQLite after app close, never a live user's database.
+                for file in (database, Path(str(database) + '-wal'), Path(str(database) + '-shm')):
+                    file.unlink(missing_ok=True)
+                time.sleep(1)
+                children.append(subprocess.Popen(['pnpm', 'tauri', 'dev', '--no-watch'], env=env, stdout=log, stderr=log, start_new_session=True))
+                window = eventually(startup_window, 'Restored Tauri window did not appear', seconds=180)
+                eventually(lambda: not pending_file.exists(), 'Startup did not consume pending metadata restore')
+                with sqlite3.connect(database) as connection:
+                    for name, table in exported['tables'].items():
+                        columns = ','.join(table['columns'])
+                        actual = [list(row) for row in connection.execute(f'SELECT {columns} FROM {name} ORDER BY {columns}')]
+                        assert actual == table['rows'], f'Restored table differs: {name}'
+                command('xdotool', 'windowactivate', '--sync', window)
+                time.sleep(2)
+                box = geometry(window)
+                command('xdotool', 'mousemove', '--sync', str(box['X'] + 85), str(box['Y'] + 258), 'click', '1')
+                time.sleep(1)
+                command('scrot', '--overwrite', '--focused', 'docs/screenshots/p1-portability-restored-native.png')
+                click(window, 63)
+                eventually(window_closed, 'Restored application did not close')
+                print('PASS: deleted SQLite, restarted real Tauri, restored all 11 tables exactly including likes/bans/history/cooldowns/negative affinity and checkpoint', flush=True)
         except Exception:
             Path('test-results').mkdir(parents=True, exist_ok=True)
             subprocess.run(['scrot', '--overwrite', 'test-results/native-failure.png'], check=False)

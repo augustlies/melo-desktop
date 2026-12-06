@@ -6,6 +6,8 @@ pub const MAX_BYTES: usize = 16 * 1024 * 1024;
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct ImportTrack {
+    #[serde(default)]
+    pub loved: bool,
     pub title: String,
     pub artist: String,
     pub album: Option<String>,
@@ -164,6 +166,8 @@ pub fn parse_csv(text: &str) -> Result<Vec<ImportTrack>, String> {
     let album = index(&["Album", "Album Name"]);
     let duration = index(&["DurationMs", "Duration (ms)"]);
     let isrc = index(&["ISRC"]);
+    let loved = index(&["Loved"]);
+    let source = index(&["Source"]);
     let mut tracks = Vec::new();
     for row in reader.records() {
         let row = row.map_err(|_| "CSV 行格式无效；未改动曲库")?;
@@ -173,6 +177,11 @@ pub fn parse_csv(text: &str) -> Result<Vec<ImportTrack>, String> {
                 .map(str::to_owned)
         };
         let mut track = ImportTrack {
+            loved: match optional(loved).as_deref() {
+                None | Some("0") | Some("false") => false,
+                Some("1") | Some("true") => true,
+                _ => return Err("Loved 必须为 0/1 或 true/false".into()),
+            },
             title: row.get(title).unwrap_or("").into(),
             artist: row.get(artist).unwrap_or("").into(),
             album: optional(album),
@@ -182,7 +191,18 @@ pub fn parse_csv(text: &str) -> Result<Vec<ImportTrack>, String> {
                 .map_err(|_| "DurationMs 必须为非负整数")?
                 .unwrap_or(0),
             isrc: optional(isrc),
-            source: None,
+            source: optional(source)
+                .map(|value| {
+                    if value.contains("://") {
+                        page_source(&value)
+                    } else {
+                        Ok(Source {
+                            provider: "local".into(),
+                            source_id: value,
+                        })
+                    }
+                })
+                .transpose()?,
         };
         validate_track(&mut track)?;
         tracks.push(track);
@@ -198,8 +218,34 @@ pub fn parse_csv(text: &str) -> Result<Vec<ImportTrack>, String> {
 pub fn parse_m3u(text: &str, base: &Path) -> Result<Vec<ImportTrack>, String> {
     let mut tracks = Vec::new();
     let mut info: Option<(u64, String, String)> = None;
+    let mut metadata: Option<ImportTrack> = None;
     for line in text.lines().map(str::trim).filter(|s| !s.is_empty()) {
-        if let Some(value) = line.strip_prefix("#EXTINF:") {
+        if let Some(json) = line.strip_prefix("#MELO-METADATA:") {
+            if metadata.is_some() {
+                return Err("M3U8 元数据缺少对应条目".into());
+            }
+            metadata = Some(serde_json::from_str(json).map_err(|_| "M3U8 元数据无效")?);
+        } else if line == "#MELO-NO-SOURCE" {
+            let m = metadata.take().ok_or("M3U8 缺少元数据")?;
+            if m.source.is_some() {
+                return Err("M3U8 音源元数据冲突".into());
+            }
+            let mut track = ImportTrack {
+                loved: m.loved,
+                title: m.title,
+                artist: m.artist,
+                album: m.album,
+                duration_ms: m.duration_ms,
+                isrc: m.isrc,
+                source: None,
+            };
+            validate_track(&mut track)?;
+            tracks.push(track);
+            info = None;
+            if tracks.len() > MAX_TRACKS {
+                return Err("歌单超过 100,000 首".into());
+            }
+        } else if let Some(value) = line.strip_prefix("#EXTINF:") {
             let (seconds, label) = value.split_once(',').ok_or("EXTINF 缺少曲目信息")?;
             let seconds: f64 = seconds.parse().map_err(|_| "EXTINF 时长无效")?;
             if !seconds.is_finite() || seconds > 86400.0 {
@@ -238,6 +284,7 @@ pub fn parse_m3u(text: &str, base: &Path) -> Result<Vec<ImportTrack>, String> {
                 )
             });
             let mut track = ImportTrack {
+                loved: false,
                 title,
                 artist,
                 album: None,
@@ -245,12 +292,29 @@ pub fn parse_m3u(text: &str, base: &Path) -> Result<Vec<ImportTrack>, String> {
                 isrc: None,
                 source: Some(source),
             };
+            if let Some(m) = metadata.take() {
+                if m.source.as_ref().is_none_or(|s| {
+                    s.provider != track.source.as_ref().unwrap().provider
+                        || s.source_id != track.source.as_ref().unwrap().source_id
+                }) {
+                    return Err("M3U8 音源元数据冲突".into());
+                }
+                track.title = m.title;
+                track.artist = m.artist;
+                track.album = m.album;
+                track.isrc = m.isrc;
+                track.duration_ms = m.duration_ms;
+                track.loved = m.loved;
+            }
             validate_track(&mut track)?;
             tracks.push(track);
             if tracks.len() > MAX_TRACKS {
                 return Err("歌单超过 100,000 首".into());
             }
         }
+    }
+    if metadata.is_some() {
+        return Err("M3U8 末尾元数据缺少条目".into());
     }
     if tracks.is_empty() {
         return Err("歌单没有曲目".into());

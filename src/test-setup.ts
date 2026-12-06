@@ -24,3 +24,9 @@ window.matchMedia = window.matchMedia ?? ((query: string) => ({
   removeEventListener() {},
   dispatchEvent: () => false,
 }))
+
+// jsdom does not implement native top-layer dialogs. Browser tests exercise the real API.
+if (!HTMLDialogElement.prototype.showModal) {
+  HTMLDialogElement.prototype.showModal = function () { this.setAttribute('open', '') }
+  HTMLDialogElement.prototype.close = function () { this.removeAttribute('open') }
+}

@@ -15,6 +15,10 @@ use std::{
 use audio::engine::{PlayerCommand, PlayerHandle};
 use tauri::{Emitter, Manager};
 
+struct DatabaseLease {
+    _file: std::fs::File,
+}
+
 struct AppState {
     player: Mutex<PlayerHandle>,
     history: recs::history::HistoryHandle,
@@ -277,6 +281,18 @@ pub fn run() {
                 .app_data_dir()
                 .map_err(|error| format!("resolve app data directory: {error}"))?
                 .join("library.sqlite");
+            // A second Melo process must not restore underneath an existing engine/history worker.
+            std::fs::create_dir_all(database_path.parent().expect("database parent"))?;
+            let lease = std::fs::OpenOptions::new()
+                .create(true)
+                .truncate(false)
+                .read(true)
+                .write(true)
+                .open(database_path.with_file_name("library.lock"))?;
+            fs2::FileExt::try_lock_exclusive(&lease)
+                .map_err(|_| std::io::Error::other("Melo 曲库已在另一个进程打开，请先关闭它"))?;
+            app.manage(DatabaseLease { _file: lease });
+            db::portability::apply_pending(&database_path).map_err(std::io::Error::other)?;
             db::initialize(&database_path).map_err(std::io::Error::other)?;
             let temporary_cookies = database_path
                 .parent()
@@ -295,6 +311,10 @@ pub fn run() {
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
+            commands::import_export::metadata_export,
+            commands::import_export::metadata_inspect,
+            commands::import_export::metadata_restore_stage,
+            commands::import_export::metadata_restore_pending,
             commands::library::library_read,
             commands::library::library_register_playback,
             commands::library::library_love,
