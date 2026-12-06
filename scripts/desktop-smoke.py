@@ -2,6 +2,9 @@
 """Run only inside a dedicated Xvfb + D-Bus session (see pnpm test:desktop)."""
 
 import os
+import math
+import struct
+import wave
 from pathlib import Path
 import signal
 import sqlite3
@@ -90,6 +93,13 @@ def main():
         log_path = Path(scratch) / 'desktop.log'
         try:
             with log_path.open('w') as log:
+                # A private null sink belongs only to this smoke session. No desktop audio is touched.
+                runtime = Path(scratch) / 'runtime'
+                runtime.mkdir(mode=0o700)
+                env.update({'XDG_RUNTIME_DIR': str(runtime), 'PULSE_SERVER': 'unix:' + str(Path(scratch) / 'pulse.sock'), 'PULSE_COOKIE': str(Path(scratch) / 'unused-cookie')})
+                pulse = subprocess.Popen(['pulseaudio', '-n', '--daemonize=no', '--use-pid-file=no', '--exit-idle-time=-1', '--load=module-native-protocol-unix socket=' + str(Path(scratch) / 'pulse.sock') + ' auth-anonymous=1', '--load=module-null-sink sink_name=melo_desktop_null rate=48000 channels=2'], env=env, stdout=log, stderr=log, start_new_session=True)
+                children.append(pulse)
+                eventually(lambda: subprocess.run(['pactl', 'info'], env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL).returncode == 0, 'Private desktop PulseAudio did not start')
                 children.append(subprocess.Popen(['openbox'], env=env, stdout=log, stderr=log, start_new_session=True))
                 eventually(lambda: command('xprop', '-root', '_NET_SUPPORTING_WM_CHECK').startswith('_NET_SUPPORTING_WM_CHECK(WINDOW)'), 'Openbox did not start')
                 children.append(subprocess.Popen(['pnpm', 'tauri', 'dev', '--no-watch'], env=env, stdout=log, stderr=log, start_new_session=True))
@@ -105,7 +115,7 @@ def main():
                 eventually(database.exists, 'SQLite database was not created')
                 with sqlite3.connect(database) as connection:
                     assert connection.execute('PRAGMA journal_mode').fetchone()[0] == 'wal'
-                    assert connection.execute('PRAGMA user_version').fetchone()[0] == 3
+                    assert connection.execute('PRAGMA user_version').fetchone()[0] == 4
                     tables = {row[0] for row in connection.execute("SELECT name FROM sqlite_master WHERE type='table'")}
                     assert {'tracks', 'track_sources', 'playlists', 'play_events', 'lyrics_cache', 'external_track_ids'} <= tables
                 print('PASS: Linux Tauri dev launch and isolated complete library schema/WAL initialization', flush=True)
@@ -185,9 +195,56 @@ def main():
                 time.sleep(1)
                 command('scrot', '--overwrite', '--focused', 'docs/screenshots/p1-library-native.png')
                 print('PASS: real native CSV chooser imports ordered metadata, ISRC and cold-start affinity without eagerly resolving audio', flush=True)
+                # Synthetic recommendation fixture in the disposable database, then real UI/IPC/engine.
+                tone = Path(scratch) / 'recommendation-tone.wav'
+                with wave.open(str(tone), 'wb') as audio:
+                    audio.setnchannels(1)
+                    audio.setsampwidth(2)
+                    audio.setframerate(48000)
+                    audio.writeframes(b''.join(struct.pack('<h', int(4000 * math.sin(2 * math.pi * 440 * frame / 48000))) for frame in range(48000 * 45)))
+                with sqlite3.connect(database) as connection:
+                    # Exclude the earlier metadata-only CSV rows: this phase must stay offline.
+                    connection.execute('UPDATE tracks SET dislike_level=2')
+                    for i in range(60):
+                        track_id = f'rec-fixture-{i:02}'
+                        connection.execute("INSERT INTO tracks(id,title,artist,album,duration_ms,norm_key,loved,created_at,updated_at) VALUES (?,?,?,?,?,?,?,?,?)", (track_id, f'Native Radio {i:02}', f'Native Artist {i:02}', 'Synthetic acceptance', 45000, f'native artist {i:02}::native radio {i:02}', int(i < 42), 1, 1))
+                        connection.execute("INSERT INTO track_sources(track_id,provider,source_id,last_verified) VALUES (?,'local',?,0)", (track_id, str(tone)))
+                command('xdotool', 'mousemove', '--sync', str(box['X'] + 85), str(box['Y'] + 166), 'click', '1')
+                time.sleep(1)
+                command('xdotool', 'mousemove', '--sync', str(box['X'] + 1155), str(box['Y'] + 596), 'click', '1')
+                def generated_queue():
+                    with sqlite3.connect(database) as connection:
+                        return connection.execute("SELECT COUNT(*) FROM rec_cooldowns WHERE entity_type='track' AND reason='exposed'").fetchone()[0] == 30
+                eventually(generated_queue, 'Native recommendation click did not create 30 exposures')
+                with sqlite3.connect(database) as connection:
+                    assert connection.execute("SELECT SUM(t.loved) FROM rec_cooldowns c JOIN tracks t ON t.id=c.entity_key WHERE c.entity_type='track' AND c.reason='exposed'").fetchone()[0] == 21
+                command('xdotool', 'mousemove', '--sync', str(box['X'] + 1090), str(box['Y'] + 640), 'click', '5', 'click', '5', 'click', '5', 'click', '5')
+                time.sleep(1)
+                command('scrot', '--overwrite', '--focused', 'docs/screenshots/p1-recommendations-native.png')
+                # The current scroll reveals the first recommendation row; actual geometry is asserted below.
+                command('xdotool', 'mousemove', '--sync', str(box['X'] + 650), str(box['Y'] + 600), 'click', '1')
+                time.sleep(4)
+                command('xdotool', 'mousemove', '--sync', str(box['X'] + 840), str(box['Y'] + box['HEIGHT'] - 75), 'click', '1')
+                def recorded_skip():
+                    with sqlite3.connect(database) as connection:
+                        return connection.execute("SELECT COUNT(*) FROM play_events WHERE source_origin IN ('rec_safe','rec_explore') AND end_reason='manual_skip' AND played_ms>=2000 AND played_ms<30000").fetchone()[0] >= 1
+                eventually(recorded_skip, 'Native recommendation playback/skip did not persist actual play time')
+                with sqlite3.connect(database) as connection:
+                    record = connection.execute("SELECT played_ms,end_reason,source_origin FROM play_events ORDER BY id LIMIT 1").fetchone()
+                    assert connection.execute("SELECT COUNT(*) FROM tracks WHERE dislike_level=1").fetchone()[0] >= 1
+                    print(f'PASS: native 30-track queue (21 safe/9 explore) and CPAL playback/skip history: {record}', flush=True)
+                def next_track_is_playing():
+                    with sqlite3.connect(database) as connection:
+                        return connection.execute("SELECT COUNT(*) FROM play_events WHERE end_reason='playing' AND played_ms>=500").fetchone()[0] >= 1
+                eventually(next_track_is_playing, 'Next local recommendation did not publish a durable playing checkpoint')
+                command('scrot', '--overwrite', '--focused', 'docs/screenshots/p1-recommendations-playing-native.png')
                 click(window, 63)
                 eventually(window_closed, 'Close control did not close the native window')
-                print('PASS: custom close control closes the native window', flush=True)
+                def history_flushed():
+                    with sqlite3.connect(database) as connection:
+                        return connection.execute("SELECT COUNT(*) FROM play_events WHERE end_reason='playing'").fetchone()[0] == 0
+                eventually(history_flushed, 'Normal window close did not flush the active history checkpoint')
+                print('PASS: custom close control closes the native window and flushes playback history', flush=True)
         except Exception:
             Path('test-results').mkdir(parents=True, exist_ok=True)
             subprocess.run(['scrot', '--overwrite', 'test-results/native-failure.png'], check=False)

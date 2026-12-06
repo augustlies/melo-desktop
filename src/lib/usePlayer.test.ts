@@ -6,7 +6,7 @@ import { usePlayer, type PlayableTrack } from './usePlayer'
 vi.mock('./ipc', () => ({
   isDesktop: () => true,
   onPlayerEvent: vi.fn(), beginLoad: vi.fn(), stop: vi.fn(), play: vi.fn(), pause: vi.fn(), seek: vi.fn(),
-  searchYtDlp: vi.fn(), resolveYtDlpAudio: vi.fn(), resolveLibraryTrack: vi.fn(),
+  searchYtDlp: vi.fn(), resolveYtDlpAudio: vi.fn(), registerPlaybackTrack: vi.fn(), resolveLibraryTrack: vi.fn(),
 }))
 let listener: Parameters<typeof ipc.onPlayerEvent>[0]
 const ack = { requestId: 1, accepted: true, error: null }
@@ -16,6 +16,7 @@ const stream = { url: 'https://cdn.example/audio', headers: { Referer: 'https://
 beforeEach(() => {
   vi.resetAllMocks()
   vi.mocked(ipc.onPlayerEvent).mockImplementation(async callback => { listener = callback; return vi.fn<() => void>() })
+  vi.mocked(ipc.registerPlaybackTrack).mockResolvedValue({ requestId: 1, data: { id: 'adopted', title: 'One', artist: 'Artist', album: null, isrc: null, loved: false, durationMs: 10000, matchStatus: 'matched' } })
   vi.mocked(ipc.beginLoad).mockReturnValue({ requestId: 20, result: Promise.resolve(ack) })
   for (const command of [ipc.stop, ipc.play, ipc.pause, ipc.seek]) vi.mocked(command).mockResolvedValue(ack)
 })
@@ -76,7 +77,7 @@ describe('native playback session', () => {
     vi.mocked(ipc.resolveYtDlpAudio).mockResolvedValue({ requestId: 3, stream, error: null })
     const { result } = renderHook(usePlayer)
     await act(async () => result.current.select({ ...track, path: undefined, url: 'https://www.bilibili.com/video/BVexample' }))
-    expect(ipc.beginLoad).toHaveBeenCalledWith({ url: stream.url, headers: stream.headers })
+    expect(ipc.beginLoad).toHaveBeenCalledWith({ url: stream.url, headers: stream.headers }, { trackId: 'adopted', origin: 'manual' })
   })
 })
 
@@ -90,7 +91,7 @@ it('retries a failed library decode on another source and ignores events from th
   act(() => listener({ requestId: 20, type: 'error', payload: 'forced HTTP 403 during media download' }))
   await waitFor(() => expect(ipc.beginLoad).toHaveBeenCalledTimes(2))
   expect(ipc.resolveLibraryTrack).toHaveBeenLastCalledWith('logical', [7])
-  expect(ipc.beginLoad).toHaveBeenLastCalledWith({ path: '/backup.flac' })
+  expect(ipc.beginLoad).toHaveBeenLastCalledWith({ path: '/backup.flac' }, { trackId: 'logical', origin: 'playlist' })
   act(() => listener({ requestId: 20, type: 'playing', payload: true }))
   expect(result.current.playing).toBe(false)
   act(() => listener({ requestId: 30, type: 'ready', payload: { durationMs: 180000 } }))

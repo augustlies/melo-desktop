@@ -75,3 +75,17 @@ describe('account connections', () => {
     await waitFor(() => expect(screen.getByRole('status')).toHaveTextContent('已同步 2 个歌单、8 个歌单曲目'))
   })
 })
+
+it('immediately clears a ListenBrainz token and only sends it into the encrypted vault', async () => {
+  vi.mocked(ipc.isDesktop).mockReturnValue(true)
+  vi.mocked(ipc.storeCredential).mockResolvedValue({ requestId: 5 })
+  render(<AccountsPage solid />)
+  const save = screen.getByRole('button', { name: '加密保存 ListenBrainz' })
+  await waitFor(() => expect(save).toBeEnabled())
+  const token = screen.getByLabelText('ListenBrainz 免费 User Token')
+  fireEvent.change(token, { target: { value: 'synthetic-only-token' } })
+  fireEvent.submit(save.closest('form')!)
+  expect(token).toHaveValue('')
+  expect(ipc.storeCredential).toHaveBeenCalledWith('listenbrainz_token', 'synthetic-only-token')
+  await waitFor(() => expect(save).toBeEnabled())
+})

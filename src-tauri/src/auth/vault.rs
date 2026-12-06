@@ -58,6 +58,8 @@ impl From<std::io::Error> for VaultError {
 pub enum SecretId {
     YtmCookie,
     SpotifyTokens,
+    ListenbrainzToken,
+    LastfmKey,
 }
 
 type Secrets = BTreeMap<SecretId, Zeroizing<String>>;

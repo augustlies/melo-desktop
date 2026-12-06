@@ -72,6 +72,7 @@ pub fn match_sources(
     id: &str,
     providers: &[&dyn AudioSourceProvider],
 ) -> Result<(), String> {
+    crate::recs::listenbrainz::ensure_duration(path, id)?;
     let track = library::get(path, id)?;
     let mut found = false;
     for provider in providers {

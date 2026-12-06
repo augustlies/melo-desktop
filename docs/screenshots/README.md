@@ -16,3 +16,7 @@ Run `pnpm build && pnpm test:e2e` to refresh browser evidence and `pnpm test:des
 - `p1-library.png`: browser preview of the library import routes; native actions are disabled.
 - `p1-import-fixture.png`: Chromium interaction with an explicitly simulated IPC backend and synthetic metadata. This is UI evidence, not actual SQLite/native/provider proof.
 - `p1-library-empty-native.png`, `p1-library-native.png`: actual isolated Linux WebKitGTK library before/after the real GTK file chooser imports a temporary synthetic CSV. The driver checks ordered playlist members, ISRC, duration and cold-start affinity in the real SQLite database.
+
+- `p1-recommendations-preview.png`: Chromium preview of recommendation controls and optional DJ JSON handoff; native/network actions disabled.
+- `p1-recommendations-fixture.png`: explicitly simulated IPC queue after a ban, showing immediate removal and the request origin passed into playback. It is not live-provider or native-audio proof.
+- `p1-recommendations-native.png`, `p1-recommendations-playing-native.png`: actual isolated WebKitGTK window with synthetic metadata seeded into the temporary database. The real homepage command generates 30 exposures (21 safe / 9 explore); real CPAL playback and pointer-driven skip persist elapsed playing time, origin and penalty in SQLite, using this driver's private PulseAudio null sink. Physical audio and live accounts remain owner verification.

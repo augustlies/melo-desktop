@@ -6,6 +6,7 @@ import {
 } from 'lucide-react'
 import './App.css'
 import { LibraryPage, libraryPlayable } from './pages/LibraryPage'
+import { Recommendations } from './pages/Recommendations'
 import { AccountsPage } from './pages/AccountsPage'
 import { GlassPlayButton } from './components/glass/GlassPlayButton'
 import { WindowControls } from './components/WindowControls'
@@ -14,7 +15,7 @@ import { GlassAction, GlassModal, GlassNavItem, GlassSurface } from './component
 import { TrackList } from './components/TrackList'
 import { PlaybackTimeline } from './components/PlaybackTimeline'
 import { usePlayer, type PlayableTrack } from './lib/usePlayer'
-import { chooseAudioFiles, importLocalLibrary, readLibrary, isDesktop, resolveYtDlp, searchYtDlp, loveTrack } from './lib/ipc'
+import { chooseAudioFiles, importLocalLibrary, readLibrary, isDesktop, resolveYtDlp, searchYtDlp, loveTrack, stop } from './lib/ipc'
 
 const pinned = [
   { title: '晚风收藏', subtitle: '歌单 · 32 首', art: 'art-sunset' },
@@ -44,14 +45,28 @@ export default function App() {
   const importOperation = useRef(0)
   const likeOperation = useRef(0)
   const current = player.current || tracks[0]
+  const currentRef = useRef(current); currentRef.current = current
+  const queueRef = useRef(tracks); queueRef.current = tracks
   const artFiles: Record<string, string> = { 'art-sunset': 'dusk', 'art-city': 'city', 'art-flower': 'bloom', 'art-ocean': 'tide' }
   const artwork = `/artwork/${artFiles[current.art] || 'dusk'}.svg`
 
-  function skip(direction: number) {
+  function skip(direction: number, automatic = false) {
+    if (!tracks.length) return;
     const index = tracks.findIndex(track => track.key === current.key)
-    void player.select(tracks[(index + direction + tracks.length) % tracks.length])
+    const next = index + direction
+    if (automatic && next >= tracks.length && current.origin?.startsWith('rec_')) return
+    void player.select(tracks[(next + tracks.length) % tracks.length])
   }
-  player.onFinished.current = () => skip(1)
+  function removeBanned(track: PlayableTrack) {
+    const queue = queueRef.current
+    const index = queue.findIndex(item => item.key === track.key)
+    setTracks(previous => previous.filter(item => item.key !== track.key))
+    if (currentRef.current.key !== track.key) return
+    const next = queue.slice(index + 1).find(item => item.key !== track.key) || queue.find(item => item.key !== track.key)
+    if (next) void player.select(next)
+    else void stop().catch(cause => setLocalError(String(cause)))
+  }
+  player.onFinished.current = () => skip(1, true)
   useEffect(() => () => { searchOperation.current++; importOperation.current++ }, [])
 
   async function importLocal() {
@@ -132,10 +147,11 @@ export default function App() {
             </button>)}</div>
           </section>
           </>}
+          {active === '首页' && <Recommendations solid={solid} currentKey={current.key} onPlay={(track, queue) => { setTracks(queue); void player.select(track) }} onLike={async track => { if (!track.libraryId) return; await loveTrack(track.libraryId, !track.loved); if (track.key === currentRef.current.key) setLiked(!track.loved); setLibraryRevision(value => value + 1) }} onBan={removeBanned} previewTracks={tracks} />}
           {active === '账号' && <AccountsPage solid={solid} />}
           {active === '曲库' && <LibraryPage key={libraryFilter || 'all'} initialPlaylist={libraryFilter} revision={libraryRevision} onLove={(track, value) => { if (track.key === current.key) setLiked(value) }} solid={solid} currentKey={current.key} onSelect={track => void player.select(track)} onQueue={setTracks} previewTracks={tracks} />}
           {active === '搜索' && <section className="search-page"><span className="kicker">循着旋律，找到你想听的</span><h1>搜索音乐</h1><form className="search-form" onSubmit={event => { event.preventDefault(); void search() }}><Search size={20} /><input aria-label="歌曲、艺人或链接" placeholder="歌曲、艺人，或粘贴 YouTube / B 站链接" value={query} onChange={event => setQuery(event.target.value)} /><button disabled={!isDesktop() || searching || !query.trim()}>{searching ? '搜索中…' : '搜索'}</button></form>{!isDesktop() && <p className="empty-note">在桌面应用中搜索并播放你的音乐。</p>}{searchError && <p role="alert" className="playback-error">{searchError}</p>}</section>}
-          {active !== '账号' && active !== '曲库' && <section className="section-block track-section">
+          {active === '搜索' && <section className="section-block track-section">
             <div className="section-heading"><div><span className="kicker">从熟悉开始</span><h2>{active === '搜索' ? '搜索结果' : '为你留住的旋律'}</h2></div><button className="text-button" disabled={!isDesktop()} onClick={() => void importLocal()}><FolderOpen size={15} />导入本地音乐</button></div>
             <TrackList tracks={active === '搜索' ? results : tracks} currentKey={current.key} liked={liked} onLike={() => setLiked(!liked)} onSelect={track => { if (active === '搜索') setTracks(previous => previous.some(item => item.key === track.key) ? previous : [...previous, track]); void player.select(track) }} />
           </section>}

@@ -47,14 +47,29 @@ pub async fn credential_store(
     id: SecretId,
     value: String,
 ) -> Result<CredentialAck, String> {
-    if id != SecretId::YtmCookie {
+    if id == SecretId::SpotifyTokens {
         return Err("Spotify 凭据只能由授权流程写入".into());
     }
-    let session = jobs.ytm.begin()?;
+    let session = match id {
+        SecretId::YtmCookie => &jobs.ytm,
+        _ => &jobs.recommendations,
+    }
+    .begin()?;
     let value = Zeroizing::new(value);
     let vault = vault(&app)?;
     tauri::async_runtime::spawn_blocking(move || {
-        let normalized = ytm::normalize_cookie(&value)?;
+        let normalized = match id {
+            SecretId::YtmCookie => ytm::normalize_cookie(&value)?,
+            SecretId::ListenbrainzToken => {
+                crate::recs::listenbrainz::validate_token(value.trim())?;
+                Zeroizing::new(value.trim().to_string())
+            }
+            SecretId::LastfmKey => {
+                crate::recs::lastfm::validate_key(value.trim())?;
+                Zeroizing::new(value.trim().to_string())
+            }
+            SecretId::SpotifyTokens => return Err("请使用 Spotify 授权流程".into()),
+        };
         session.check()?;
         vault.set(id, normalized).map_err(|e| e.to_string())
     })
@@ -74,6 +89,7 @@ pub async fn credential_remove(
     let session = match id {
         SecretId::YtmCookie => &jobs.ytm,
         SecretId::SpotifyTokens => &jobs.spotify,
+        SecretId::ListenbrainzToken | SecretId::LastfmKey => &jobs.recommendations,
     }
     .begin()?;
     let vault = vault(&app)?;

@@ -1,7 +1,21 @@
 # 施工进度 / Handoff
 
-Status: IN PROGRESS — P0.1/P0.2 与液态玻璃反馈已验收；其余物理音频/Windows/真实账号按清单待主人验证。P1.1–P1.3 实现与隔离自动化已完成：账号、持久化曲库/歌单导入、保守懒匹配、后台补齐和自动切源。P1.3 在线歌单实际可访问性与端到端远端耗时待主人验证；下一项 P1.4。
+Status: IN PROGRESS — P0.1/P0.2 与液态玻璃反馈已验收；其余物理音频/Windows/真实账号按清单待主人验证。P1.1–P1.4 实现与隔离自动化已完成：账号、导入/多源匹配、混合推荐和播放反馈。ListenBrainz/Last.fm 真实召回及 Windows 行为待主人验证；下一项 P1.5。
 
+
+## 本轮完成（2026-12-07，北京时间：P1.4 混合推歌与持久化听歌反馈）
+- 按 TASK/PROGRESS/AGENTS 和 RESEARCH 5.1–5.4、3.1–3.2 继续施工；开工确认上一轮 `47701357393` CI 三项全绿。使用已安装 glisse skill，所有 glisse import 仍限制在 glass/，新推荐列表没有 backdrop，沿用 TrackList 和独立 DOM 播放钟。未读取真实凭据，未调用付费模型/真实账号接口，未改其他 /root/work 服务。
+- 新增 `recs/service.rs` 编排服务、`listenbrainz.rs` / `lastfm.rs` / `llm_dj.rs` 召回接口与 `reranker.rs` 确定性漏斗；commands/recs.rs 只映射 IPC 并派发 blocking worker。首页「为我选一组」默认完全离线，不读取 keyring；勾选联网才从 vault 取免费 ListenBrainz Token。账号页支持加密保存/移除 LB Token 与 Last.fm BYOK Key，密码输入提交立即清空，前端无明文读取接口；操作复用单槽/取消 generation，不影响 YTM/Spotify 槽。
+- 按官方公开文档实现最多 15 首 POST `/1/metadata/lookup/`，仅在映射返回的标题/艺人与种子相符时写 recording/artist MBID，最多取 5 个艺人调用 `/1/explore/lb-radio` easy/medium/hard；JSPF 只解析 MusicBrainz recording 身份与元数据。固定 API origin、rustls、禁止重定向、8 秒连接/25 秒请求超时、2 MiB 响应/500 首单次上限与 ≥1.1 秒间隔，429 等错误不返回响应体或密钥。完整三档抓取成功才缓存召回批次；不保存远端音频 URL。JSPF 缺时长时，在后续匹配前按可信 recording MBID 懒查固定 MusicBrainz WS 录音长度，错误/未知时长仍保守拒绝绑定，不拿任意搜索结果补时长。
+- `db/recs.rs` 用事务落实三维身份与曲目 ID/Remaster/标点别名指纹冷却：实听 ≥30 秒后 14 天；被推荐即 7 天；手动秒切范围明确为 **2,000 ≤ ms < 30,000**，-3 分/60 天，累计两次永久软黑名单，同时主艺人 -0.35、标签 -0.15。负反馈分量与正亲和度分开，按 30 天半衰期衰减，后续导入不会重置负反馈年龄或重复初始化亲和分。用户禁用/红心/历史不被新召回覆盖；不同 recording MBID 或已知时长相差超过 3 秒的同名曲目不合并，metadata ID 不冒充 track_sources。
+- 搜索结果/演示入口的实际远端点播也先规范化原始视频页、登记逻辑曲目，保留既有红心/屏蔽/身份，再启动播放；直接点播不会绕过历史和推荐反馈。拒绝 CDN/签名/带凭据 URL 入库，后续源解析仍只保留即时直链。
+- schema **4** 增加 play_events.session_id 唯一索引、track_tags、录音索引与亲和度负反馈分量。`recs/history.rs` 是独立 channel/thread：load 前登记 logical track/origin，按同一 load ID 的 Playing 事件与单调时钟累加实听，暂停和 Position/seek 跳跃不计时；错误/seek/误触不触发秒切，完整完播/重复奖励须听够时长。低频 durable `playing` 检查点让尚未结束但听满 30 秒的歌立即进入过滤；最终反馈更新同一 session 行且惩罚只施加一次。崩溃保留未完成检查点，既不伪造完播/手动切歌，也不改写另一个运行实例的记录。正常关闭/手动屏蔽会结束相应会话。
+- 队列最多 30 首，严格 **21 safe / 9 explore**，固定节拍以稳妥开场，任意连续 5 首主艺人不重复、单组同艺人最多 2 首；按分数/ID 确定性排序、别名去重，采用有搜索预算的回溯。曝光前在同一 SQLite immediate 事务重读冷却/屏蔽并提交，取消回滚曝光。候选不足仅返回相同比例的 20/10 首或提示，不偷偷破例；扫描最多 5,000 首、回溯最多 100,000 次候选检查，不能宣称全局最优求解。生成后可直接播放整组或单首，origin 透传 engine session；队尾停止自动循环，永久屏蔽立即移出当前列表/队列，可换一组重新编排。
+- Last.fm 可选 Pro BYOK 通过固定 origin 的 `track.getSimilar` 增强**已有候选**关联度，响应只留内存、不建静态归档。DJ 预留可复制的品味画像（Top 15 红心、冷却艺人、秒切雷区）+ Chat Completions Strict JSON Schema + JSON 导入 IPC，用户自行选择模型，不自动调用付费 API。只接收有界结构化输出、精确命中已有带音源条目的候选，然后沿用冷却/黑名单/70:30 编排；幻觉或未匹配曲目不进入队列。
+- 已验证：pnpm build、**25 项 Vitest**、**10 项 Playwright Chromium**通过；首次真实原生 Linux 驱动通过 GTK CSV 导入、真实首页生成 **30 曝光/21 红心稳妥/9 探索**，私有 PulseAudio 空输出播放后实际点击下一首，SQLite 记录 **3,599 ms / manual_skip / rec_safe** 并写入轻度降权。新增驱动明确只用自己的 Xvfb/Openbox/D-Bus/Pulse socket；截图 `p1-recommendations-native.png` 是真实 Tauri，`p1-recommendations-fixture.png` 是模拟 IPC，`p1-recommendations-preview.png` 是浏览器预览，均已目视检查。最终 Rust/Windows/打包与 CI 结果见本节后续补录。
+- 最终本地回归：fmt、Clippy (-D warnings)、**83 项 Rust tests**（3 个环境 helper 仍按约定 ignored）、Windows MSVC `cargo xwin check --all-targets` 通过；`pnpm test:desktop` 再次以真实窗口/CPAL/SQLite 验证 21/9 队列与 **3,524 ms / manual_skip / rec_safe** 记录，；最后一轮原生隔离回归记录 **3,584 ms**，确认下一首本地探索曲目的 durable checkpoint 与正常关窗 flush，`p1-recommendations-playing-native.png` 显示实际播放态。`pnpm test:audio` 四格式录音 **57,606 non-silent samples / RMS=0.1380**；`pnpm test:vault` **10,522B** Cookie 多进程往返、32B 系统条目与更新/删除均通过。依赖树确认无 openssl-sys/FFmpeg；未引新依赖或项目 LICENSE。Linux deb/rpm 已成功出包约 **90.11 MiB**，最后一次 `pnpm tauri build` 已用最终前端/后端源码重新封包成功，deb/rpm 均约 90.11 MiB；远端 CI 待本轮推送后补录。
+- 前端收尾补了延迟屏蔽回包场景：屏蔽 A 后用户先选 D，迟到回包只移除 A，不把播放强行切回旧队列的 B；红心回包同样核对当前曲目。25 项 Vitest / 10 项 Chromium 最终回归通过，保留原生 load ID 和 rAF 钟隔离。
+- 仍待主人：免费 LB Token 的真实 lookup/radio、Last.fm 自有 Pro Key 的可用性/质量与限流，Windows 10/11 上推荐、凭据、播放历史与物理音频；本轮仅用文档契约 fixture 和隔离本地数据证明行为，不将 fixture 标为 live。P1.4 方框保留 pending owner verification；按规则继续下一项 **P1.5 完整 JSON/CSV/M3U8 导出导入与清空 SQLite 后无损恢复**（需覆盖本轮新表/检查点/亲和度分量，仍排除凭据和音频）。
 
 ## 本轮完成（2026-12-07，北京时间：P1.3 曲库、歌单导入与多源懒匹配）
 - 已按顺序读取 TASK.md、PROGRESS.md、AGENTS.md 与 RESEARCH 第五章，并阅读 3.3/4.1/4.2 的导入与匹配要求及已安装 glisse skill；未访问用户真实凭据或其他 /root/work 服务。先检查最新 CI 日志修复真实 Windows fixture socket 问题，`77923a9` 对应 [run 47699610718](https://github.com/augustlies/melo-desktop/actions/runs/47699610718) Frontend/Linux/Windows 三项全绿后继续功能。
@@ -171,6 +185,6 @@ Status: IN PROGRESS — P0.1/P0.2 与液态玻璃反馈已验收；其余物理�
 
 ## 下一轮
 1. 最高优先级 02:24 液态玻璃反馈已经处理，见本轮截图；不要回退成不透明底色。P0.3 剩余 live YTM/哔哩哔哩验证需要账号/上游允许，物理声卡与 Windows 实机需主人验证，按 AGENTS.md 不阻塞后续代码建设。
-2. P1.1–P1.3 实现和隔离自动化已完成（见本轮记录），真实账号/Windows/远端延迟待主人验证。下一块按顺序推进 **P1.4**：ListenBrainz metadata lookup 与 easy/medium/hard radio provider、Last.fm BYOK/LLM JSON 接口、播放事件落盘与冷却/切歌惩罚、70/30 编织和 5 首艺人间距的确定性测试，再接首页推荐与队列；fixture 与 live 验证继续区分。保持 external_track_ids / track_sources 分工与请求 ID，不回退现有玻璃或凭据隔离。
+2. P1.1–P1.4 实现和隔离自动化已完成（见最新轮记录），真实账号/Windows/远端延迟待主人验证。下一块按顺序推进 **P1.5**：db/portability.rs 全版本 JSON 备份、通用 CSV/M3U8 导出/导入、真实清空重建 SQLite 后核对歌单/红心/永久屏蔽/历史/冷却/标签/亲和度与本轮 schema 4；保护文件选择和原子恢复，不导出 vault/Cookie/token/音频。P2 再推进 Speed Dial/palette/歌词/系统媒体键，别遗漏 TASK 中简中/英文切换要求。
 3. P0.3 后续专项：做真实 Tauri UI 文件选择→点播的端到端验收（本轮已有 frontend session 测试 + 独立生产 CPAL 录音）；逐步替换整轨下载/解码为渐进有界管线，持续维护 load ID 和取消语义。WebM DiscardPadding、rubato 和更精确设备时钟属于 P2 音频打磨，勿把当前基础帧映射当作完成。
 4. P2.1 仍需 Speed Dial 持久化 pin/reorder、HCT palette worker 和完整 2,000 首虚拟滚动验收；现有玻璃/纯色、原创封面与队列/外观弹窗为基础。P2.2 歌词页尚未实现，不能用现有播放器截图充当歌词证据。Windows Snap Layout/多 DPI、WASAPI 继续待主人实机验证。

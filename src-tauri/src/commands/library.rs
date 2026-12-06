@@ -363,6 +363,20 @@ pub fn library_match_start(
         data: (),
     })
 }
+#[tauri::command]
+pub async fn library_register_playback(
+    app: tauri::AppHandle,
+    request_id: u64,
+    candidate: crate::sources::ytdlp::TrackCandidate,
+) -> Result<Response<library::Track>, String> {
+    let path = path(&app)?;
+    let data =
+        tauri::async_runtime::spawn_blocking(move || library::adopt_candidate(&path, &candidate))
+            .await
+            .map_err(|_| "点播曲目保存未完成")??;
+    Ok(Response { request_id, data })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

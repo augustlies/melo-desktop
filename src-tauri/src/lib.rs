@@ -2,6 +2,7 @@ pub mod audio;
 pub mod auth;
 mod commands;
 mod db;
+mod recs;
 mod sources;
 
 use std::{
@@ -16,6 +17,7 @@ use tauri::{Emitter, Manager};
 
 struct AppState {
     player: Mutex<PlayerHandle>,
+    history: recs::history::HistoryHandle,
 }
 
 #[tauri::command]
@@ -151,7 +153,17 @@ fn dispatch_player_command(
 }
 
 #[tauri::command]
-fn player_load(state: tauri::State<'_, Arc<AppState>>, request_id: u64, path: String) -> PlayerAck {
+fn player_load(
+    state: tauri::State<'_, Arc<AppState>>,
+    request_id: u64,
+    path: String,
+    context: Option<recs::history::Context>,
+) -> PlayerAck {
+    if let Some(context) = context {
+        state
+            .history
+            .send(recs::history::Message::Begin(request_id, context));
+    }
     dispatch_player_command(state, request_id, PlayerCommand::Load(PathBuf::from(path)))
 }
 
@@ -189,7 +201,13 @@ fn player_load_url(
     request_id: u64,
     url: String,
     headers: Option<std::collections::BTreeMap<String, String>>,
+    context: Option<recs::history::Context>,
 ) -> PlayerAck {
+    if let Some(context) = context {
+        state
+            .history
+            .send(recs::history::Message::Begin(request_id, context));
+    }
     dispatch_player_command(
         state,
         request_id,
@@ -213,11 +231,15 @@ fn player_seek(
     request_id: u64,
     position_ms: u64,
 ) -> PlayerAck {
+    state.history.send(recs::history::Message::Seek);
     dispatch_player_command(state, request_id, PlayerCommand::SeekMs(position_ms))
 }
 
 #[tauri::command]
 fn player_stop(state: tauri::State<'_, Arc<AppState>>, request_id: u64) -> PlayerAck {
+    state
+        .history
+        .send(recs::history::Message::End("manual_skip"));
     dispatch_player_command(state, request_id, PlayerCommand::Stop)
 }
 
@@ -231,6 +253,10 @@ fn forward_player_events(app: tauri::AppHandle, state: Arc<AppState>) {
                 .ok()
                 .and_then(|player| player.try_event().ok());
             if let Some(event) = event {
+                state.history.send(recs::history::Message::Event(
+                    event.request_id,
+                    event.event.clone(),
+                ));
                 let _ = app.emit("player:event", event);
             }
             thread::sleep(Duration::from_millis(50));
@@ -262,6 +288,7 @@ pub fn run() {
 
             let state = Arc::new(AppState {
                 player: Mutex::new(PlayerHandle::spawn()),
+                history: recs::history::HistoryHandle::spawn(database_path),
             });
             app.manage(Arc::clone(&state));
             forward_player_events(app.handle().clone(), state);
@@ -269,6 +296,7 @@ pub fn run() {
         })
         .invoke_handler(tauri::generate_handler![
             commands::library::library_read,
+            commands::library::library_register_playback,
             commands::library::library_love,
             commands::library::playlist_import_file,
             commands::library::playlist_import_url,
@@ -276,6 +304,11 @@ pub fn run() {
             commands::library::library_resolve,
             commands::library::library_match_start,
             commands::library::library_match_cancel,
+            commands::recs::recommendations_generate,
+            commands::recs::recommendations_cancel,
+            commands::recs::recommendations_ban,
+            commands::recs::recommendations_dj,
+            commands::recs::recommendations_dj_context,
             app_status,
             player_load,
             player_load_url,
@@ -294,6 +327,11 @@ pub fn run() {
             commands::accounts::spotify_login,
             commands::accounts::spotify_sync
         ])
-        .run(tauri::generate_context!())
-        .expect("error while running Melo");
+        .build(tauri::generate_context!())
+        .expect("error while building Melo")
+        .run(|app, event| {
+            if matches!(event, tauri::RunEvent::Exit) {
+                app.state::<Arc<AppState>>().history.shutdown();
+            }
+        });
 }

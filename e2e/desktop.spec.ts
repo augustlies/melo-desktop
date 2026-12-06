@@ -45,3 +45,58 @@ test('library import UI with an explicitly simulated IPC backend', async ({ page
   await expect(page.getByRole('group', { name: '晚风来信 - Melo Studio' }).getByRole('button', { name: '喜欢', exact: true })).toHaveClass(/liked/)
   await page.screenshot({ path: 'docs/screenshots/p1-import-fixture.png' })
 })
+
+test('recommendation preview keeps network access explicit and offers the local DJ handoff', async ({ page }) => {
+  await page.goto('/')
+  await expect(page.getByRole('heading', { name: '下一首，刚刚好。' })).toBeVisible()
+  await expect(page.getByRole('button', { name: '为我选一组' })).toBeDisabled()
+  await expect(page.getByLabel('从 ListenBrainz 发现新歌')).not.toBeChecked()
+  await expect(page.getByLabel('从 ListenBrainz 发现新歌')).toBeDisabled()
+  await page.getByText('心情点歌 · 可选 JSON 接口', { exact: true }).click()
+  await expect(page.getByLabel('DJ JSON 曲单')).toBeDisabled()
+  await page.locator('.recommendations').screenshot({ path: 'docs/screenshots/p1-recommendations-preview.png' })
+})
+
+test('recommendation actions with a simulated IPC queue preserve origins and bans', async ({ page }) => {
+  await page.addInitScript(() => {
+    const calls: string[] = []
+    Object.defineProperty(globalThis, '__meloRecCalls', { value: calls })
+    Object.defineProperty(globalThis, '__TAURI_INTERNALS__', { value: {
+      metadata: { currentWindow: { label: 'main' } }, transformCallback: () => 1,
+      invoke: async (command: string, args: Record<string, unknown>) => {
+        calls.push(command)
+        if (command === 'plugin:event|listen') return 1
+        if (command === 'recommendations_generate') return { requestId: args.requestId, data: { items: Array.from({ length: 30 }, (_, i) => ({ track: { id: `rec-${i}`, title: ['晚风来信', 'After the Rain', 'Quiet Hours'][i % 3] + ` ${i + 1}`, artist: `Melo Studio ${i + 1}`, album: 'Original fixtures', durationMs: 180000 + i * 1000, isrc: null, loved: i % 4 === 0, matchStatus: 'unmatched' }, bucket: [2, 5, 8].includes(i % 10) ? 'explore' : 'safe', reason: 'Synthetic recommendation' })), notice: '已准备 30 首 · 70% 稳妥 / 30% 探索。模拟数据用于界面验收。' } }
+        if (command === 'library_resolve') return { requestId: args.requestId, data: { sourceId: 1, path: '/synthetic/tone.flac', stream: null } }
+        if (command === 'recommendations_ban') {
+          const state = globalThis as unknown as { __meloDelayBan?: boolean; __meloResolveBan?: () => void }
+          if (state.__meloDelayBan) return new Promise(resolve => { state.__meloResolveBan = () => resolve({ requestId: args.requestId, data: null }) })
+          return { requestId: args.requestId, data: null }
+        }
+        if (command === 'player_load') { calls.push(JSON.stringify(args.context)); return { requestId: args.requestId, accepted: true, error: null } }
+        if (command === 'player_stop') return { requestId: args.requestId, accepted: true, error: null }
+        return null
+      },
+    } })
+    Object.defineProperty(globalThis, '__TAURI_EVENT_PLUGIN_INTERNALS__', { value: { unregisterListener: () => {} } })
+  })
+  await page.goto('/')
+  await page.getByRole('button', { name: '为我选一组' }).click()
+  await expect(page.getByText('本组 30 首 · 稳妥 21 / 探索 9')).toBeVisible()
+  await page.getByRole('button', { name: '听这一组' }).click()
+  await expect.poll(() => page.evaluate(() => (globalThis as unknown as { __meloRecCalls: string[] }).__meloRecCalls)).toContain('{"trackId":"rec-0","origin":"rec_safe"}')
+  await page.getByRole('button', { name: '不再推荐 晚风来信 1', exact: true }).click()
+  await expect(page.getByRole('group', { name: '晚风来信 1 - Melo Studio 1', exact: true })).not.toBeAttached()
+  await expect(page.getByText('已永久屏蔽这首歌。可换一组重新编排队列。')).toBeVisible()
+  // A slow ban must not replace a newer manual selection with the old queue's next song.
+  await page.evaluate(() => { (globalThis as unknown as { __meloDelayBan: boolean }).__meloDelayBan = true })
+  await page.getByRole('button', { name: '不再推荐 After the Rain 2', exact: true }).click()
+  await page.getByRole('group', { name: 'After the Rain 5 - Melo Studio 5', exact: true }).click()
+  await expect(page.locator('.now-copy strong')).toHaveText('After the Rain 5')
+  await page.evaluate(() => { (globalThis as unknown as { __meloResolveBan: () => void }).__meloResolveBan() })
+  await expect(page.getByRole('group', { name: 'After the Rain 2 - Melo Studio 2', exact: true })).not.toBeAttached()
+  await expect(page.locator('.now-copy strong')).toHaveText('After the Rain 5')
+  await page.locator('.content-scroll').evaluate(element => { element.scrollTop = 450 })
+  await page.screenshot({ path: 'docs/screenshots/p1-recommendations-fixture.png' })
+  expect(await page.locator('.content-scroll [data-glisse-backdrop]').count()).toBe(0)
+})

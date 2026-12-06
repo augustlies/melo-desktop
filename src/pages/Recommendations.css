@@ -1,0 +1,11 @@
+.recommendations { padding-top: 10px; }
+.rec-intro { color: #d2c6d7; font-size: 13px; line-height: 1.8; }
+.rec-options { display: flex; flex-wrap: wrap; gap: 22px; margin: 19px 0 12px; }
+.rec-options label { display: inline-flex; align-items: center; gap: 8px; color: #d5c5dc; font-size: 12px; cursor: pointer; }
+.rec-options input { accent-color: #d5b2ed; }
+.rec-notice { color: #e2d0e8; background: #c9a5e00d; border: 1px solid #e2c6ed19; border-radius: 14px; padding: 14px 18px; font-size: 12px; line-height: 1.8; }
+.rec-empty { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; min-height: 150px; color: #b9a4c0; border: 1px dashed #cab3d122; border-radius: 20px; margin: 22px 0; }
+.rec-empty p { margin: 0; font-size: 14px; }.rec-empty small { font-size: 11px; color: #938399; }
+.rec-queue-heading { display: flex; align-items: center; justify-content: space-between; margin: 22px 0 12px; color: #bfa9c9; font-size: 12px; }
+.ban-button { opacity: .4; }.track-row:hover .ban-button, .ban-button:focus-visible { opacity: 1; }
+.dj-handoff { margin-top: 26px; color: #a995b2; font-size: 12px; line-height: 1.9; }.dj-handoff summary { cursor: pointer; }.dj-handoff form { display: grid; gap: 8px; margin-top: 16px; }.dj-handoff textarea { display: block; width: 100%; padding: 12px; background: #17111f99; color: #d4c3db; border: 1px solid #baa2cc2b; border-radius: 12px; font: 11px/1.7 monospace; margin: 12px 0; resize: vertical; }

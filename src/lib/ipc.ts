@@ -108,11 +108,11 @@ export async function getAppStatus(): Promise<AppStatus | null> {
 }
 
 /** Reserve the load ID synchronously, before an engine event can arrive. */
-export function beginLoad(source: { path: string } | { url: string; headers: Record<string, string> }) {
+export function beginLoad(source: { path: string } | { url: string; headers: Record<string, string> }, context?: PlaybackContext) {
   const requestId = ++requestSequence
   return {
     requestId,
-    result: invoke<PlayerAck>('path' in source ? 'player_load' : 'player_load_url', { requestId, ...source }),
+    result: invoke<PlayerAck>('path' in source ? 'player_load' : 'player_load_url', { requestId, ...source, ...(context ? { context } : {}) }),
   }
 }
 
@@ -122,7 +122,7 @@ export async function chooseAudioFiles(): Promise<string[]> {
   return selected ? (Array.isArray(selected) ? selected : [selected]) : []
 }
 
-export type CredentialId = 'ytm_cookie' | 'spotify_tokens'
+export type CredentialId = 'ytm_cookie' | 'spotify_tokens' | 'listenbrainz_token' | 'lastfm_key'
 export interface CredentialAck { requestId: number }
 export interface CredentialStatus extends CredentialAck { configured: CredentialId[] }
 
@@ -199,4 +199,27 @@ export function cancelBackgroundMatch(): Promise<void> { return invoke('library_
 export async function onMatchProgress(callback: (event: MatchProgress) => void): Promise<UnlistenFn | null> {
   if (!isDesktop()) return null
   return listen<MatchProgress>('library:match', ({ payload }) => callback(payload))
+}
+
+export type RecommendationBucket = 'safe' | 'explore'
+export type PlaybackOrigin = 'manual' | 'playlist' | 'rec_safe' | 'rec_explore' | 'llm_dj'
+export interface PlaybackContext { trackId: string; origin: PlaybackOrigin }
+export interface RecommendationItem { track: LibraryTrack; bucket: RecommendationBucket; reason: string }
+export interface RecommendationQueue { items: RecommendationItem[]; notice: string }
+export function generateRecommendations(online: boolean, useLastfm: boolean): Promise<LibraryResponse<RecommendationQueue>> {
+  return invoke('recommendations_generate', { requestId: ++requestSequence, online, useLastfm })
+}
+export function cancelRecommendations(): Promise<void> { return invoke('recommendations_cancel') }
+export function banRecommendation(id: string): Promise<LibraryResponse<null>> {
+  return invoke('recommendations_ban', { requestId: ++requestSequence, id })
+}
+export function importDjJson(json: string): Promise<LibraryResponse<RecommendationQueue>> {
+  return invoke('recommendations_dj', { requestId: ++requestSequence, json })
+}
+export function getDjContext(): Promise<LibraryResponse<unknown>> {
+  return invoke('recommendations_dj_context', { requestId: ++requestSequence })
+}
+
+export function registerPlaybackTrack(candidate: TrackCandidate): Promise<LibraryResponse<LibraryTrack>> {
+  return invoke('library_register_playback', { requestId: ++requestSequence, candidate })
 }

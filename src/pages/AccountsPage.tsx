@@ -11,6 +11,8 @@ export function AccountsPage({ solid }: { solid: boolean }) {
   const [error, setError] = useState('')
   const [clientId, setClientId] = useState('')
   const [port, setPort] = useState('43821')
+  const lbRef = useRef<HTMLInputElement>(null)
+  const lastfmRef = useRef<HTMLInputElement>(null)
   const cookieRef = useRef<HTMLTextAreaElement>(null)
   const sequence = useRef(0)
   const pendingYtm = useRef<number | null>(null)
@@ -101,5 +103,13 @@ export function AccountsPage({ solid }: { solid: boolean }) {
       </form>
     </article>
     {(busy === 'ytm' || busy === 'spotify' || busy === 'sync') && <div className="account-pending" role="status"><span>{busy === 'sync' ? '正在同步，请稍候…' : '等待登录，最长 5 分钟…'}</span><GlassAction solid={solid} onClick={() => { setMessage('正在取消，请稍候…'); void cancelAccount(busy === 'ytm' ? 'ytm' : 'spotify').catch(cause => setError(String(cause))) }}>取消操作</GlassAction></div>}
+    {([['listenbrainz_token', 'ListenBrainz', '免费 User Token', lbRef], ['lastfm_key', 'Last.fm', '可选 Pro API Key', lastfmRef]] as const).map(([id, name, label, ref]) => <article className="account-card" key={id}>
+      <div className="account-heading"><span className="provider-mark">♫</span><div><h2>{name}</h2><p>{configured.includes(id) ? '凭据已加密保存' : id === 'listenbrainz_token' ? '免费账号的 User Token，用于发现新歌与 MusicBrainz 身份查找' : '可选 BYOK 增强，仅提升已有曲库候选的关联度'}</p></div>{configured.includes(id) && <Check aria-label={`${name} 已连接`} size={20} />}</div>
+      <form onSubmit={event => { event.preventDefault(); const value = ref.current?.value || ''; if (ref.current) ref.current.value = ''; void run(id, async () => { await storeCredential(id, value); return `${name} 凭据已加密保存。` }) }}>
+        <label htmlFor={id}>{name} {label}</label><input id={id} type="password" ref={ref} autoComplete="off" spellCheck={false} disabled={disabled} placeholder="保存后立即清空" />
+        {id === 'listenbrainz_token' && <p className="redirect-note">在 listenbrainz.org 登录后，于 Settings → User token 获取。首页勾选联网发现后才会请求远端；播放历史留在本地。</p>}
+        <div className="account-actions"><GlassAction solid={solid} type="submit" disabled={disabled}>加密保存 {name}</GlassAction><GlassAction solid={solid} type="button" disabled={disabled || !configured.includes(id)} onClick={() => void run('remove', async () => { await removeCredential(id); return `${name} 凭据已移除。` })} icon={<LogOut />}>移除 {name}</GlassAction></div>
+      </form>
+    </article>)}
   </section>
 }

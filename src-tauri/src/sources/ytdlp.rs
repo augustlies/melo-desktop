@@ -76,7 +76,7 @@ pub enum YtDlpError {
     ReadOutput(#[source] io::Error),
 }
 
-#[derive(Debug, Clone, serde::Serialize, PartialEq)]
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct TrackCandidate {
     pub id: Option<String>,

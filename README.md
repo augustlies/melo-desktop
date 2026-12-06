@@ -2,9 +2,9 @@
 
 A private, local-first desktop music player inspired by Melo. The application is being built with Tauri 2, React, TypeScript, Vite, Tailwind CSS 4, and a modular Rust backend.
 
-桌面音乐播放器，基于 Tauri 2、React 和 Rust 构建。已打通本地文件选择、yt-dlp 搜索/链接解析与原生播放、暂停、Seek、切歌；浏览器仅为界面预览。新增液态玻璃播放胶囊、封面氛围、队列和外观弹窗，支持纯色与系统减少动态效果降级。首页磁贴/推荐曲目仍为演示内容，歌单和本地文件路径已保存到 SQLite 曲库。真实 YTM/B 站访问可能要求登录或触发风控，尚未验收。
+桌面音乐播放器，基于 Tauri 2、React 和 Rust 构建。已打通本地文件选择、yt-dlp 搜索/链接解析与原生播放、暂停、Seek、切歌；浏览器仅为界面预览。新增液态玻璃播放胶囊、封面氛围、队列和外观弹窗，支持纯色与系统减少动态效果降级。首页推荐已接入本地冷却/反馈和 ListenBrainz 召回，固定磁贴仍为演示内容；歌单和本地文件路径保存到 SQLite 曲库。真实 YTM/B 站访问可能要求登录或触发风控，尚未验收。
 
-> Early development: native local playback and provider search/resolve are connected to the UI; browser playback is only a visual preview. Glisse supplies optical refraction on Chromium and a frosted fallback on WebKitGTK. Home recommendations and pinned tiles remain demo content; playlists and imported local paths now persist in SQLite. Live providers, Windows installation/audio and physical output still need verification. See [PROGRESS.md](PROGRESS.md).
+> Early development: native local playback and provider search/resolve are connected to the UI; browser playback is only a visual preview. Glisse supplies optical refraction on Chromium and a frosted fallback on WebKitGTK. Home recommendations use local feedback/cooldowns with optional ListenBrainz recall; pinned tiles remain demo content. Playlists and imported local paths persist in SQLite. Live providers, Windows installation/audio and physical output still need verification. See [PROGRESS.md](PROGRESS.md).
 
 ## Development / 开发
 
@@ -35,12 +35,12 @@ pnpm exec playwright install --with-deps chromium
 pnpm test:e2e   # Production preview, keyboard/fallback tests and screenshots
 pnpm test:audio # Private PulseAudio null sink + recorded PCM; needs pulseaudio/pulseaudio-utils
 pnpm test:vault # Linux: private D-Bus + GNOME keyring; needs gnome-keyring and dbus
-pnpm test:desktop # Linux: Xvfb, D-Bus, Openbox, xdotool, xprop, xwininfo, scrot
+pnpm test:desktop # Linux: Xvfb, D-Bus, Openbox, xdotool, xprop, xwininfo, scrot, PulseAudio
 ```
 
-`test:desktop` launches `pnpm tauri dev` in a dedicated display and D-Bus session, uses a temporary app data directory, checks drag/maximize/minimize/close with real pointer events, and inspects the initialized SQLite schema/WAL. It does not verify audio output. Browser and Linux native screenshots are stored under [docs/screenshots](docs/screenshots/).
+`test:desktop` launches `pnpm tauri dev` in a dedicated display and D-Bus session, uses a temporary app data directory, checks drag/maximize/minimize/close with real pointer events, and inspects the initialized SQLite schema/WAL. It also generates a real 21/9 recommendation queue from synthetic temporary metadata and checks playback/skip history through a private PulseAudio null sink. Physical audio output is not verified. Browser and Linux native screenshots are stored under [docs/screenshots](docs/screenshots/).
 
-`test:desktop` 在独立显示与 D-Bus 会话中启动桌面程序，使用临时数据目录，实际点击验证窗口控制与拖拽，并检查数据库初始化；不验证音频。玻璃/纯色切换在标题栏，跟随系统减少动态效果设置自动降级。数据库会将旧版两表骨架升级到完整曲库结构（schema 3），保留已有曲目与音源路径。
+`test:desktop` 在独立显示与 D-Bus 会话中启动桌面程序，使用临时数据目录，实际点击验证窗口控制与拖拽、数据库初始化、合成曲库的 21/9 推荐队列，以及私有 PulseAudio 空输出上的播放/切歌记录；不验证物理声音。玻璃/纯色切换在标题栏，跟随系统减少动态效果设置自动降级。数据库会将旧版两表骨架升级到完整曲库结构（schema 4），保留已有曲目与音源路径。
 
 This repository does not include any provider credentials or copyrighted audio. Configure your own accounts/keys only in the application when those integrations are implemented. No project license has been selected yet.
 
@@ -83,3 +83,20 @@ For Spotify, bring your own Developer Dashboard Client ID and register the exact
 Open **Library** to import UTF-8 CSV/M3U/M3U8 or paste a Spotify/YouTube playlist or Bilibili favorites URL. Spotify requires your connected BYOK account and applicable API access. CSV uses `Title,Artist,Album,ISRC,DurationMs`; common Spotify export headers are also accepted. M3U supports EXTINF, relative local paths and supported video page URLs. Imports commit metadata atomically, seed bounded cold-start artist affinity, and preserve likes/bans/history when matching existing tracks. File imports create a new playlist; reimporting the same remote playlist replaces its membership atomically.
 
 Playback prefers local/cached sources, then conservatively matches title, artist sets, version and duration across YouTube/Bilibili. Resolution or media-load failures trigger another source. Unknown durations are not automatically matched. Background matching is opt-in, limited to 2,000 unmatched tracks per batch, with a two-second pause between tracks and a stop control. Foreground requests postpone the next background track. Network/provider latency is not covered by the local metadata import timing test; live accounts, regional restrictions and Windows hardware behavior still need verification. The UI preview uses demo data; the explicitly simulated import screenshot is identified in [screenshot evidence](docs/screenshots/README.md).
+
+
+混合推荐 / Hybrid recommendations（P1.4）:
+
+首页点击「为我选一组」从本地红心/听过的曲目与未听长尾生成推荐，默认不访问凭据库或网络。联网发现需在「账号」加密保存自己免费的 **ListenBrainz User Token**，然后在首页勾选 ListenBrainz。应用将最多 15 首红心/高完播种子批量 POST 到 `/1/metadata/lookup/`，保守验证标题/艺人后保存 MBID，再调用 easy/medium/hard LB Radio。请求无重定向，限制响应大小和超时，每次至少间隔 1.1 秒；取消后丢弃结果，当前请求最多需等其超时。远端返回的只有元数据，音源仍在点播时懒匹配；JSPF 缺时长时按已确认的 recording MBID 懒查 MusicBrainz 规范录音长度，未知时长继续拒绝自动绑定。
+
+过滤同时比较曲目 ID、ISRC、recording MBID、标准化指纹（含 Remaster/标点别名）：有效播放 ≥30 秒冷却 14 天；进入推荐队列即曝光冷却 7 天。手动切歌在 **2,000 ≤ 实听毫秒 < 30,000** 时扣 3 分、冷却 60 天；第二次自动永久屏蔽，并轻度扣除主艺人/标签亲和分，负亲和分按 30 天半衰期恢复。前 2 秒误触、错误和拖动进度不触发秒切惩罚。搜索直接点播也会先登记曲库身份，纳入同一份历史和反馈。后端独立工作线程按引擎 Playing 事件累计实听时间，暂停和 seek 跳过的时长不计入；低频检查点防止当前听满 30 秒的歌再次入选，正常结束/切歌时幂等落盘完整反馈。崩溃遗留的 `playing` 检查点保留已听时间，不冒充完播或手动切歌。
+
+每组优先 30 首，严格 21 稳妥 / 9 探索、任意连续 5 首主艺人不同、单组同艺人最多 2 首。候选不足只返回满足相同比例的 20/10 首或明确提示，不放宽冷却/黑名单；屏蔽按钮立即移除该曲，可再换一组重排。推荐播到结尾停止，不自动循环整组。曲库仍可手动点播冷却中的音乐。候选扫描有 5,000 首上限，编排有固定搜索预算；它是保守确定性筛选，不保证对任意约束组合都找到数学上最优队列。
+
+Last.fm 为可选自备 Pro Key 增强，只在明确勾选后调用 `track.getSimilar`，结果仅在内存中提升已有候选的关联度，不静态归档 Last.fm 响应。心情点歌提供可复制的精简品味画像和 Chat Completions Strict JSON Schema，以及 JSON 曲单导入接口，供用户自行选择模型；应用不会自动调用付费模型。候选须精确命中已有带音源的曲库条目，再经过同样的冷却和编排，幻觉条目被丢弃。真实 ListenBrainz/Last.fm 账号召回质量、配额和 Windows 行为待主人验证。
+
+Home recommendations default to an offline library pool. Optional ListenBrainz recall requires your free User Token in Accounts and an explicit checkbox; the vault stores it encrypted. A bounded batch lookup maps favorite/high-completion seeds to MBIDs, then easy/medium/hard LB Radio supply separate safe/exploration pools. Missing JSPF lengths are looked up lazily from MusicBrainz by confirmed recording ID; playback source matching remains conservative. HTTP calls use rustls, fixed origins, disabled redirects, bounded responses/timeouts and a 1.1-second interval.
+
+Direct search playback first registers a logical library identity for the same history/likes/feedback path. The backend records actual playing time independently of React, including durable low-frequency checkpoints. Heard tracks (≥30 seconds) cool for 14 days, exposed recommendations for seven days. An early manual skip (2–30 seconds, upper bound exclusive) earns a three-point penalty and 60-day cooldown; two such skips permanently ban the track. Accidental clicks, seeks and failures do not earn skip penalties. Artist/tag negative affinity has a 30-day half-life. Identity aliases cannot bypass cooldowns. Queues maintain exact 70/30 buckets, no repeated primary artist in any five-track window, and at most two songs per artist; shortages return smaller balanced groups or an explanation. Recommendations do not automatically loop at queue end.
+
+Last.fm Pro BYOK is an optional, explicit similarity boost with no persisted API-response cache. The DJ handoff exports a small taste profile and strict JSON schema for a user-selected Chat Completions-compatible model; imported suggestions must already match library tracks with cached sources and pass the same filters. No paid model is contacted automatically. Synthetic protocol/UI/native tests are separate from pending live-account and Windows owner verification.

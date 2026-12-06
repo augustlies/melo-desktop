@@ -127,7 +127,7 @@ pub fn persist(path: &Path, mut batch: ImportBatch) -> Result<ImportSummary, Str
             cache_tx(&tx, &id, source, 1.0, now).map_err(err)?;
         }
         if is_new && !track.artist.is_empty() {
-            tx.execute("INSERT INTO entity_affinity(entity_type,entity_key,score,skip_count,updated_at) VALUES ('artist',?1,0.2,0,?2) ON CONFLICT(entity_type,entity_key) DO UPDATE SET score=MIN(entity_affinity.score+0.2,5.0),updated_at=excluded.updated_at",params![normalize(&track.artist),now]).map_err(err)?;
+            tx.execute("INSERT INTO entity_affinity(entity_type,entity_key,score,skip_count,updated_at) VALUES ('artist',?1,0.2,0,?2) ON CONFLICT(entity_type,entity_key) DO UPDATE SET score=MIN(entity_affinity.score-entity_affinity.penalty+0.2,5.0)+entity_affinity.penalty,updated_at=excluded.updated_at",params![normalize(&track.artist),now]).map_err(err)?;
         }
         if seen.insert(id.clone()) {
             tx.execute("INSERT INTO playlist_tracks(playlist_id,track_id,position,added_at) VALUES (?1,?2,?3,?4)",params![playlist_id,id,seen.len() as i64-1,now]).map_err(err)?;
@@ -228,6 +228,64 @@ pub fn mark_failed(path: &Path, id: &str) -> Result<(), String> {
 pub fn err(e: rusqlite::Error) -> String {
     format!("曲库操作失败：{e}")
 }
+/// Manual search results join the logical library before playing so their
+/// listening feedback and likes have the same identity as imported tracks.
+pub fn adopt_candidate(
+    path: &Path,
+    candidate: &crate::sources::ytdlp::TrackCandidate,
+) -> Result<Track, String> {
+    let source = crate::sources::import::page_source(
+        candidate
+            .webpage_url
+            .as_deref()
+            .ok_or("点播曲目缺少原始视频页")?,
+    )?;
+    let mut metadata = crate::sources::import::ImportTrack {
+        title: candidate.title.clone(),
+        artist: candidate
+            .artist
+            .clone()
+            .unwrap_or_else(|| "未知艺人".into()),
+        album: candidate.album.clone(),
+        duration_ms: candidate.duration_ms.unwrap_or(0),
+        isrc: None,
+        source: Some(source.clone()),
+    };
+    crate::sources::import::validate_track(&mut metadata)?;
+    let db = super::open(path)?;
+    let existing=db.query_row("SELECT track_id FROM track_sources WHERE provider=?1 AND source_id=?2 ORDER BY id LIMIT 1",params![source.provider,source.source_id],|r|r.get::<_,String>(0)).optional().map_err(err)?;
+    let id = if let Some(id) = existing {
+        id
+    } else {
+        let row = crate::recs::Candidate {
+            id: String::new(),
+            title: metadata.title,
+            artist: metadata.artist,
+            album: metadata.album,
+            duration_ms: metadata.duration_ms,
+            isrc: None,
+            recording_mbid: None,
+            artist_mbid: None,
+            tags: vec![],
+            bucket: crate::recs::Bucket::Explore,
+            relevance: 0.5,
+            loved: false,
+            completed: 0,
+            loops: 0,
+            skips: 0,
+            affinity: 0.0,
+            disliked: false,
+        };
+        super::recs::cache_candidates(path, &[row], crate::auth::spotify::unix_time() as i64)?
+            .into_iter()
+            .next()
+            .map(|(id, _, _)| id)
+            .ok_or("点播元数据无效")?
+    };
+    cache(path, &id, &source, 1.0)?;
+    get(path, &id)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -246,6 +304,31 @@ mod tests {
                 source: None,
             }],
         }
+    }
+    #[test]
+    fn search_playback_adopts_canonical_identity_without_overwriting_user_choices() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("db");
+        let mut candidate = crate::sources::ytdlp::TrackCandidate {
+            id: Some("video".into()),
+            title: "Song".into(),
+            artist: Some("Artist".into()),
+            album: None,
+            duration_ms: Some(180000),
+            webpage_url: Some("https://www.bilibili.com/video/BVtest?p=2&tracking=discard".into()),
+        };
+        let track = adopt_candidate(&path, &candidate).unwrap();
+        set_loved(&path, &track.id, true).unwrap();
+        let again = adopt_candidate(&path, &candidate).unwrap();
+        assert_eq!(again.id, track.id);
+        assert!(again.loved);
+        assert_eq!(
+            sources(&path, &track.id).unwrap()[0].source.source_id,
+            "https://www.bilibili.com/video/BVtest?p=2"
+        );
+        candidate.webpage_url = Some("https://cdn.test/audio?signature=do-not-persist".into());
+        assert!(adopt_candidate(&path, &candidate).is_err());
+        assert_eq!(read(&path, None).unwrap().tracks.len(), 1);
     }
     #[test]
     fn thousand_track_metadata_import_commits_under_three_seconds_and_keeps_order() {

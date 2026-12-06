@@ -3,6 +3,7 @@ import * as ipc from './ipc'
 
 export interface PlayableTrack {
   key: string
+  origin?: ipc.PlaybackOrigin
   libraryId?: string
   loved?: boolean
   matchStatus?: string
@@ -102,6 +103,7 @@ export function usePlayer() {
       // Stop old PCM/download while a new provider URL is being resolved.
       await ipc.stop()
       if (operation !== intent.current) return
+      let context: ipc.PlaybackContext | undefined = track.libraryId ? { trackId: track.libraryId, origin: track.origin || 'playlist' } : undefined
       let source: { path: string } | { url: string; headers: Record<string, string> }
       if (track.libraryId) {
         const response = await ipc.resolveLibraryTrack(track.libraryId, [...excluded.current])
@@ -120,12 +122,17 @@ export function usePlayer() {
           url = response.candidates[0]?.webpageUrl || undefined
         }
         if (!url) throw new Error('没有找到可播放的音源')
+        const registered = await ipc.registerPlaybackTrack({ id: null, title: track.title, artist: track.artist, album: track.album || null, durationMs: track.durationMs || null, webpageUrl: url })
+        if (operation !== intent.current) return
+        context = { trackId: registered.data.id, origin: 'manual' }
+        const adopted = { ...track, libraryId: registered.data.id, loved: registered.data.loved, origin: 'manual' as const }
+        activeTrack.current = adopted; setCurrent(adopted)
         const response = await ipc.resolveYtDlpAudio(url)
         if (operation !== intent.current) return
         if (response.error || !response.stream) throw new Error(response.error || '音源解析失败')
         source = { url: response.stream.url, headers: response.stream.headers }
       }
-      const request = ipc.beginLoad(source)
+      const request = context ? ipc.beginLoad(source, context) : ipc.beginLoad(source)
       loadId.current = request.requestId
       const ack = await request.result
       if (!ack.accepted) throw new Error(ack.error || '音频加载失败')

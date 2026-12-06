@@ -88,7 +88,7 @@ fn upsert_track(
     tx.execute("INSERT INTO tracks(id,title,artist,album,duration_ms,isrc,norm_key,cover_url,loved,created_at,updated_at) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?10) ON CONFLICT(id) DO UPDATE SET title=excluded.title,artist=excluded.artist,album=excluded.album,duration_ms=excluded.duration_ms,isrc=COALESCE(excluded.isrc,tracks.isrc),norm_key=excluded.norm_key,cover_url=COALESCE(excluded.cover_url,tracks.cover_url),loved=MAX(tracks.loved,excluded.loved),updated_at=excluded.updated_at", params![id,track.title,track.artist,track.album,track.duration_ms as i64,track.isrc,norm,track.cover_url,saved as i64,now])?;
     tx.execute("INSERT INTO external_track_ids(provider,external_id,track_id) VALUES ('spotify',?1,?2) ON CONFLICT(provider,external_id) DO UPDATE SET track_id=excluded.track_id", params![track.external_id,id])?;
     if !existed && !track.artist.trim().is_empty() {
-        tx.execute("INSERT INTO entity_affinity(entity_type,entity_key,score,skip_count,updated_at) VALUES ('artist',?1,0.2,0,?2) ON CONFLICT(entity_type,entity_key) DO UPDATE SET score=MIN(entity_affinity.score+0.2,5.0),updated_at=excluded.updated_at", params![crate::sources::matcher::normalize(&track.artist), now])?;
+        tx.execute("INSERT INTO entity_affinity(entity_type,entity_key,score,skip_count,updated_at) VALUES ('artist',?1,0.2,0,?2) ON CONFLICT(entity_type,entity_key) DO UPDATE SET score=MIN(entity_affinity.score-entity_affinity.penalty+0.2,5.0)+entity_affinity.penalty,updated_at=excluded.updated_at", params![crate::sources::matcher::normalize(&track.artist), now])?;
     }
     Ok(id)
 }
