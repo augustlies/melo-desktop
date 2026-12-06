@@ -8,11 +8,18 @@ use std::{
     time::Duration,
 };
 
-use stream_download::{storage::temp::TempStorageProvider, Settings, StreamDownload};
+use stream_download::{
+    http::{reqwest::Client, HttpStream},
+    storage::temp::TempStorageProvider,
+    Settings, StreamDownload,
+};
 use url::Url;
 
 const MAX_AUDIO_BYTES: u64 = 512 * 1024 * 1024;
 const PREFETCH_BYTES: u64 = 512 * 1024;
+const CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
+const REQUEST_TIMEOUT: Duration = Duration::from_secs(30);
+const RETRY_TIMEOUT: Duration = Duration::from_secs(5);
 
 #[derive(Debug, thiserror::Error)]
 pub enum StreamError {
@@ -26,6 +33,8 @@ pub enum StreamError {
     Read(#[from] std::io::Error),
     #[error("audio stream load was superseded")]
     Cancelled,
+    #[error("audio stream request timed out")]
+    Timeout,
 }
 
 /// Validate an ephemeral provider URL before any network access. Signed URLs may
@@ -65,11 +74,23 @@ async fn download_bounded_async(
     expected_generation: u64,
     max_bytes: u64,
     prefetch_bytes: u64,
+    connect_timeout: Duration,
+    request_timeout: Duration,
 ) -> Result<Vec<u8>, StreamError> {
-    let mut reader = StreamDownload::new_http(
-        url,
+    let client = Client::builder()
+        .connect_timeout(connect_timeout)
+        .timeout(request_timeout)
+        .build()
+        .map_err(|error| StreamError::Initialize(error.to_string()))?;
+    let stream = HttpStream::new(client, url)
+        .await
+        .map_err(|error| StreamError::Initialize(error.to_string()))?;
+    let mut reader = StreamDownload::from_stream(
+        stream,
         TempStorageProvider::new(),
-        Settings::default().prefetch_bytes(prefetch_bytes),
+        Settings::default()
+            .prefetch_bytes(prefetch_bytes)
+            .retry_timeout(RETRY_TIMEOUT),
     )
     .await
     .map_err(|error| StreamError::Initialize(error.to_string()))?;
@@ -77,9 +98,17 @@ async fn download_bounded_async(
     let watcher_done = Arc::new(AtomicBool::new(false));
     let watcher_finished = Arc::clone(&watcher_done);
     let watcher_generation = Arc::clone(&generation);
+    let timed_out = Arc::new(AtomicBool::new(false));
+    let watcher_timed_out = Arc::clone(&timed_out);
+    let started = std::time::Instant::now();
     let watcher = thread::spawn(move || {
         while !watcher_finished.load(Ordering::Acquire) {
             if watcher_generation.load(Ordering::Acquire) != expected_generation {
+                cancelled.cancel();
+                break;
+            }
+            if started.elapsed() >= request_timeout {
+                watcher_timed_out.store(true, Ordering::Release);
                 cancelled.cancel();
                 break;
             }
@@ -95,6 +124,9 @@ async fn download_bounded_async(
     if generation.load(Ordering::Acquire) != expected_generation {
         return Err(StreamError::Cancelled);
     }
+    if timed_out.load(Ordering::Acquire) {
+        return Err(StreamError::Timeout);
+    }
     read_result?;
     if bytes.len() as u64 > max_bytes {
         return Err(StreamError::TooLarge);
@@ -109,6 +141,26 @@ fn download_bounded_with_limit(
     max_bytes: u64,
     prefetch_bytes: u64,
 ) -> Result<Vec<u8>, StreamError> {
+    download_bounded_with_timeouts(
+        value,
+        generation,
+        expected_generation,
+        max_bytes,
+        prefetch_bytes,
+        CONNECT_TIMEOUT,
+        REQUEST_TIMEOUT,
+    )
+}
+
+fn download_bounded_with_timeouts(
+    value: &str,
+    generation: Arc<AtomicU64>,
+    expected_generation: u64,
+    max_bytes: u64,
+    prefetch_bytes: u64,
+    connect_timeout: Duration,
+    request_timeout: Duration,
+) -> Result<Vec<u8>, StreamError> {
     if generation.load(Ordering::Acquire) != expected_generation {
         return Err(StreamError::Cancelled);
     }
@@ -119,6 +171,8 @@ fn download_bounded_with_limit(
         expected_generation,
         max_bytes,
         prefetch_bytes,
+        connect_timeout,
+        request_timeout,
     ))
 }
 
@@ -165,13 +219,13 @@ mod tests {
             write!(socket, "HTTP/1.1 {status}\r\nContent-Length: {advertised_length}\r\nConnection: close\r\n\r\n").expect("write headers");
             let _ = socket.flush();
             for chunk in body.chunks(256) {
+                if !chunk_delay.is_zero() {
+                    thread::sleep(chunk_delay);
+                }
                 if socket.write_all(chunk).is_err() {
                     break;
                 }
                 let _ = socket.flush();
-                if !chunk_delay.is_zero() {
-                    thread::sleep(chunk_delay);
-                }
             }
         });
         format!("http://{address}/audio")
@@ -200,6 +254,23 @@ mod tests {
 
         let url = serve("200 OK", 12, vec![1, 2, 3], Duration::ZERO);
         assert!(download_bounded_with_limit(&url, Arc::new(AtomicU64::new(1)), 1, 16, 1,).is_err());
+    }
+
+    #[test]
+    fn stalled_http_body_is_bounded_by_the_request_timeout() {
+        let url = serve("200 OK", 16, vec![1; 16], Duration::from_millis(500));
+        let started = std::time::Instant::now();
+        let result = download_bounded_with_timeouts(
+            &url,
+            Arc::new(AtomicU64::new(1)),
+            1,
+            1024,
+            1,
+            Duration::from_secs(1),
+            Duration::from_millis(100),
+        );
+        assert!(matches!(result, Err(StreamError::Timeout)));
+        assert!(started.elapsed() < Duration::from_secs(2));
     }
 
     #[test]
