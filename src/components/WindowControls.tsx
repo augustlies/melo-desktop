@@ -1,8 +1,9 @@
 import { useRef, useState } from 'react'
 import { Maximize, Minus, X } from 'lucide-react'
+import { GlassAction } from './glass/GlassSurface'
 import { controlWindow, isDesktop, type WindowAction } from '../lib/ipc'
 
-export function WindowControls() {
+export function WindowControls({ solid = false }: { solid?: boolean }) {
   const [error, setError] = useState(false)
   const operation = useRef(0)
 
@@ -18,8 +19,8 @@ export function WindowControls() {
 
   return <div className="window-controls" aria-label="窗口控制">
     {error && <span className="window-error" role="status">窗口操作失败，请重试</span>}
-    <button aria-label="最小化窗口" disabled={!isDesktop()} onClick={() => void run('minimize')}><Minus size={15} /></button>
-    <button aria-label="切换窗口最大化" disabled={!isDesktop()} onClick={() => void run('toggleMaximize')}><Maximize size={13} /></button>
-    <button className="window-close" aria-label="关闭窗口" disabled={!isDesktop()} onClick={() => void run('close')}><X size={16} /></button>
+    <GlassAction solid={solid} aria-label="最小化窗口" disabled={!isDesktop()} onClick={() => void run('minimize')}><Minus size={15} /></GlassAction>
+    <GlassAction solid={solid} aria-label="切换窗口最大化" disabled={!isDesktop()} onClick={() => void run('toggleMaximize')}><Maximize size={13} /></GlassAction>
+    <GlassAction solid={solid} className="window-close" aria-label="关闭窗口" disabled={!isDesktop()} onClick={() => void run('close')}><X size={16} /></GlassAction>
   </div>
 }

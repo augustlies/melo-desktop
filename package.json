@@ -10,7 +10,8 @@
     "test": "vitest run",
     "test:e2e": "playwright test",
     "test:desktop": "xvfb-run -a -s '-screen 0 1600x1000x24' dbus-run-session -- python3 scripts/desktop-smoke.py",
-    "tauri": "tauri"
+    "tauri": "tauri",
+    "test:audio": "python3 scripts/audio-smoke.py"
   },
   "keywords": [],
   "author": "",
@@ -18,6 +19,7 @@
   "dependencies": {
     "@tanstack/react-virtual": "^3.14.32",
     "@tauri-apps/api": "^2.13.0",
+    "@tauri-apps/plugin-dialog": "^2.9.0",
     "glisse": "^1.0.2",
     "lucide-react": "^1.88.0",
     "react": "^19.3.1",

@@ -50,7 +50,7 @@ jobs:
             build-essential curl file libasound2-dev libdbus-1-dev libgtk-3-dev \
             libayatana-appindicator3-dev librsvg2-dev libwebkit2gtk-4.1-dev \
             libpipewire-0.3-dev libxdo-dev pkg-config unzip \
-            xvfb openbox xdotool x11-utils scrot fonts-noto-cjk
+            xvfb openbox xdotool x11-utils scrot fonts-noto-cjk pulseaudio pulseaudio-utils
       - uses: pnpm/action-setup@v4
         with:
           version: 10
@@ -71,6 +71,8 @@ jobs:
       - run: cargo fmt --manifest-path src-tauri/Cargo.toml --check
       - run: cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets -- -D warnings
       - run: cargo test --manifest-path src-tauri/Cargo.toml
+      - name: Native CPAL playback recorded through an isolated null sink
+        run: pnpm test:audio
       - name: Native Linux window and database acceptance
         run: pnpm test:desktop
       - uses: actions/upload-artifact@v4

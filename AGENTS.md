@@ -46,3 +46,9 @@ Check an item only with recorded evidence in `PROGRESS.md`. Hardware/live-accoun
 - [ ] P2.2 Local → TTML/YRC → LRCLIB → YTM lyrics, independent rAF word clock with no React renders during word progression.
 - [ ] P2.3 souvlaki SMTC/MPRIS metadata, position and local PNG artwork; Windows Snap Layout/multiple DPI owner verification.
 - [ ] P2.4 ReplayGain/EBU R128, gapless/rubato; rustypipe/BotGuard with yt-dlp fallback; OpenSubsonic/HTTP/plugin providers and private GitHub/WebDAV metadata sync.
+
+## Priority owner feedback (TASK.md, 2026-12-07 02:24)
+
+- [x] Liquid glass pass: actual Glisse SVG refraction/dispersion and rim on the playback capsule, top controls, selected navigation and tile hover; frosted queue/appearance dialogs, original cover artwork atmosphere, solid/reduced-effects fallback. Chromium evidence is `docs/screenshots/glass-*.png`; Linux WebKitGTK remains a frosted fallback. See PROGRESS.md for verification and remaining P0.3/P2 work.
+- `pnpm test:audio` uses a private PulseAudio server/socket and records its null sink; it never attaches to an existing desktop audio server. CI needs `pulseaudio` and `pulseaudio-utils`. Ordinary `cargo test` deliberately ignores the hardware-opening integration test; the audio driver runs it explicitly.
+- Playback events carry the initiating load request ID (including later Playing/Position/Error events). Preserve this session tag and keep the independent DOM playback clock outside React renders.

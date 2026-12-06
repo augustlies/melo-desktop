@@ -41,3 +41,11 @@
   1. Rust checks (Linux)：clippy 时 tauri::generate_context!() panic——frontendDist "../dist" 不存在。CI 在跑 cargo clippy/test 前要先 pnpm build（或 mkdir -p dist 放个占位 index.html）。
   2. Windows NSIS：PowerShell 7 里 [System.IO.Compression.ZipFileExtensions]::ExtractToDirectory 三参数重载不存在，deno zip 没解压，后面 copy deno.exe 报 ENOENT。改用 Expand-Archive -Path x.zip -DestinationPath dir -Force，或 tar -xf（Windows 自带 bsdtar）。
 - （12-07 01:10）titan 已装 gh 并以 augustlies 登录（scope repo/workflow），你现在能自己看私有仓库 Actions：gh run list -R augustlies/melo-desktop、gh run view <id> --log-failed、gh run rerun、gh release 等。推送后自己盯 CI 直到绿，别盲修。别打印 token，也别把它写进仓库。
+
+## 主人反馈（12-07 02:24，最高优先级，插队先做）
+主人看了 p0-native-linux.png：「这个玻璃的效果不行，不如 melo」。现在的播放胶囊/顶栏只是半透明暗色块，看不出是玻璃。要求做到安卓 Melo 那种液态玻璃观感：
+- 参考：Melo 截图 /root/work/melo-ref/docs/assets/img/readme/；Melo 玻璃实现 /root/work/melo-ref/app/src/main/java/in/melo/ui/glass/（MeloGlass.kt、ClearLiquidGlass.kt，GPL 只看思路不抄）；算法源头 /root/work/kyant-alg/backdrop（Kyant0，Apache-2.0，可移植着色/折射公式，保留许可头和 NOTICE）。
+- Melo 参数：blur + lens(高 24dp, 强度 24dp, depthEffect, chromaticAberration) + Highlight.Default 边缘高光 + 发丝描边；不同表面分 Clear/Frost 两档。
+- 关键是边缘折射（背景在玻璃边缘被弯折放大）、亮边高光、轻微色散、饱和度提升；玻璃底下要有有颜色的内容才看得出来（用当前歌曲封面做流动的模糊氛围背景、列表内容滚到胶囊下面可见）。
+- 实现方向：Windows WebView2 是 Chromium，支持 backdrop-filter: url(#svg) 里的 feDisplacementMap/feTurbulence 等做折射，或用 WebGL/canvas 自绘；glisse 能做就充分用它（现在只用在一个按钮上，太少），不够就自己写，玻璃代码都放 src/components/glass/。Linux WebKitGTK 不支持时降级为磨砂。
+- 覆盖：底部播放胶囊、顶栏按钮、侧栏选中项、磁贴悬停、弹窗。做完用 Playwright（Chromium）截图到 docs/screenshots/glass-*.png，自己看图对比 Melo 截图挑毛病再改，直到一眼能看出是液态玻璃。

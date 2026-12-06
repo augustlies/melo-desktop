@@ -90,6 +90,7 @@ pub struct TrackCandidate {
 #[derive(Debug, Clone, serde::Serialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct ResolvedStream {
+    pub headers: std::collections::BTreeMap<String, String>,
     pub url: String,
     pub format_id: Option<String>,
     pub extension: Option<String>,
@@ -159,7 +160,7 @@ impl YtDlpClient {
         args.extend([
             OsString::from("--no-playlist"),
             OsString::from("--format"),
-            OsString::from("bestaudio/best"),
+            OsString::from("bestaudio[acodec=opus]/bestaudio"),
             OsString::from("--"),
             OsString::from(url),
         ]);
@@ -217,7 +218,34 @@ fn parse_audio_stream(json: &str) -> Result<ResolvedStream, YtDlpError> {
         .and_then(serde_json::Value::as_f64)
         .filter(|duration| duration.is_finite() && *duration >= 0.0)
         .map(|duration| (duration * 1000.0).round() as u64);
+    let headers = format
+        .get("http_headers")
+        .or_else(|| value.get("http_headers"))
+        .and_then(serde_json::Value::as_object)
+        .map(|headers| {
+            headers
+                .iter()
+                .filter_map(|(key, value)| {
+                    // Only media request headers; never forward Cookie/Authorization.
+                    if [
+                        "user-agent",
+                        "referer",
+                        "origin",
+                        "accept",
+                        "accept-language",
+                    ]
+                    .contains(&key.to_ascii_lowercase().as_str())
+                    {
+                        value.as_str().map(|v| (key.clone(), v.to_owned()))
+                    } else {
+                        None
+                    }
+                })
+                .collect()
+        })
+        .unwrap_or_default();
     Ok(ResolvedStream {
+        headers,
         url: url.to_owned(),
         format_id: format
             .get("format_id")

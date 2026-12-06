@@ -68,6 +68,29 @@ pub fn download_bounded(
     )
 }
 
+pub fn download_with_headers(
+    value: &str,
+    headers: std::collections::BTreeMap<String, String>,
+    generation: Arc<AtomicU64>,
+    expected: u64,
+) -> Result<Vec<u8>, StreamError> {
+    if generation.load(Ordering::Acquire) != expected {
+        return Err(StreamError::Cancelled);
+    }
+    let url = validate_audio_url(value)?;
+    tauri::async_runtime::block_on(download_bounded_async(
+        url,
+        generation,
+        expected,
+        MAX_AUDIO_BYTES,
+        PREFETCH_BYTES,
+        CONNECT_TIMEOUT,
+        REQUEST_TIMEOUT,
+        headers,
+    ))
+}
+
+#[allow(clippy::too_many_arguments)] // Explicit limits/timeouts are independently injected by transport tests.
 async fn download_bounded_async(
     url: Url,
     generation: Arc<AtomicU64>,
@@ -76,8 +99,29 @@ async fn download_bounded_async(
     prefetch_bytes: u64,
     connect_timeout: Duration,
     request_timeout: Duration,
+    headers: std::collections::BTreeMap<String, String>,
 ) -> Result<Vec<u8>, StreamError> {
+    let mut media_headers = stream_download::http::reqwest::header::HeaderMap::new();
+    for (key, value) in headers {
+        if ![
+            "user-agent",
+            "referer",
+            "origin",
+            "accept",
+            "accept-language",
+        ]
+        .contains(&key.to_ascii_lowercase().as_str())
+        {
+            continue;
+        }
+        let name = stream_download::http::reqwest::header::HeaderName::from_bytes(key.as_bytes())
+            .map_err(|_| StreamError::InvalidUrl)?;
+        let value = stream_download::http::reqwest::header::HeaderValue::from_str(&value)
+            .map_err(|_| StreamError::InvalidUrl)?;
+        media_headers.insert(name, value);
+    }
     let client = Client::builder()
+        .default_headers(media_headers)
         .connect_timeout(connect_timeout)
         .timeout(request_timeout)
         .build()
@@ -173,6 +217,7 @@ fn download_bounded_with_timeouts(
         prefetch_bytes,
         connect_timeout,
         request_timeout,
+        Default::default(),
     ))
 }
 

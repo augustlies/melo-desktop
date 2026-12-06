@@ -1,5 +1,6 @@
 import { invoke } from '@tauri-apps/api/core'
 import { listen, type UnlistenFn } from '@tauri-apps/api/event'
+import { open } from '@tauri-apps/plugin-dialog'
 import { getCurrentWindow } from '@tauri-apps/api/window'
 
 let requestSequence = 0
@@ -40,6 +41,7 @@ export interface YtDlpResponse {
 }
 
 export interface ResolvedAudioStream {
+  headers: Record<string, string>
   url: string
   formatId: string | null
   extension: string | null
@@ -56,6 +58,7 @@ export interface YtDlpStreamResponse {
 export type PlayerEvent =
   | { type: 'ready'; payload: { durationMs: number } }
   | { type: 'positionMs'; payload: number }
+  | { type: 'playing'; payload: boolean }
   | { type: 'finished' }
   | { type: 'error'; payload: string }
 
@@ -68,7 +71,7 @@ async function sendPlayerCommand(
 }
 
 export const loadLocalTrack = (path: string) => sendPlayerCommand('player_load', { path })
-export const loadStreamUrl = (url: string) => sendPlayerCommand('player_load_url', { url })
+export const loadStreamUrl = (url: string, headers: Record<string, string> = {}) => sendPlayerCommand('player_load_url', { url, headers })
 export const play = () => sendPlayerCommand('player_play')
 export const pause = () => sendPlayerCommand('player_pause')
 export const seek = (positionMs: number) => sendPlayerCommand('player_seek', { positionMs })
@@ -91,10 +94,10 @@ export async function resolveYtDlpAudio(url: string): Promise<YtDlpStreamRespons
 
 /** Subscribe to low-frequency playback events; callers must invoke the returned disposer. */
 export async function onPlayerEvent(
-  callback: (event: PlayerEvent) => void,
+  callback: (event: PlayerEvent & { requestId: number }) => void,
 ): Promise<UnlistenFn | null> {
   if (!('__TAURI_INTERNALS__' in window)) return null
-  return listen<PlayerEvent>('player:event', ({ payload }) => callback(payload))
+  return listen<PlayerEvent & { requestId: number }>('player:event', ({ payload }) => callback(payload))
 }
 
 /** The only frontend boundary for native Tauri commands. */
@@ -102,4 +105,19 @@ export async function getAppStatus(): Promise<AppStatus | null> {
   if (!('__TAURI_INTERNALS__' in window)) return null
   const requestId = ++requestSequence
   return invoke<AppStatus>('app_status', { requestId })
+}
+
+/** Reserve the load ID synchronously, before an engine event can arrive. */
+export function beginLoad(source: { path: string } | { url: string; headers: Record<string, string> }) {
+  const requestId = ++requestSequence
+  return {
+    requestId,
+    result: invoke<PlayerAck>('path' in source ? 'player_load' : 'player_load_url', { requestId, ...source }),
+  }
+}
+
+export async function chooseAudioFiles(): Promise<string[]> {
+  if (!isDesktop()) return []
+  const selected = await open({ title: '选择音乐', multiple: true, directory: false, filters: [{ name: '音乐', extensions: ['flac', 'mp3', 'wav', 'ogg', 'opus', 'webm', 'm4a', 'aac'] }] })
+  return selected ? (Array.isArray(selected) ? selected : [selected]) : []
 }

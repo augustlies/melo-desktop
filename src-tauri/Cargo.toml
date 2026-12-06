@@ -16,7 +16,7 @@ tauri-build = { version = "2", features = [] }
 tauri = { version = "2", features = [] }
 tauri-plugin-shell = "=2.6.0"
 rusqlite = { version = "=0.41.1", features = ["bundled"] }
-symphonia = { version = "=0.6.1", default-features = false, features = ["aac", "flac", "isomp4", "mp3", "ogg", "pcm", "vorbis", "wav"] }
+symphonia = { version = "=0.6.1", default-features = false, features = ["aac", "flac", "isomp4", "mp3", "mkv", "ogg", "pcm", "vorbis", "wav"] }
 opus-decoder = "=0.1.1"
 cpal = { version = "=0.18.0", features = ["pipewire", "pulseaudio"] }
 stream-download = { version = "=0.16.1", default-features = false, features = ["reqwest-rustls", "temp-storage"] }
@@ -26,6 +26,7 @@ thiserror = "2"
 url = "2"
 tokio = { version = "1", features = ["io-util"] }
 tokio-util = { version = "0.7", features = ["rt"] }
+tauri-plugin-dialog = "=2.9.0"
 
 [dev-dependencies]
 tempfile = "3"
@@ -33,3 +34,12 @@ tempfile = "3"
 [features]
 default = ["custom-protocol"]
 custom-protocol = ["tauri/custom-protocol"]
+
+# opus-decoder 0.1.1 implements C-style bit operations that intentionally wrap.
+# Keep debug/tests consistent with release for this dependency only; our own
+# engine retains checked arithmetic and catches decoder panics at its boundary.
+[profile.dev.package.opus-decoder]
+overflow-checks = false
+
+[profile.test.package.opus-decoder]
+overflow-checks = false

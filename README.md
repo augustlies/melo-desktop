@@ -2,9 +2,9 @@
 
 A private, local-first desktop music player inspired by Melo. The application is being built with Tauri 2, React, TypeScript, Vite, Tailwind CSS 4, and a modular Rust backend.
 
-桌面音乐播放器，基于 Tauri 2、React 和 Rust 构建。当前已完成工程骨架、无边框窗口、玻璃/纯色控件与 SQLite 曲库表结构。界面中的音乐仍为演示数据；原生音频引擎和 yt-dlp 接口尚未与界面打通，不代表已能完整听歌。
+桌面音乐播放器，基于 Tauri 2、React 和 Rust 构建。已打通本地文件选择、yt-dlp 搜索/链接解析与原生播放、暂停、Seek、切歌；浏览器仅为界面预览。新增液态玻璃播放胶囊、封面氛围、队列和外观弹窗，支持纯色与系统减少动态效果降级。首页磁贴/推荐曲目仍为演示内容，本地导入的队列暂只在本次会话保留。真实 YTM/B 站访问可能要求登录或触发风控，尚未验收。
 
-> Early development: the desktop shell, window controls and SQLite library schema work. The UI uses demo tracks; the native audio engine and yt-dlp commands are not yet connected to the player UI. See [PROGRESS.md](PROGRESS.md) for verified features and remaining work.
+> Early development: native local playback and provider search/resolve are connected to the UI; browser playback is only a visual preview. Glisse supplies optical refraction on Chromium and a frosted fallback on WebKitGTK. Home recommendations and pinned tiles remain demo content; imported queues are currently session-only. Live providers, Windows installation/audio and physical output still need verification. See [PROGRESS.md](PROGRESS.md).
 
 ## Development / 开发
 
@@ -33,6 +33,7 @@ pnpm build
 pnpm test
 pnpm exec playwright install --with-deps chromium
 pnpm test:e2e   # Production preview, keyboard/fallback tests and screenshots
+pnpm test:audio # Private PulseAudio null sink + recorded PCM; needs pulseaudio/pulseaudio-utils
 pnpm test:desktop # Linux: Xvfb, D-Bus, Openbox, xdotool, xprop, xwininfo, scrot
 ```
 
@@ -41,3 +42,7 @@ pnpm test:desktop # Linux: Xvfb, D-Bus, Openbox, xdotool, xprop, xwininfo, scrot
 `test:desktop` 在独立显示与 D-Bus 会话中启动桌面程序，使用临时数据目录，实际点击验证窗口控制与拖拽，并检查数据库初始化；不验证音频。玻璃/纯色切换在标题栏，跟随系统减少动态效果设置自动降级。数据库会将旧版两表骨架升级到完整曲库结构（schema 2），保留已有曲目与音源路径。
 
 This repository does not include any provider credentials or copyrighted audio. Configure your own accounts/keys only in the application when those integrations are implemented. No project license has been selected yet.
+
+`pnpm test:audio` starts a private PulseAudio server and records the null sink monitor while the production CPAL engine plays original FLAC, MP3, Ogg Opus and WebM Opus fixtures. It checks play/pause/seek/switch/finish and validates non-silent PCM energy. It never connects to an existing desktop audio server. Physical PipeWire/WASAPI listening is separate owner verification.
+
+`pnpm test:audio` 使用独立 PulseAudio socket 与空设备，录音确认生产 CPAL 管线确实输出 PCM，不会接触正在运行的桌面声音服务。音源和 PCM 暂为各 512 MiB 上限的整轨加载，尚非渐进播放；重采样为基础帧映射，WebM 尾部 padding 与高质量重采样/无缝衔接留待 P2。仅为 opus-decoder 0.1.1 关闭开发/测试构建的整数溢出检查，使其依赖的移位运算与 release 一致，应用代码仍保留检查和解码 panic 边界。

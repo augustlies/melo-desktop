@@ -1,6 +1,20 @@
 # 施工进度 / Handoff
 
-Status: IN PROGRESS — P0.1/P0.2 已验收，继续 P0.3。Windows NSIS CI 已产出安装包；Windows 实机/真实账号/音频硬件验证仍待主人进行。
+Status: IN PROGRESS — P0.1/P0.2 已验收；02:24 插队的液态玻璃反馈已完成。P0.3 已打通 UI/Opus/CPAL 并录制空设备输出，真实 YTM/B站受登录/412 限制；P0.3/P0.4 的硬件、账号与 Windows 验证仍待主人进行。
+
+
+## 本轮完成（2026-12-07，北京时间：液态玻璃反馈 + P0.3 原生播放闭环）
+- 开始时完整读取 TASK.md、PROGRESS.md 与 RESEARCH 5.1–5.4，查询 Actions 确认上一轮全绿。施工中发现 TASK.md 新增的 02:24 主人最高优先级反馈，按其要求先完成玻璃观感：阅读现有 glisse skill 和公开组件参数，目视对比指定 Melo home/player 截图；未复制 GPL 实现或专辑素材，也没有移植 Kyant 公式，因此无新增第三方源码许可文件。
+- 播放胶囊、顶栏按钮、侧栏选中项、磁贴悬停按钮均接入 Glisse 材质；播放器启用真实 SVG 背景位移、RGB 色散与明显发丝亮边，配置 Clear/Frost 两档。修复旧 background 简写覆盖 Glisse 生成亮边、旧 backdrop-filter 覆盖光学滤镜的问题。新增四张原创 SVG 封面插画，按当前曲目切换整页模糊氛围并缓慢漂移，滚动内容可从播放胶囊下方透出。Glisse imports 与材质样式均集中 src/components/glass/；不对滚动内容/虚拟列表标 data-glisse-backdrop。Chromium 真折射；Linux WebKitGTK 使用磨砂/高光降级。
+- 队列/外观弹窗使用 Glisse Modal，验证 Escape 关闭与焦点回归；纯色/减少动态效果模式卸载 Glisse 面板和按钮，弹窗改用原生 solid dialog，停止封面漂移动画及滤镜。顶部可开外观面板，磁贴、曲目、上下首和队列选择均可更新当前曲目/氛围。截图保存并目视检查 `glass-home.png`、`glass-player-detail.png`、`glass-queue.png`、`glass-appearance.png`、`glass-solid.png`、`glass-library.png`、`glass-search.png`；另更新三张 p0 截图。AGENTS.md 单独勾选这条插队反馈，**没有把整个 P2.1 冒充完成**。
+- P0.3 接入原生文件选择、yt-dlp 搜歌/粘贴 YTM 或 B站链接、音源解析/加载与 Ready/Playing/Error/Finished 事件。原生播放状态由后端事件确认，失败可重试；本地导入暂为本次会话队列，不宣称元数据持久化已完成。全部 invoke/listen 与文件选择 IPC 留在 ipc.ts；每次加载及其后续事件带 load request ID，前端另用操作序号丢弃过期搜索/解析/控制错误。进度条 rAF 直接更新 DOM、无逐帧 React state；测试验证 120 帧只渲染一次，拖动 Seek 仅在松手时发送，键盘仍可操作。曲库超过 50 首用 @tanstack/react-virtual 与 containment；完整 2,000 首性能验收仍属 P2.1。
+- 新增 WebM/Matroska 容器支持与注册到 Symphonia 的纯 Rust opus-decoder 适配器（OpusHead 校验、mono/stereo mapping 0、pre-skip、增益与 packet trimming）。原创 250ms 双声道正弦音生成 FLAC/MP3/Ogg Opus/WebM Opus fixtures，验证采样率、时长、声道能量与有效 PCM；生成工具仅为开发工具，不向应用引入 FFmpeg/C++。测试抓出旧解码器 copy_to_vec_interleaved 每包覆盖前包的缺陷，已修复为逐包追加，并保留 512 MiB PCM 上限与分包取消。依赖 opus-decoder 0.1.1 的 C 风格移位在 debug overflow-check 下 panic；仅该依赖的 dev/test profile 关闭 overflow-check，使其与 release 一致，应用自身保留检查和解码 panic 捕获。该取舍已记入 Cargo.toml/README。
+- 重整专用引擎：本地解码也移到工作线程，切歌/Stop 使旧加载失效，Play/Pause/Seek 不再取消下载。无输出设备只在 Play 时返回错误，不使引擎线程退出；输出可注入可控空设备，覆盖暂停、Seek、切歌、过期结果、下采样末帧与尾部排空。有理帧映射避免分块取整漂移和末帧死循环；这仍是基础重采样，不替代 P2 rubato。yt-dlp 优先 Opus/audio-only，向媒体请求仅传必要 User-Agent/Referer/Origin/Accept 头，拒绝转发 Cookie/Authorization；localhost WebM 测试实际验证 Referer、原生解码与 Pause 不取消加载。
+- 新增 `pnpm test:audio`：独立临时 PulseAudio server/socket + null sink + parec monitor，调用生产 CPAL 引擎真实播放四种格式，验证播放/暂停/Seek/切歌/Finished，并检查录音能量。第一次测试虽然引擎报告 Finished，录音却为静音，揭示“队列交给 CPAL 不等于后端已播放”的缺陷；现根据 CPAL 预计 playback timestamp 等待后端尾音排空，暂停冻结时钟，Seek/切歌重建输出流清除旧设备缓冲。最终录得 **57,606 个非静音采样，active RMS=0.1380**，四格式均通过；这不是物理 PipeWire/WASAPI/听感验收。driver 不连接现存音频服务；CI 已加同一检查及 pulseaudio/pulseaudio-utils 依赖。普通 cargo test 跳过这 1 项需要音频环境的 integration test，driver 显式运行它。
+- 实际执行 bundled yt-dlp + Deno 的公开源验证：YTM search 和 YTM WebM Opus 解析均提示需要登录，Bilibili DASH 链接返回 HTTP 412；没有用 fixture 冒充 live-source 成功，没有保存/提交响应或临时签名 URL。因此 P0.3 继续不勾选，凭据流程/主人账号与物理音频检查待后续验证，但不阻塞 P1 实现。
+- 本地验证已通过：Rust fmt/Clippy（-D warnings）、27 项 Rust 单测、1 项显式 CPAL/null-sink 集成测试、`pnpm build`、12 项 Vitest、5 项 Chromium tests、`pnpm test:desktop`（真实拖动 (120,90)→(200,130)、最大化/还原/最小化/关闭、SQLite schema 2/WAL）、`pnpm tauri build`（deb/rpm）、Windows MSVC `cargo xwin check`。依赖树确认无 openssl-sys；既存 jsdom canvas 提示非失败。Linux 原生 desktop driver 的私有 portal 提示无 PipeWire，不影响窗口验收；CPAL 音频由独立 PulseAudio 空设备另行验证。
+- 已知范围：在线音频仍为各 512 MiB 上限的整轨下载/PCM；Symphonia MKV 0.6.1 未传递 DiscardPadding，WebM 会保留不到一个 packet 的尾部 padding；尚无渐进播放、高质量重采样、无缝切歌、持久化导入/点赞、真实账号、歌词页和完整英文切换。P0.4 的新 Windows NSIS 产物还需本轮远端 CI 确认，Windows 实机仍待主人验证。
+- 本轮推送及 Actions 结果：待下方补充实际提交/run，不提前声称远端已通过。
 
 ## 本轮完成（2026-12-07，北京时间：P0.1/P0.2 验收）
 - 远端最终验收：代码提交 `8c4ab98` 对应 [CI run 47683980616](https://github.com/augustlies/melo-desktop/actions/runs/47683980616) 全绿，Frontend checks、Rust checks (Linux)、Windows NSIS build 均成功；上传 `melo-windows-nsis`、`melo-browser-evidence` 与 `melo-native-linux-evidence` artifacts。Linux runner 日志确认 23 项 Rust tests 通过，实际拖拽从 (120,90) 到 (200,130)，最大化/还原/最小化/关闭/SQLite 检查均通过。末尾仅文档交接提交使用 `[skip ci]`，不重复构建已验证的相同代码。
@@ -109,7 +123,7 @@ Status: IN PROGRESS — P0.1/P0.2 已验收，继续 P0.3。Windows NSIS CI 已�
 - P0.3 尚未完成；P0.4 仅已铺设基础 CI/release 工作流，仍未完成验收。所有 P1/P2 项均未开始/未验收。未引入音频测试素材或第三方专有素材，无密钥、Cookie、token，也未添加 LICENSE。
 
 ## 下一轮
-1. 继续 P0.3：目前 App 仍是演示曲目与本地 UI 播放开关，必须将搜索/本地导入、音频加载和 Ready/Error/Finished 事件真正接入界面，再验收点播/暂停/切歌/Seek；所有 invoke/listen 留在 ipc.ts，增加防旧请求覆盖的序号。
-2. 音频重点：接入 opus-decoder（当前只锁定未使用，YTM WebM Opus 不能据此声称能解码）；评估渐进/分块解码替代整轨下载 + 整轨 PCM。加入不依赖声卡的引擎输出注入/空设备，验证暂停、seek、切歌取消与时钟/队列尾部排空；现有时钟只基于入队进度，尚不准确。
-3. 真实 YTM/B站解析、Windows 安装/WASAPI 与真实耳朵听音继续标待主人实机验证，不阻塞其他代码建设。P0.4 Windows NSIS artifact 已有全绿证据；每次推送用 gh 检查最新 CI。标题栏双击在 GTK/Xvfb 未验收，最大化按钮已验收；Windows Snap Layout 留待 P2.3。
-4. P0.1/P0.2 本轮已完成；P1/P2 尚未开始。P2.1 已有基础纯色切换，但 Speed Dial 持久化排序、palette worker、2,000 首虚拟列表与其余页面截图仍需完整施工。
+1. 最高优先级 02:24 液态玻璃反馈已经处理，见本轮截图；不要回退成不透明底色。P0.3 剩余 live YTM/哔哩哔哩验证需要账号/上游允许，物理声卡与 Windows 实机需主人验证，按 AGENTS.md 不阻塞后续代码建设。
+2. 下一块按顺序推进 P1.1：实现 keyring 仅存 32B AES key + AES-256-GCM secrets.enc，测试 >4,000 字节载荷重启往返、篡改拒绝、错误密钥与原子落盘；真实 Windows Credential Manager 验证记待主人。随后 P1.2 用 vault 接入 YTM 登录/手动 Cookie 与 Spotify BYOK PKCE，复验被登录/412 阻塞的上游。
+3. P0.3 后续专项：做真实 Tauri UI 文件选择→点播的端到端验收（本轮已有 frontend session 测试 + 独立生产 CPAL 录音）；逐步替换整轨下载/解码为渐进有界管线，持续维护 load ID 和取消语义。WebM DiscardPadding、rubato 和更精确设备时钟属于 P2 音频打磨，勿把当前基础帧映射当作完成。
+4. P2.1 仍需 Speed Dial 持久化 pin/reorder、HCT palette worker 和完整 2,000 首虚拟滚动验收；现有玻璃/纯色、原创封面与队列/外观弹窗为基础。P2.2 歌词页尚未实现，不能用现有播放器截图充当歌词证据。Windows Snap Layout/多 DPI、WASAPI 继续待主人实机验证。

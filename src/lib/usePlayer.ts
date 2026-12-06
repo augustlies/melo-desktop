@@ -1,0 +1,129 @@
+import { useEffect, useRef, useState } from 'react'
+import * as ipc from './ipc'
+
+export interface PlayableTrack {
+  key: string
+  title: string
+  artist: string
+  album?: string
+  art: string
+  durationMs?: number
+  path?: string
+  url?: string
+}
+export interface PlaybackClock { positionMs: number; at: number; playing: boolean; durationMs: number }
+
+export function usePlayer() {
+  const [current, setCurrent] = useState<PlayableTrack | null>(null)
+  const [playing, setPlaying] = useState(!ipc.isDesktop())
+  const [loading, setLoading] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  const clock = useRef<PlaybackClock>({ positionMs: 0, at: performance.now(), playing: !ipc.isDesktop(), durationMs: 237_000 })
+  const intent = useRef(0)
+  const loadId = useRef(0)
+  const autoPlay = useRef(true)
+  const ready = useRef(false)
+  const eventsReady = useRef<Promise<unknown>>(Promise.resolve())
+  const onFinished = useRef<() => void>(() => {})
+  const mounted = useRef(false)
+  const transport = useRef(0)
+
+  function anchor(positionMs: number, isPlaying = clock.current.playing) {
+    clock.current = { ...clock.current, positionMs, at: performance.now(), playing: isPlaying }
+  }
+  function position() {
+    const value = clock.current
+    return Math.min(value.durationMs, value.positionMs + (value.playing ? performance.now() - value.at : 0))
+  }
+  async function command(action: () => Promise<ipc.PlayerAck>) {
+    const operation = ++transport.current
+    const trackIntent = intent.current
+    try {
+      const ack = await action()
+      if (!ack.accepted) throw new Error(ack.error || '播放命令未能执行')
+    } catch (cause) {
+      if (mounted.current && operation === transport.current && trackIntent === intent.current) {
+        setError(String(cause)); setPlaying(false); anchor(position(), false)
+      }
+    }
+  }
+
+  useEffect(() => {
+    mounted.current = true
+    let disposed = false
+    let unlisten: (() => void) | null = null
+    eventsReady.current = ipc.onPlayerEvent(event => {
+      if (disposed || event.requestId !== loadId.current) return
+      if (event.type === 'ready') {
+        ready.current = true
+        clock.current.durationMs = event.payload.durationMs
+        anchor(0, false); setLoading(false)
+        if (autoPlay.current) void command(ipc.play)
+      } else if (event.type === 'positionMs') {
+        anchor(event.payload)
+      } else if (event.type === 'playing') {
+        anchor(position(), event.payload); setPlaying(event.payload)
+      } else if (event.type === 'finished') {
+        anchor(clock.current.durationMs, false); setPlaying(false); onFinished.current()
+      } else if (event.type === 'error') {
+        setLoading(false); setPlaying(false); anchor(position(), false); setError(event.payload)
+      }
+    }).then(dispose => { if (disposed) dispose?.(); else unlisten = dispose })
+      .catch(cause => { if (!disposed) setError(String(cause)); throw cause })
+    // Attach a rejection handler immediately, even before the first selection.
+    void eventsReady.current.catch(() => {})
+    return () => { disposed = true; mounted.current = false; unlisten?.(); intent.current++ }
+    // The listener reads refs and never captures the selected track.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
+
+  async function select(track: PlayableTrack) {
+    const operation = ++intent.current
+    autoPlay.current = true; ready.current = false; loadId.current = 0
+    setCurrent(track); setError(null); setLoading(ipc.isDesktop()); setPlaying(false)
+    clock.current = { positionMs: 0, at: performance.now(), durationMs: track.durationMs || 0, playing: false }
+    if (!ipc.isDesktop()) { setPlaying(true); anchor(0, true); return }
+    try {
+      await eventsReady.current
+      if (operation !== intent.current) return
+      // Stop old PCM/download while a new provider URL is being resolved.
+      await ipc.stop()
+      if (operation !== intent.current) return
+      let source: { path: string } | { url: string; headers: Record<string, string> }
+      if (track.path) source = { path: track.path }
+      else {
+        let url = track.url
+        if (!url) {
+          const response = await ipc.searchYtDlp(`${track.artist} ${track.title}`, 1)
+          if (operation !== intent.current) return
+          if (response.error) throw new Error(response.error)
+          url = response.candidates[0]?.webpageUrl || undefined
+        }
+        if (!url) throw new Error('没有找到可播放的音源')
+        const response = await ipc.resolveYtDlpAudio(url)
+        if (operation !== intent.current) return
+        if (response.error || !response.stream) throw new Error(response.error || '音源解析失败')
+        source = { url: response.stream.url, headers: response.stream.headers }
+      }
+      const request = ipc.beginLoad(source)
+      loadId.current = request.requestId
+      const ack = await request.result
+      if (!ack.accepted) throw new Error(ack.error || '音频加载失败')
+    } catch (cause) {
+      if (mounted.current && operation === intent.current) { setError(String(cause)); setLoading(false); setPlaying(false) }
+    }
+  }
+  function toggle() {
+    if (!ipc.isDesktop()) { anchor(position(), !playing); setPlaying(!playing); return }
+    if (!current) return
+    setError(null)
+    if (loading) { autoPlay.current = !autoPlay.current; return }
+    if (!ready.current) { void select(current); return }
+    void command(playing ? ipc.pause : ipc.play)
+  }
+  function seek(positionMs: number) {
+    anchor(positionMs)
+    if (ipc.isDesktop()) void command(() => ipc.seek(positionMs))
+  }
+  return { current, playing, loading, error, clock, select, toggle, seek, onFinished }
+}

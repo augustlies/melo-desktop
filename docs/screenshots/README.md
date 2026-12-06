@@ -4,6 +4,11 @@
 - `p0-home-solid.png`: the same preview with the persisted solid appearance; glass effects are unmounted and the playback button remains keyboard accessible.
 - `p0-native-linux.png`: actual Linux Tauri/WebKitGTK window captured by scrot after pointer-driven drag, maximize/restore and minimize/restore checks in an isolated Xvfb/Openbox/D-Bus session.
 
-Run `pnpm build && pnpm test:e2e` to refresh browser evidence and `pnpm test:desktop` to refresh native evidence. The desktop driver also checks automatic database initialization in a temporary data directory. These screenshots use CSS gradient placeholder artwork and demo track metadata; they do not demonstrate audio playback. Future library/player/lyrics/settings pages still require their own screenshots when implemented.
+- `glass-home.png`, `glass-player-detail.png`: actual Chromium Glisse refraction, RGB dispersion, bright rim and transparent capsule over scrolling content; the first tile is hovered.
+- `glass-queue.png`, `glass-appearance.png`: frosted native-dialog overlays; Escape/focus return and appearance switching are exercised by Playwright.
+- `glass-solid.png`: effects unmounted, including native solid dialog fallback; no SVG backdrop refraction.
+- `glass-library.png`, `glass-search.png`: connected library/search views in browser preview. Search/live playback are enabled in the desktop application.
 
-这些是 P0 工程骨架的真实运行截图，封面为项目自绘 CSS 渐变、曲目为演示数据，不表示音频验收通过。原生测试隔离显示会话及数据目录；后续曲库、播放页、歌词和设置页实现后仍需分别截图。
+Run `pnpm build && pnpm test:e2e` to refresh browser evidence and `pnpm test:desktop` to refresh native evidence. These images use original SVG illustrations and demo metadata. They demonstrate the UI, not live-provider access or physical audio output. CPAL output has separate recorded-null-sink evidence from `pnpm test:audio` in PROGRESS.md.
+
+玻璃版实际使用 Glisse 的 SVG 位移折射与色散，不对滚动容器挂 backdrop；纯色版卸载效果。Linux WebKitGTK 为磨砂降级，不能据其截图声称已验证 Chromium 折射。参考 Melo 截图仅用于视觉对比，没有复制 GPL 源码或专辑素材。封面为本仓库原创 SVG 插画；歌词页仍未实现，未伪造截图。

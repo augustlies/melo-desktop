@@ -6,7 +6,7 @@ use symphonia::{
         io::{MediaSource, MediaSourceStream, MediaSourceStreamOptions},
         meta::MetadataOptions,
     },
-    default::{get_codecs, get_probe},
+    default::{get_probe, register_enabled_codecs},
 };
 
 #[derive(Debug, Clone, PartialEq)]
@@ -23,6 +23,10 @@ const MAX_DECODED_PCM_BYTES: usize = 512 * 1024 * 1024;
 pub enum DecodeError {
     #[error("audio contains no decodable track")]
     NoTrack,
+    #[error("audio decoding was superseded")]
+    Cancelled,
+    #[error("audio decoder panicked; playback was stopped safely")]
+    DecoderPanicked,
     #[error("audio track has no sample rate or channel layout")]
     InvalidFormat,
     #[error("decoded audio exceeds the {limit_bytes}-byte PCM memory limit")]
@@ -36,13 +40,40 @@ pub enum DecodeError {
 /// Decode one supported media stream into interleaved f32 PCM.
 /// Callers should run this on the player worker, never an IPC async task.
 pub fn decode<R: MediaSource + 'static>(reader: R) -> Result<DecodedAudio, DecodeError> {
-    decode_with_limit(reader, MAX_DECODED_PCM_BYTES)
+    std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        decode_with_limit(reader, MAX_DECODED_PCM_BYTES)
+    }))
+    .unwrap_or(Err(DecodeError::DecoderPanicked))
+}
+
+pub fn decode_cancellable<R: MediaSource + 'static>(
+    reader: R,
+    generation: std::sync::Arc<std::sync::atomic::AtomicU64>,
+    expected: u64,
+) -> Result<DecodedAudio, DecodeError> {
+    std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        decode_with_cancel(reader, MAX_DECODED_PCM_BYTES, &|| {
+            generation.load(std::sync::atomic::Ordering::Acquire) != expected
+        })
+    }))
+    .unwrap_or(Err(DecodeError::DecoderPanicked))
 }
 
 fn decode_with_limit<R: MediaSource + 'static>(
     reader: R,
     max_pcm_bytes: usize,
 ) -> Result<DecodedAudio, DecodeError> {
+    decode_with_cancel(reader, max_pcm_bytes, &|| false)
+}
+
+fn decode_with_cancel<R: MediaSource + 'static>(
+    reader: R,
+    max_pcm_bytes: usize,
+    cancelled: &dyn Fn() -> bool,
+) -> Result<DecodedAudio, DecodeError> {
+    if cancelled() {
+        return Err(DecodeError::Cancelled);
+    }
     let source = MediaSourceStream::new(Box::new(reader), MediaSourceStreamOptions::default());
     let probed = get_probe().probe(
         &Hint::new(),
@@ -59,7 +90,11 @@ fn decode_with_limit<R: MediaSource + 'static>(
         Some(CodecParameters::Audio(params)) => params,
         _ => return Err(DecodeError::InvalidFormat),
     };
-    let mut decoder = get_codecs().make_audio_decoder(params, &AudioDecoderOptions::default())?;
+    let mut registry = symphonia::core::codecs::registry::CodecRegistry::new();
+    register_enabled_codecs(&mut registry);
+    registry.register_audio_decoder::<super::opus::OpusAdapter>();
+    let mut decoder = registry.make_audio_decoder(params, &AudioDecoderOptions::default())?;
+    let params = decoder.codec_params();
     let mut output = DecodedAudio {
         sample_rate: params.sample_rate.ok_or(DecodeError::InvalidFormat)?,
         channels: params
@@ -71,6 +106,9 @@ fn decode_with_limit<R: MediaSource + 'static>(
     };
 
     while let Some(packet) = format.next_packet()? {
+        if cancelled() {
+            return Err(DecodeError::Cancelled);
+        }
         if packet.track_id != track_id {
             continue;
         }
@@ -91,7 +129,10 @@ fn decode_with_limit<R: MediaSource + 'static>(
             .samples
             .try_reserve_exact(new_sample_count - output.samples.len())
             .map_err(|_| DecodeError::PcmAllocation)?;
-        decoded.copy_to_vec_interleaved::<f32>(&mut output.samples);
+        // Symphonia replaces the destination Vec; append each packet explicitly.
+        let mut packet_samples = Vec::new();
+        decoded.copy_to_vec_interleaved::<f32>(&mut packet_samples);
+        output.samples.extend_from_slice(&packet_samples);
     }
 
     Ok(output)
@@ -153,7 +194,83 @@ mod tests {
     }
 
     #[test]
+    fn cancels_between_packets_without_returning_partial_audio() {
+        let checks = std::cell::Cell::new(0);
+        let result = decode_with_cancel(
+            Cursor::new(include_bytes!("../../tests/fixtures/tone.flac").as_slice()),
+            MAX_DECODED_PCM_BYTES,
+            &|| {
+                checks.set(checks.get() + 1);
+                checks.get() > 2
+            },
+        );
+        assert!(matches!(result, Err(DecodeError::Cancelled)));
+    }
+
+    #[test]
     fn rejects_invalid_input_without_panicking() {
         assert!(decode(Cursor::new(b"not audio".to_vec())).is_err());
+    }
+}
+
+#[cfg(test)]
+mod fixture_tests {
+    use super::*;
+    use std::io::Cursor;
+
+    #[test]
+    fn decodes_original_flac_mp3_ogg_opus_and_webm_opus() {
+        for (name, bytes) in [
+            (
+                "flac",
+                include_bytes!("../../tests/fixtures/tone.flac").as_slice(),
+            ),
+            (
+                "mp3",
+                include_bytes!("../../tests/fixtures/tone.mp3").as_slice(),
+            ),
+            (
+                "ogg opus",
+                include_bytes!("../../tests/fixtures/tone.opus").as_slice(),
+            ),
+            (
+                "webm opus",
+                include_bytes!("../../tests/fixtures/tone.webm").as_slice(),
+            ),
+        ] {
+            let audio =
+                decode(Cursor::new(bytes)).unwrap_or_else(|error| panic!("{name}: {error}"));
+            assert_eq!(audio.sample_rate, 48_000, "{name}");
+            assert_eq!(audio.channels, 2, "{name}");
+            let frames = audio.samples.len() / 2;
+            assert!(
+                // Symphonia MKV 0.6.1 does not expose DiscardPadding; WebM
+                // may retain <20ms of final packet padding (P2 gapless work).
+                (12_000..=if name == "webm opus" { 12_959 } else { 12_050 }).contains(&frames),
+                "{name}: {frames} frames"
+            );
+            assert!(
+                audio.samples.iter().all(|sample| sample.is_finite()),
+                "{name}"
+            );
+            let energy: f32 =
+                audio.samples.iter().map(|s| s * s).sum::<f32>() / audio.samples.len() as f32;
+            assert!(energy > 0.005 && energy < 0.1, "{name}: energy {energy}");
+            let left: f32 = audio
+                .samples
+                .as_chunks::<2>()
+                .0
+                .iter()
+                .map(|f| f[0] * f[0])
+                .sum();
+            let right: f32 = audio
+                .samples
+                .as_chunks::<2>()
+                .0
+                .iter()
+                .map(|f| f[1] * f[1])
+                .sum();
+            assert!(left > right * 2.0, "{name}: channels must remain distinct");
+        }
     }
 }

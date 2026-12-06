@@ -132,7 +132,11 @@ fn dispatch_player_command(
         .player
         .lock()
         .map_err(|_| "player command lock is poisoned".to_string())
-        .and_then(|player| player.send(command).map_err(|error| error.to_string()));
+        .and_then(|player| {
+            player
+                .send(request_id, command)
+                .map_err(|error| error.to_string())
+        });
     PlayerAck {
         request_id,
         accepted: result.is_ok(),
@@ -176,8 +180,13 @@ fn player_load_url(
     state: tauri::State<'_, Arc<AppState>>,
     request_id: u64,
     url: String,
+    headers: Option<std::collections::BTreeMap<String, String>>,
 ) -> PlayerAck {
-    dispatch_player_command(state, request_id, PlayerCommand::LoadUrl(url))
+    dispatch_player_command(
+        state,
+        request_id,
+        PlayerCommand::LoadUrl(url, headers.unwrap_or_default()),
+    )
 }
 
 #[tauri::command]
@@ -224,6 +233,7 @@ fn forward_player_events(app: tauri::AppHandle, state: Arc<AppState>) {
 pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_shell::init())
+        .plugin(tauri_plugin_dialog::init())
         .setup(|app| {
             let database_path = app
                 .path()
