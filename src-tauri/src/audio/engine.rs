@@ -178,12 +178,12 @@ fn handle_command(
         }
         PlayerCommand::SeekMs(position) => {
             if let Some(audio) = decoded.as_ref() {
-                let frame = (position as u128 * audio.sample_rate as u128 / 1000) as usize;
-                *cursor = (frame * audio.channels as usize).min(audio.samples.len());
+                *cursor = seek_sample_offset(audio, position);
                 if let Err(error) = output.clear() {
                     report_output_error(events, error);
                 }
-                let _ = events.send(PlayerEvent::PositionMs(position));
+                let actual_position = sample_offset_ms(audio, *cursor);
+                let _ = events.send(PlayerEvent::PositionMs(actual_position));
             }
         }
         PlayerCommand::Stop => {
@@ -242,6 +242,24 @@ fn pump(
     }
 }
 
+fn seek_sample_offset(audio: &decoder::DecodedAudio, position_ms: u64) -> usize {
+    let channels = audio.channels as usize;
+    if channels == 0 || audio.sample_rate == 0 {
+        return 0;
+    }
+    let requested_frame = position_ms as u128 * audio.sample_rate as u128 / 1000;
+    let requested_offset = requested_frame.saturating_mul(channels as u128);
+    let sample_count = audio.samples.len() - audio.samples.len() % channels;
+    requested_offset.min(sample_count as u128) as usize
+}
+
+fn sample_offset_ms(audio: &decoder::DecodedAudio, sample_offset: usize) -> u64 {
+    let divisor = audio.sample_rate as u128 * audio.channels as u128;
+    (sample_offset as u128 * 1000)
+        .checked_div(divisor)
+        .unwrap_or(0) as u64
+}
+
 fn convert_chunk(
     audio: &decoder::DecodedAudio,
     source_offset: usize,
@@ -293,5 +311,37 @@ mod tests {
             .iter()
             .all(|frame| frame[0] == frame[1]));
         assert_eq!(output[0], 0.25);
+    }
+
+    #[test]
+    fn seek_clamps_to_last_complete_frame_and_reports_actual_position() {
+        let audio = decoder::DecodedAudio {
+            sample_rate: 1_000,
+            channels: 2,
+            // Deliberately include a trailing incomplete frame to verify it is ignored.
+            samples: vec![0.0; 2_005],
+        };
+
+        assert_eq!(seek_sample_offset(&audio, 0), 0);
+        assert_eq!(seek_sample_offset(&audio, 750), 1_500);
+        assert_eq!(seek_sample_offset(&audio, u64::MAX), 2_004);
+        assert_eq!(
+            sample_offset_ms(&audio, seek_sample_offset(&audio, u64::MAX)),
+            1_002
+        );
+    }
+
+    #[test]
+    fn seek_on_invalid_audio_is_safe() {
+        let mut audio = decoder::DecodedAudio {
+            sample_rate: 44_100,
+            channels: 0,
+            samples: vec![0.0; 8],
+        };
+        assert_eq!(seek_sample_offset(&audio, u64::MAX), 0);
+        audio.channels = 2;
+        audio.sample_rate = 0;
+        assert_eq!(seek_sample_offset(&audio, u64::MAX), 0);
+        assert_eq!(sample_offset_ms(&audio, 4), 0);
     }
 }
