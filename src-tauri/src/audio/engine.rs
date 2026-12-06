@@ -21,6 +21,7 @@ pub enum PlayerCommand {
     Load(PathBuf),
     LoadUrl(String),
     LoadUrlGeneration(String, u64),
+    StreamLoaded(u64, Result<decoder::DecodedAudio, String>),
     Play,
     Pause,
     SeekMs(u64),
@@ -52,9 +53,10 @@ impl PlayerHandle {
         let (event_tx, event_rx) = mpsc::channel();
         let generation = Arc::new(AtomicU64::new(0));
         let worker_generation = Arc::clone(&generation);
+        let worker_commands = command_tx.clone();
         let worker = thread::Builder::new()
             .name("melo-audio-engine".into())
-            .spawn(move || run_engine(command_rx, event_tx, worker_generation))
+            .spawn(move || run_engine(command_rx, worker_commands, event_tx, worker_generation))
             .expect("spawn audio engine thread");
         Self {
             commands: command_tx,
@@ -91,6 +93,7 @@ impl Drop for PlayerHandle {
 
 fn run_engine(
     commands: Receiver<PlayerCommand>,
+    command_sender: Sender<PlayerCommand>,
     events: Sender<PlayerEvent>,
     generation: Arc<AtomicU64>,
 ) {
@@ -118,6 +121,7 @@ fn run_engine(
                         &mut cursor,
                         &mut playing,
                         &generation,
+                        &command_sender,
                     ) {
                         break;
                     }
@@ -143,6 +147,7 @@ fn run_engine(
                         &mut cursor,
                         &mut playing,
                         &generation,
+                        &command_sender,
                     ) {
                         break;
                     }
@@ -153,6 +158,7 @@ fn run_engine(
     }
 }
 
+#[allow(clippy::too_many_arguments)] // Engine state is explicit; stream workers enqueue completion commands.
 fn handle_command(
     command: PlayerCommand,
     output: &mut AudioOutput,
@@ -161,6 +167,7 @@ fn handle_command(
     cursor: &mut usize,
     playing: &mut bool,
     generation: &Arc<AtomicU64>,
+    commands: &Sender<PlayerCommand>,
 ) -> bool {
     match command {
         // PlayerHandle::send converts public LoadUrl requests to a generation-tagged variant.
@@ -188,21 +195,30 @@ fn handle_command(
         }
         PlayerCommand::LoadUrlGeneration(url, request_generation) => {
             *playing = false;
+            *decoded = None;
             let _ = output.pause();
             let _ = output.clear();
-            let result =
-                super::stream::download_bounded(&url, Arc::clone(generation), request_generation)
-                    .map_err(|error| error.to_string())
-                    .and_then(|bytes| {
-                        decoder::decode(std::io::Cursor::new(bytes))
-                            .map_err(|error| error.to_string())
-                    });
+            let generation = Arc::clone(generation);
+            let completion = commands.clone();
+            thread::spawn(move || {
+                let result = super::stream::download_bounded(
+                    &url,
+                    Arc::clone(&generation),
+                    request_generation,
+                )
+                .map_err(|error| error.to_string())
+                .and_then(|bytes| {
+                    decoder::decode(std::io::Cursor::new(bytes)).map_err(|error| error.to_string())
+                });
+                let _ = completion.send(PlayerCommand::StreamLoaded(request_generation, result));
+            });
+        }
+        PlayerCommand::StreamLoaded(request_generation, result) => {
+            if generation.load(Ordering::Acquire) != request_generation {
+                return false;
+            }
             match result {
-                Ok(audio)
-                    if audio.channels > 0
-                        && audio.sample_rate > 0
-                        && generation.load(Ordering::Acquire) == request_generation =>
-                {
+                Ok(audio) if audio.channels > 0 && audio.sample_rate > 0 => {
                     let duration_ms = audio.samples.len() as u64 * 1000
                         / (audio.sample_rate as u64 * audio.channels as u64);
                     *decoded = Some(audio);
@@ -211,16 +227,11 @@ fn handle_command(
                 }
                 Ok(_) => {
                     *decoded = None;
-                    if generation.load(Ordering::Acquire) == request_generation {
-                        let _ =
-                            events.send(PlayerEvent::Error("invalid decoded audio format".into()));
-                    }
+                    let _ = events.send(PlayerEvent::Error("invalid decoded audio format".into()));
                 }
                 Err(error) => {
                     *decoded = None;
-                    if generation.load(Ordering::Acquire) == request_generation {
-                        let _ = events.send(PlayerEvent::Error(error));
-                    }
+                    let _ = events.send(PlayerEvent::Error(error));
                 }
             }
         }
