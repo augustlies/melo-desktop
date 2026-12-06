@@ -172,6 +172,15 @@ async fn ytdlp_resolve_audio(
 }
 
 #[tauri::command]
+fn player_load_url(
+    state: tauri::State<'_, Arc<AppState>>,
+    request_id: u64,
+    url: String,
+) -> PlayerAck {
+    dispatch_player_command(state, request_id, PlayerCommand::LoadUrl(url))
+}
+
+#[tauri::command]
 fn player_play(state: tauri::State<'_, Arc<AppState>>, request_id: u64) -> PlayerAck {
     dispatch_player_command(state, request_id, PlayerCommand::Play)
 }
@@ -233,6 +242,7 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             app_status,
             player_load,
+            player_load_url,
             player_play,
             player_pause,
             player_seek,

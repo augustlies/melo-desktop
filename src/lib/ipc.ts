@@ -59,6 +59,7 @@ async function sendPlayerCommand(
 }
 
 export const loadLocalTrack = (path: string) => sendPlayerCommand('player_load', { path })
+export const loadStreamUrl = (url: string) => sendPlayerCommand('player_load_url', { url })
 export const play = () => sendPlayerCommand('player_play')
 export const pause = () => sendPlayerCommand('player_pause')
 export const seek = (positionMs: number) => sendPlayerCommand('player_seek', { positionMs })

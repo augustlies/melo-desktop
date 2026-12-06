@@ -15,6 +15,7 @@ const CHUNK_FRAMES: usize = 1024;
 #[derive(Debug)]
 pub enum PlayerCommand {
     Load(PathBuf),
+    LoadUrl(String),
     Play,
     Pause,
     SeekMs(u64),
@@ -154,6 +155,33 @@ fn handle_command(
                     *decoded = Some(audio);
                     *cursor = 0;
                     let _ = events.send(PlayerEvent::Ready { duration_ms });
+                }
+                Err(error) => {
+                    *decoded = None;
+                    let _ = events.send(PlayerEvent::Error(error));
+                }
+            }
+        }
+        PlayerCommand::LoadUrl(url) => {
+            *playing = false;
+            let _ = output.pause();
+            let _ = output.clear();
+            let result = super::stream::download_bounded(&url)
+                .map_err(|error| error.to_string())
+                .and_then(|bytes| {
+                    decoder::decode(std::io::Cursor::new(bytes)).map_err(|error| error.to_string())
+                });
+            match result {
+                Ok(audio) if audio.channels > 0 && audio.sample_rate > 0 => {
+                    let duration_ms = audio.samples.len() as u64 * 1000
+                        / (audio.sample_rate as u64 * audio.channels as u64);
+                    *decoded = Some(audio);
+                    *cursor = 0;
+                    let _ = events.send(PlayerEvent::Ready { duration_ms });
+                }
+                Ok(_) => {
+                    *decoded = None;
+                    let _ = events.send(PlayerEvent::Error("invalid decoded audio format".into()));
                 }
                 Err(error) => {
                     *decoded = None;
