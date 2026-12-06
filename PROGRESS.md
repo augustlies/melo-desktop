@@ -14,6 +14,7 @@ Status: IN PROGRESS — P0.1/P0.2 与液态玻璃反馈已验收；其余物理�
 
 - 原生 `pnpm test:desktop` **已完整通过**：沿用私有 Xvfb/Openbox/D-Bus/Pulse socket，真实 GTK 保存/读取 JSON，确认包为 **62 首 / 1 歌单 / 42 红心 / 2 永久屏蔽 / 2 历史记录**。推荐播放实际记 **3,546 ms / manual_skip / rec_safe** 并保存负亲和度；暂停后导出，确认恢复并正常关窗 flush。驱动确实删除临时 SQLite（含 wal/shm）再重启真实 Tauri，**逐列逐行比较全部 11 表与导出 JSON 完全相等**，包括未结束播放检查点/冷却/标签/负分年龄；没有凭据、音频或第三方真实数据。原生三张 `p1-portability-*-native.png` 和 Chromium 两张 `p1-portability-*-fixture.png` 已目视检查，证据来源在 screenshots/README 中区分。
 - 驱动踩坑已修：GTK 保存框只选中主文件名，直接输入路径会保留扩展名并造成 `.json` 重复；先 Ctrl+L 再 Ctrl+A 完整替换输入。pending 文件出现比 IPC 回包/弹窗退出早，确认后先等 top-layer 弹窗退出再点主窗口关闭，避免点击被关闭中的 modal 吞掉。两处都保留真实文件/SQLite 断言，没有用 fixture 跳过原生验收。普通 cargo tests 继续不打开硬件/真实 keyring；独立音频/vault 未因本轮无相关代码变更而重复，本轮 CI 仍保留这两项回归。
+- 首次远端 [run 47715978400](https://github.com/augustlies/melo-desktop/actions/runs/47715978400) Frontend 通过，Linux 的 fmt/Clippy/90 tests、10,522B vault 与四格式 CPAL 录音均通过，但原生流程在确认恢复后的一次主窗 close 点击丢失。已下载实际 artifact 检查，包导出/确认均成功，按钮只有悬停态。驱动在移动到控件后等待 200 ms，并在确认真实窗口仍存在时最多重试三次真实指针 close；不使用 kill/Alt+F4 代替主窗按钮断言。修复后本地完整原生流程重过（**3,494 ms** skip、全 11 表删除后重启逐字段相等）；脚本改动不涉及应用/Rust/前端源码，因此本地只重跑相关原生验收，远端完整 CI 推送后继续跟进。
 - P1.5 方框已勾选；下一块 **P2.1：持久化 Speed Dial pin/reorder、HCT palette worker、2,000 首长列表滚动与 Z 层隔离**。简中/英文切换仍在 TASK 需求中，后续视觉施工必须接上；歌词尚未实现，不能拿其他页截图充数。P0.3/P0.4/P1.1–P1.4 的真实账号/物理音频/Windows 10/11 项继续待主人验证，不以本轮数据恢复测试替代。
 
 ## 本轮完成（2026-12-07，北京时间：P1.4 混合推歌与持久化听歌反馈）

@@ -38,7 +38,7 @@ def geometry(window):
 
 def click(window, right_offset):
     box = geometry(window)
-    command('xdotool', 'mousemove', '--sync', str(box['X'] + box['WIDTH'] - right_offset), str(box['Y'] + 35), 'click', '1')
+    command('xdotool', 'mousemove', '--sync', str(box['X'] + box['WIDTH'] - right_offset), str(box['Y'] + 35), 'sleep', '0.2', 'click', '1')
 
 
 def maximized(window):
@@ -83,6 +83,23 @@ def drag_titlebar(window):
 def window_closed():
     return subprocess.run(['xdotool', 'search', '--onlyvisible', '--name', '^Melo$'], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL).returncode == 1
 
+
+
+def close_native_window(window):
+    # Synthetic motion can reach the custom control before WebKit has processed
+    # the modal's focus return/hover layout on a loaded software-rendered runner.
+    # Retry the real pointer action, and still require actual window disappearance.
+    for attempt in range(3):
+        if window_closed():
+            return
+        command('xdotool', 'windowactivate', '--sync', window)
+        click(window, 63)
+        try:
+            eventually(window_closed, 'Close control did not close the native window', seconds=5)
+            return
+        except AssertionError:
+            print(f'Native close pointer attempt {attempt + 1} did not close yet; retrying', flush=True)
+    raise AssertionError('Custom close control failed after three real pointer attempts')
 
 
 def choose_native_file(title, file):
@@ -296,8 +313,7 @@ def main():
                 # Wait for its top-layer dismissal before hitting the main titlebar.
                 time.sleep(1)
                 command('xdotool', 'windowactivate', '--sync', window)
-                click(window, 63)
-                eventually(window_closed, 'Close control did not close the native window')
+                close_native_window(window)
                 def history_flushed():
                     with sqlite3.connect(database) as connection:
                         return connection.execute("SELECT COUNT(*) FROM play_events WHERE end_reason='playing'").fetchone()[0] == 0
@@ -328,8 +344,7 @@ def main():
                 command('xdotool', 'mousemove', '--sync', str(box['X'] + 85), str(box['Y'] + 258), 'click', '1')
                 time.sleep(1)
                 command('scrot', '--overwrite', '--focused', 'docs/screenshots/p1-portability-restored-native.png')
-                click(window, 63)
-                eventually(window_closed, 'Restored application did not close')
+                close_native_window(window)
                 print('PASS: deleted SQLite, restarted real Tauri, restored all 11 tables exactly including likes/bans/history/cooldowns/negative affinity and checkpoint', flush=True)
         except Exception:
             Path('test-results').mkdir(parents=True, exist_ok=True)
