@@ -20,7 +20,7 @@ pub enum StreamError {
     InvalidUrl,
     #[error("stream initialization failed: {0}")]
     Initialize(String),
-    #[error("audio stream exceeds the 512 MiB safety limit")]
+    #[error("audio stream exceeds the configured safety limit")]
     TooLarge,
     #[error("audio stream read failed: {0}")]
     Read(#[from] std::io::Error),
@@ -50,51 +50,85 @@ pub fn download_bounded(
     generation: Arc<AtomicU64>,
     expected_generation: u64,
 ) -> Result<Vec<u8>, StreamError> {
+    download_bounded_with_limit(
+        value,
+        generation,
+        expected_generation,
+        MAX_AUDIO_BYTES,
+        PREFETCH_BYTES,
+    )
+}
+
+async fn download_bounded_async(
+    url: Url,
+    generation: Arc<AtomicU64>,
+    expected_generation: u64,
+    max_bytes: u64,
+    prefetch_bytes: u64,
+) -> Result<Vec<u8>, StreamError> {
+    let mut reader = StreamDownload::new_http(
+        url,
+        TempStorageProvider::new(),
+        Settings::default().prefetch_bytes(prefetch_bytes),
+    )
+    .await
+    .map_err(|error| StreamError::Initialize(error.to_string()))?;
+    let cancelled = reader.cancellation_token();
+    let watcher_done = Arc::new(AtomicBool::new(false));
+    let watcher_finished = Arc::clone(&watcher_done);
+    let watcher_generation = Arc::clone(&generation);
+    let watcher = thread::spawn(move || {
+        while !watcher_finished.load(Ordering::Acquire) {
+            if watcher_generation.load(Ordering::Acquire) != expected_generation {
+                cancelled.cancel();
+                break;
+            }
+            thread::sleep(Duration::from_millis(5));
+        }
+    });
+    let mut bytes = Vec::new();
+    let mut bounded: Take<&mut StreamDownload<TempStorageProvider>> =
+        (&mut reader).take(max_bytes.saturating_add(1));
+    let read_result = bounded.read_to_end(&mut bytes);
+    watcher_done.store(true, Ordering::Release);
+    let _ = watcher.join();
+    if generation.load(Ordering::Acquire) != expected_generation {
+        return Err(StreamError::Cancelled);
+    }
+    read_result?;
+    if bytes.len() as u64 > max_bytes {
+        return Err(StreamError::TooLarge);
+    }
+    Ok(bytes)
+}
+
+fn download_bounded_with_limit(
+    value: &str,
+    generation: Arc<AtomicU64>,
+    expected_generation: u64,
+    max_bytes: u64,
+    prefetch_bytes: u64,
+) -> Result<Vec<u8>, StreamError> {
     if generation.load(Ordering::Acquire) != expected_generation {
         return Err(StreamError::Cancelled);
     }
     let url = validate_audio_url(value)?;
-    tauri::async_runtime::block_on(async move {
-        let mut reader = StreamDownload::new_http(
-            url,
-            TempStorageProvider::new(),
-            Settings::default().prefetch_bytes(PREFETCH_BYTES),
-        )
-        .await
-        .map_err(|error| StreamError::Initialize(error.to_string()))?;
-        let cancelled = reader.cancellation_token();
-        let watcher_done = Arc::new(AtomicBool::new(false));
-        let watcher_finished = Arc::clone(&watcher_done);
-        let watcher_generation = Arc::clone(&generation);
-        let watcher = thread::spawn(move || {
-            while !watcher_finished.load(Ordering::Acquire) {
-                if watcher_generation.load(Ordering::Acquire) != expected_generation {
-                    cancelled.cancel();
-                    break;
-                }
-                thread::sleep(Duration::from_millis(10));
-            }
-        });
-        let mut bytes = Vec::new();
-        let mut bounded: Take<&mut StreamDownload<TempStorageProvider>> =
-            (&mut reader).take(MAX_AUDIO_BYTES + 1);
-        let read_result = bounded.read_to_end(&mut bytes);
-        watcher_done.store(true, Ordering::Release);
-        let _ = watcher.join();
-        if generation.load(Ordering::Acquire) != expected_generation {
-            return Err(StreamError::Cancelled);
-        }
-        read_result?;
-        if bytes.len() as u64 > MAX_AUDIO_BYTES {
-            return Err(StreamError::TooLarge);
-        }
-        Ok(bytes)
-    })
+    tauri::async_runtime::block_on(download_bounded_async(
+        url,
+        generation,
+        expected_generation,
+        max_bytes,
+        prefetch_bytes,
+    ))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::{
+        io::{Read, Write},
+        net::TcpListener,
+    };
 
     #[test]
     fn accepts_signed_http_stream_urls_without_persisting_them() {
@@ -112,5 +146,78 @@ mod tests {
         let error = download_bounded("https://example.invalid/audio", generation, 1)
             .expect_err("stale generation should not start a request");
         assert!(matches!(error, StreamError::Cancelled));
+    }
+
+    /// Minimal deterministic HTTP fixture; the server can delay body chunks to
+    /// exercise in-flight cancellation without reaching the public network.
+    fn serve(
+        status: &'static str,
+        advertised_length: usize,
+        body: Vec<u8>,
+        chunk_delay: Duration,
+    ) -> String {
+        let listener = TcpListener::bind("127.0.0.1:0").expect("bind fixture");
+        let address = listener.local_addr().expect("fixture address");
+        thread::spawn(move || {
+            let (mut socket, _) = listener.accept().expect("accept client");
+            let mut request = [0; 1024];
+            let _ = socket.read(&mut request);
+            write!(socket, "HTTP/1.1 {status}\r\nContent-Length: {advertised_length}\r\nConnection: close\r\n\r\n").expect("write headers");
+            let _ = socket.flush();
+            for chunk in body.chunks(256) {
+                if socket.write_all(chunk).is_err() {
+                    break;
+                }
+                let _ = socket.flush();
+                if !chunk_delay.is_zero() {
+                    thread::sleep(chunk_delay);
+                }
+            }
+        });
+        format!("http://{address}/audio")
+    }
+
+    #[test]
+    fn localhost_stream_reads_successful_response_and_enforces_size_limit() {
+        let url = serve("200 OK", 4, vec![1, 2, 3, 4], Duration::ZERO);
+        let bytes = download_bounded_with_limit(&url, Arc::new(AtomicU64::new(1)), 1, 4, 1)
+            .expect("read fixture response");
+        assert_eq!(bytes, [1, 2, 3, 4]);
+
+        let url = serve("200 OK", 8, vec![0; 8], Duration::ZERO);
+        let error = download_bounded_with_limit(&url, Arc::new(AtomicU64::new(1)), 1, 4, 1)
+            .expect_err("oversized payload must be rejected");
+        assert!(matches!(error, StreamError::TooLarge));
+    }
+
+    #[test]
+    fn localhost_http_errors_and_truncated_bodies_are_reported() {
+        let url = serve("404 Not Found", 0, vec![], Duration::ZERO);
+        assert!(matches!(
+            download_bounded_with_limit(&url, Arc::new(AtomicU64::new(1)), 1, 16, 1,),
+            Err(StreamError::Initialize(_))
+        ));
+
+        let url = serve("200 OK", 12, vec![1, 2, 3], Duration::ZERO);
+        assert!(download_bounded_with_limit(&url, Arc::new(AtomicU64::new(1)), 1, 16, 1,).is_err());
+    }
+
+    #[test]
+    fn cancellation_interrupts_an_in_flight_local_response() {
+        let url = serve(
+            "200 OK",
+            64 * 1024,
+            vec![7; 64 * 1024],
+            Duration::from_millis(20),
+        );
+        let generation = Arc::new(AtomicU64::new(1));
+        let worker_generation = Arc::clone(&generation);
+        let worker = thread::spawn(move || {
+            download_bounded_with_limit(&url, worker_generation, 1, 128 * 1024, 1)
+        });
+        thread::sleep(Duration::from_millis(80));
+        generation.store(2, Ordering::Release);
+        let result = worker.join().expect("download worker");
+        assert!(matches!(result, Err(StreamError::Cancelled)));
     }
 }

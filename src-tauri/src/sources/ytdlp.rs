@@ -305,10 +305,15 @@ fn validate_url(url: &str) -> Result<(), YtDlpError> {
 }
 
 fn executable_name(name: &str) -> String {
-    if cfg!(target_os = "windows") {
-        format!("{name}.exe")
+    let target = if cfg!(target_os = "windows") {
+        "x86_64-pc-windows-msvc"
     } else {
-        name.to_owned()
+        "x86_64-unknown-linux-gnu"
+    };
+    if cfg!(target_os = "windows") {
+        format!("{name}-{target}.exe")
+    } else {
+        format!("{name}-{target}")
     }
 }
 

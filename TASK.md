@@ -36,3 +36,4 @@
 - （12-06 23:20）节奏太慢：每轮只做一小步就收工，照这速度一天做不完。每轮至少啃完一整个清单项（含验证）再结束，一轮干 30–90 分钟很正常；小改动不必每次都结束本轮。
 - 没屏幕可以 apt 装 xvfb，用 xvfb-run 跑 pnpm tauri dev 做运行态冒烟；截图用 Vite preview + Playwright。
 - 尽早把 .github/workflows（Windows NSIS 构建）推上去，让 CI 并行跑起来。
+- （12-07 00:10）GitHub Actions 从 7a3419b 起全红：Windows NSIS 挂在「Download yt-dlp and Deno sidecars」步骤；Rust checks (Linux) 挂在 cargo clippy -D warnings（CI 上多半是 sidecar 二进制缺失或未用依赖告警）。下一轮先修好 CI 再继续功能，CI 绿了才算 P0.4。sidecar 下载要用固定版本 URL、Windows 用 pwsh 或 bash 都行但要写对文件名（带 target triple 后缀）。
