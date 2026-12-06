@@ -10,7 +10,7 @@ Status: IN PROGRESS — P0.1/P0.2 已验收，继续 P0.3。Windows NSIS CI 已�
 - 新增 `pnpm test:desktop`：独立 Xvfb + Openbox + D-Bus + 临时 XDG 数据/配置目录启动真实 `pnpm tauri dev`，通过 xdotool 真正拖动窗口、点击最大化/还原/最小化/关闭，查询实际生成 SQLite 的表、schema=2 与 WAL；所有这些验收通过。没有接触现存显示会话/其他服务。GTK/Xvfb 的标题栏双击最大化实验未通过，保留已验证的自定义最大化按钮，不宣称双击验证成功；后续 Windows/Snap Layout 验证需关注该行为。
 - 新增 3 项 Playwright Chromium 行为验收（玻璃/纯色持久化、键盘播放按钮、系统偏好动态切换、最小窗口与滚动可达性）；Vitest 修正跨测试残留的 DOM，增加窗口命令/失败/过期错误及纯色交互测试。保存并目视核对 `docs/screenshots/p0-home-glass.png`、`p0-home-solid.png`、`p0-native-linux.png`。尚未实现的曲库/播放/歌词/设置页不伪造截图。
 - CI 纳入 Chromium 浏览器验收与独立 Linux 原生窗口验收，上传对应截图/失败证据；README 补齐中英双语桌面构建及验证命令，并明确 UI 仍为演示数据、尚未与音频 IPC 打通。AGENTS.md 补入研究要求的 P0→P2 验收清单，P0.1/P0.2 勾选。
-- 本地已通过：Rust fmt/Clippy、23 项 Rust tests、`pnpm build`、7 项 Vitest、3 项 Chromium tests、`pnpm test:desktop`、`pnpm tauri build`（deb/rpm），依赖树无 openssl-sys/FFmpeg；Windows MSVC `cargo xwin check` 也通过。保留既存 `opus-decoder` 未使用 manifest 提示与 jsdom canvas 提示，均非失败。推送后继续检查本轮 CI，不以本地通过冒充远端成功。
+- 本地已通过：Rust fmt/Clippy、23 项 Rust tests、`pnpm build`、7 项 Vitest、3 项 Chromium tests、`pnpm test:desktop`、`pnpm tauri build`（deb/rpm），依赖树无 openssl-sys/FFmpeg；Windows MSVC `cargo xwin check` 也通过。保留既存 `opus-decoder` 未使用 manifest 提示与 jsdom canvas 提示，均非失败。首个推送 `2e718b8` 的 run `47683288830`：前端和 Windows NSIS 均成功；Linux fmt/Clippy/23 项测试均通过，但原生测试在“单次大幅移动指针”的拖拽步骤失败（已读取 job 日志并下载失败截图，界面与数据库正常）。改为先以真实最大化/还原反馈确认 WebView 可交互、激活窗口后发送连续小步鼠标事件，并输出前后坐标；本地重跑所有原生检查成功。测试仍要求实际窗口移动 ≥50px，没有改为直接调用窗口移动 API 充当拖拽验收。修复推送后继续检查 CI。
 
 ## 本轮完成（2026-12-07）
 - 继续 P0.3 音频解码安全性：整曲解码原先没有 PCM 输出上限，512 MiB 的在线压缩音频可能膨胀成远大于输入的内存占用。本轮为 Symphonia 解码增加 512 MiB f32 PCM 上限，在追加每个 packet 解码结果前以 checked arithmetic 预检并返回明确的 `PcmLimitExceeded` 错误；限制同时覆盖本地文件与在线流，未触及 Tauri IPC/引擎锁行为。新增低额度上限拒绝与边界额度成功测试。

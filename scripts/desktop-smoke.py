@@ -41,6 +41,41 @@ def maximized(window):
     return '_NET_WM_STATE_MAXIMIZED_HORZ' in command('xprop', '-id', window, '_NET_WM_STATE')
 
 
+def set_maximized(window, expected):
+    # A visible native window can precede WebView hydration. Require an actual
+    # successful UI action instead of treating a fixed startup delay as readiness.
+    for _ in range(3):
+        if maximized(window) == expected:
+            return
+        click(window, 95)
+        try:
+            eventually(lambda: maximized(window) == expected, 'Waiting for window control', seconds=5)
+            return
+        except AssertionError:
+            pass
+    raise AssertionError(f'Maximize control did not set maximized={expected}')
+
+
+def drag_titlebar(window):
+    before = geometry(window)
+    for attempt in range(3):
+        box = geometry(window)
+        start_x, start_y = box['X'] + 650, box['Y'] + 35
+        command('xdotool', 'windowactivate', '--sync', window)
+        args = ['xdotool', 'mousemove', '--sync', str(start_x), str(start_y), 'mousedown', '1', 'sleep', '0.8']
+        # Real intermediate motion events give GTK/WM time to begin the drag on
+        # software-rendered CI runners before releasing the mouse button.
+        for step in range(1, 9):
+            args.extend(['mousemove', '--sync', str(start_x + step * 10), str(start_y + step * 5), 'sleep', '0.15'])
+        command(*args, 'mouseup', '1')
+        time.sleep(0.5)
+        after = geometry(window)
+        print(f'Drag attempt {attempt + 1}: {box} -> {after}', flush=True)
+        if after['X'] >= before['X'] + 50:
+            return
+    raise AssertionError('Dragging the custom titlebar did not move the window')
+
+
 def window_closed():
     return subprocess.run(['xdotool', 'search', '--onlyvisible', '--name', '^Melo$'], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL).returncode == 1
 
@@ -72,17 +107,14 @@ def main():
                 print('PASS: Linux Tauri dev launch and isolated complete library schema/WAL initialization', flush=True)
 
                 command('xdotool', 'windowmove', '--sync', window, '120', '90')
-                before = geometry(window)
-                command('xdotool', 'mousemove', '--sync', str(before['X'] + 650), str(before['Y'] + 35), 'mousedown', '1', 'sleep', '0.3', 'mousemove', '--sync', str(before['X'] + 730), str(before['Y'] + 75), 'sleep', '0.3', 'mouseup', '1')
-                eventually(lambda: geometry(window)['X'] >= before['X'] + 50, 'Dragging the custom titlebar did not move the window')
-                print('PASS: frameless titlebar drag moves the native window', flush=True)
+                command('xdotool', 'windowactivate', '--sync', window)
+                set_maximized(window, True)
+                set_maximized(window, False)
+                print('PASS: custom maximize control maximizes and restores; WebView is interactive', flush=True)
 
                 time.sleep(1)
-                click(window, 95)
-                eventually(lambda: maximized(window), 'Maximize control did not maximize')
-                click(window, 95)
-                eventually(lambda: not maximized(window), 'Maximize control did not restore')
-                print('PASS: custom maximize control maximizes and restores', flush=True)
+                drag_titlebar(window)
+                print('PASS: frameless titlebar drag moves the native window', flush=True)
 
                 click(window, 127)
                 eventually(lambda: 'IsUnMapped' in command('xwininfo', '-id', window), 'Minimize control did not hide the window')
