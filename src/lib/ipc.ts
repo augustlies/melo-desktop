@@ -1,4 +1,5 @@
 import { invoke } from '@tauri-apps/api/core'
+import { listen, type UnlistenFn } from '@tauri-apps/api/event'
 
 let requestSequence = 0
 
@@ -6,6 +7,40 @@ export interface AppStatus {
   requestId: number
   ready: boolean
   version: string
+}
+
+export interface PlayerAck {
+  requestId: number
+  accepted: boolean
+  error: string | null
+}
+
+export type PlayerEvent =
+  | { type: 'ready'; payload: { durationMs: number } }
+  | { type: 'positionMs'; payload: number }
+  | { type: 'finished' }
+  | { type: 'error'; payload: string }
+
+async function sendPlayerCommand(
+  command: string,
+  args: Record<string, unknown> = {},
+): Promise<PlayerAck> {
+  const requestId = ++requestSequence
+  return invoke<PlayerAck>(command, { requestId, ...args })
+}
+
+export const loadLocalTrack = (path: string) => sendPlayerCommand('player_load', { path })
+export const play = () => sendPlayerCommand('player_play')
+export const pause = () => sendPlayerCommand('player_pause')
+export const seek = (positionMs: number) => sendPlayerCommand('player_seek', { positionMs })
+export const stop = () => sendPlayerCommand('player_stop')
+
+/** Subscribe to low-frequency playback events; callers must invoke the returned disposer. */
+export async function onPlayerEvent(
+  callback: (event: PlayerEvent) => void,
+): Promise<UnlistenFn | null> {
+  if (!('__TAURI_INTERNALS__' in window)) return null
+  return listen<PlayerEvent>('player:event', ({ payload }) => callback(payload))
 }
 
 /** The only frontend boundary for native Tauri commands. */

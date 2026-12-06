@@ -24,6 +24,7 @@ Status: IN PROGRESS — P0 in progress. Repository started empty (only TASK.md a
 - [ ] P2.4 ReplayGain/gapless/resampling, rustypipe fallback, OpenSubsonic, plugin/sync options.
 
 ## 本轮完成
+- P0.3 继续推进：将 `PlayerHandle` 注入 Tauri managed state，并新增 `player_load/play/pause/seek/stop` IPC 命令，经有界职责边界只向专用音频线程发送命令，不在 async 命令里做解码或持锁等待。新增统一前端 `src/lib/ipc.ts` 封装和可卸载的 `player:event` 监听；后端 Ready/Error/Finished/Position 事件以 serde 类型序列化，播放位置降为约 1 秒一次（Seek 立即反馈）。Rust 控制接口已接通，但设备无声卡，播放链路暂时不能做实际发声验收；实现仍整轨解码到内存，Seek 越界、事件/播放时钟准确性仍需完善验证。
 - 继续 P0.3：新增专用 `melo-audio-engine` 播放线程与 mpsc 命令/事件通道，实现本地文件 Load、Play、Pause、Seek、Stop、Shutdown 的引擎工作流；线程内调用 Symphonia 解码并分块送入 CPAL 有界队列，支持暂停/恢复、清队列 seek 和结束/错误/位置事件。输出设备采样率与声道布局不匹配时先用轻量线性帧抽取/通道映射做适配（不是高质量 DSP 重采样）。新增 44.1kHz mono 到 48kHz stereo 转换测试。引擎当前尚未挂入 Tauri AppState/IPC，也没有实际音频设备验证，不能据此视为播放闭环验收完成。
 - P0.3 音频输出基础：新增 `src-tauri/src/audio/output.rs`，通过 CPAL 默认输出设备播放 f32/f64 输出流；增加 8 秒上限的交错 PCM 缓冲，队列满时拒绝写入，回调遇到缓冲竞争/欠载输出静音，支持清空并暴露设备采样率/声道信息。添加无声卡可运行的队列容量/排空单测。暂未接入独立播放器命令线程、解码器、重采样或声道布局转换，不代表播放闭环完成。
 - 继续 P0.2：新增 `src/components/glass/GlassPlayButton.tsx`，让底部悬浮播放胶囊的主播放控件实际使用 glisse，并将依赖限制在 `src/components/glass/`；为低性能样式补上控件的纯色兼容。修正曲库曲目行中错误的 button 嵌套，改为可键盘操作的行容器。
@@ -38,6 +39,7 @@ Status: IN PROGRESS — P0 in progress. Repository started empty (only TASK.md a
 - 为补齐本机音频构建环境安装 ALSA、PipeWire、PulseAudio 开发头文件。后续运行检查可成功编译上述依赖。
 
 ## 验证与环境情况
+- 本轮 P0.3 IPC 接线：`cargo fmt --check`（格式化后通过）、`cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets -- -D warnings` 通过、`cargo test --manifest-path src-tauri/Cargo.toml` 通过（5 tests）；`pnpm build`、`pnpm test` 通过（1 file, 2 tests）；`pnpm tauri build` 通过并生成 Linux deb/rpm。依赖树检查此前通过，无 `openssl-sys`。cargo 仍对暂未实际接入的 `opus-decoder` 与 `stream-download` 发 manifest unused dependency 提示，不影响检查。
 - `cargo check --manifest-path src-tauri/Cargo.toml`: 通过（包含本轮新加的 Rust 音频、rustls 流下载与 shell 插件依赖）。
 - `cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets -- -D warnings`: 通过。本轮 Clippy 和 Cargo test 执行时仍有 Cargo manifest 提示 `cpal`、`opus-decoder`、`stream-download` 尚未被 crate 引用；这些依赖虽已锁定，但输出/Opus/流式输入适配尚未实现。
 - `cargo test --manifest-path src-tauri/Cargo.toml`: 本轮通过，共 5 项（2 个解码器、1 个队列、1 个引擎采样率/声道转换、1 个 SQLite 初始化）。
@@ -49,6 +51,7 @@ Status: IN PROGRESS — P0 in progress. Repository started empty (only TASK.md a
 - 本机没有物理屏幕/桌面会话；使用 `timeout 45s xvfb-run -a pnpm tauri dev` 冒烟通过：Vite ready、Tauri Rust app 编译完成并启动，进程持续运行至预期 timeout（124）后终止。该方式只证明启动无崩溃，不验证视觉/拖拽/玻璃交互；Playwright 截图仍未做。无声卡，CPAL 真实输出、Windows release/CI 及 WASAPI 仍未验证，Windows 安装待主人实机验证。
 
 ## 决策 / 坑
+- 本轮 IPC 只处理 command channel 入队，持有 `Mutex<PlayerHandle>` 的时间仅为非阻塞 send；事件桥接以独立线程轮询，不将高频播放位置写入前端 React 状态。当前引擎队列光标位置并非硬件实际播放时钟，且播放事件基于入队进度，所以仍是原型时钟，不能宣称精准进度/真实发声验收通过。
 - 本轮 Symphonia 编译验证暴露其 0.6.1 API 与旧示例不同（AudioDecoderOptions、AudioCodecParameters、TrackType、`next_packet() -> Option<Packet>`），实现已适配实际锁定依赖；单测通过。解码器目前整段解码到内存，适用于确定性验证/原型，不作为长音频实时流播放方案；本轮建立 CPAL 有界输出队列，但还未实现播放命令线程与 decoder -> output 管线。
 - 本轮格式化也整理了 `src-tauri/src/db/mod.rs` 原有行宽，未改变数据库行为。
 - 配置了 Rust stable 并装齐 Linux WebKitGTK 4.1、librsvg 等 Tauri 开发依赖，已消除上一轮 Rust 未配置的阻塞。
@@ -56,6 +59,6 @@ Status: IN PROGRESS — P0 in progress. Repository started empty (only TASK.md a
 - P0.3/P0.4 与所有 P1/P2 项均未开始/未验收。未引入音频测试素材或第三方专有素材，无密钥、Cookie、token，也未添加 LICENSE。
 
 ## 下一轮
-1. 继续 P0.3：将 `PlayerHandle` 安全注入 Tauri 状态并封装本地播放 IPC/低频事件；补上音频队列播放时钟/seek 边界测试，验证暂停恢复与切歌逻辑。随后落实 yt-dlp + JS runtime sidecar，优先把本地文件播放链路实际跑通。整轨解码驻留内存仍需替换为流式策略并评估 Ogg Opus/`opus-decoder` 桥接；本机无声卡，真实输出待主人实机验证。
+1. 继续 P0.3：优先完善播放器队列时钟与 seek 越界/暂停恢复行为测试，并替换整轨内存解码策略；之后落实 yt-dlp + JS runtime sidecar 及在线源解析/接入。当前 IPC 已接线但仍缺真实音频设备与播放控制的运行态验证；无声卡条件下继续做解码/队列自动化测试，实际发声待主人实机验证。
 2. 继续 P0.2：补充 glisse 浮动播放条其余小面积控件与应用 drag region 权限校验；截图及 GUI 交互验证仍未完成。
 3. P0.4 Windows CI/release 暂未开始，尽早创建工作流并持续按 P0→P1→P2 顺序推进；未通过完整验收的 checklist 一律保持未勾选。

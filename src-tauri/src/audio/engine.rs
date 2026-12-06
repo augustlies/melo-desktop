@@ -2,7 +2,7 @@ use std::{
     path::PathBuf,
     sync::mpsc::{self, Receiver, RecvTimeoutError, Sender},
     thread::{self, JoinHandle},
-    time::Duration,
+    time::{Duration, Instant},
 };
 
 use super::{
@@ -22,7 +22,8 @@ pub enum PlayerCommand {
     Shutdown,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
+#[serde(tag = "type", content = "payload", rename_all = "camelCase")]
 pub enum PlayerEvent {
     Ready { duration_ms: u64 },
     PositionMs(u64),
@@ -57,7 +58,7 @@ impl PlayerHandle {
         self.commands.send(command)
     }
 
-    /// Non-blocking event poll for a future low-frequency IPC event bridge.
+    /// Non-blocking event poll for the low-frequency IPC event bridge.
     pub fn try_event(&self) -> Result<PlayerEvent, mpsc::TryRecvError> {
         self.events.try_recv()
     }
@@ -83,6 +84,7 @@ fn run_engine(commands: Receiver<PlayerCommand>, events: Sender<PlayerEvent>) {
     let mut decoded: Option<decoder::DecodedAudio> = None;
     let mut cursor = 0usize;
     let mut playing = false;
+    let mut last_position_report = Instant::now();
 
     loop {
         if playing {
@@ -106,6 +108,7 @@ fn run_engine(commands: Receiver<PlayerCommand>, events: Sender<PlayerEvent>) {
                     &mut decoded,
                     &mut cursor,
                     &mut playing,
+                    &mut last_position_report,
                 ),
             }
         } else {
@@ -201,6 +204,7 @@ fn pump(
     decoded: &mut Option<decoder::DecodedAudio>,
     cursor: &mut usize,
     playing: &mut bool,
+    last_position_report: &mut Instant,
 ) {
     let Some(audio) = decoded.as_ref() else {
         *playing = false;
@@ -223,9 +227,12 @@ fn pump(
                 / output_rate as u128)
                 .max(1) as usize;
             *cursor = (*cursor + source_frames * audio.channels as usize).min(audio.samples.len());
-            let position =
-                *cursor as u64 * 1000 / (audio.sample_rate as u64 * audio.channels as u64).max(1);
-            let _ = events.send(PlayerEvent::PositionMs(position));
+            if last_position_report.elapsed() >= Duration::from_secs(1) {
+                let position = *cursor as u64 * 1000
+                    / (audio.sample_rate as u64 * audio.channels as u64).max(1);
+                let _ = events.send(PlayerEvent::PositionMs(position));
+                *last_position_report = Instant::now();
+            }
         }
         Err(OutputError::BufferFull) => {}
         Err(error) => {
@@ -280,7 +287,11 @@ mod tests {
         };
         let output = convert_chunk(&input, 0, 48_000, 2, 480);
         assert_eq!(output.len(), 960);
-        assert!(output.as_chunks::<2>().0.iter().all(|frame| frame[0] == frame[1]));
+        assert!(output
+            .as_chunks::<2>()
+            .0
+            .iter()
+            .all(|frame| frame[0] == frame[1]));
         assert_eq!(output[0], 0.25);
     }
 }
