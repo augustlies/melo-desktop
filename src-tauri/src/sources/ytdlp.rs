@@ -68,6 +68,8 @@ pub enum YtDlpError {
     ProcessFailed { status: ExitStatus, stderr: String },
     #[error("yt-dlp returned invalid JSON: {0}")]
     InvalidJson(#[from] serde_json::Error),
+    #[error("yt-dlp returned no usable audio stream URL")]
+    NoAudioStream,
     #[error("yt-dlp output contains no track metadata")]
     NoMetadata,
     #[error("sidecar output reader failed: {0}")]
@@ -83,6 +85,16 @@ pub struct TrackCandidate {
     pub album: Option<String>,
     pub duration_ms: Option<u64>,
     pub webpage_url: Option<String>,
+}
+
+#[derive(Debug, Clone, serde::Serialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct ResolvedStream {
+    pub url: String,
+    pub format_id: Option<String>,
+    pub extension: Option<String>,
+    pub audio_codec: Option<String>,
+    pub duration_ms: Option<u64>,
 }
 
 #[derive(Debug, Clone)]
@@ -139,6 +151,22 @@ impl YtDlpClient {
             .ok_or(YtDlpError::NoMetadata)
     }
 
+    /// Resolve an audio-only format URL. These URLs are signed and temporary;
+    /// callers should use them immediately rather than persist them.
+    pub fn resolve_audio(&self, url: &str) -> Result<ResolvedStream, YtDlpError> {
+        validate_url(url)?;
+        let mut args = base_args(self.paths.runtime());
+        args.extend([
+            OsString::from("--no-playlist"),
+            OsString::from("--format"),
+            OsString::from("bestaudio/best"),
+            OsString::from("--"),
+            OsString::from(url),
+        ]);
+        let json = self.run(args)?;
+        parse_audio_stream(&json)
+    }
+
     fn run(&self, args: Vec<OsString>) -> Result<String, YtDlpError> {
         let binary = self.paths.binary()?;
         let output = run_process(&binary, &args, self.timeout, self.max_output_bytes)?;
@@ -170,6 +198,41 @@ fn base_args(runtime: Option<PathBuf>) -> Vec<OsString> {
         args.push(OsString::from(format!("deno:{}", runtime.display())));
     }
     args
+}
+
+fn parse_audio_stream(json: &str) -> Result<ResolvedStream, YtDlpError> {
+    let value: serde_json::Value = serde_json::from_str(json)?;
+    let format = value
+        .get("requested_formats")
+        .and_then(serde_json::Value::as_array)
+        .and_then(|formats| formats.first())
+        .unwrap_or(&value);
+    let url = format
+        .get("url")
+        .and_then(serde_json::Value::as_str)
+        .filter(|url| validate_url(url).is_ok())
+        .ok_or(YtDlpError::NoAudioStream)?;
+    let duration_ms = value
+        .get("duration")
+        .and_then(serde_json::Value::as_f64)
+        .filter(|duration| duration.is_finite() && *duration >= 0.0)
+        .map(|duration| (duration * 1000.0).round() as u64);
+    Ok(ResolvedStream {
+        url: url.to_owned(),
+        format_id: format
+            .get("format_id")
+            .and_then(serde_json::Value::as_str)
+            .map(str::to_owned),
+        extension: format
+            .get("ext")
+            .and_then(serde_json::Value::as_str)
+            .map(str::to_owned),
+        audio_codec: format
+            .get("acodec")
+            .and_then(serde_json::Value::as_str)
+            .map(str::to_owned),
+        duration_ms,
+    })
 }
 
 fn parse_candidates(json: &str) -> Result<Vec<TrackCandidate>, YtDlpError> {
@@ -356,6 +419,34 @@ mod tests {
         assert_eq!(result[0].artist.as_deref(), Some("Artist"));
         assert_eq!(result[0].duration_ms, Some(61_250));
         assert_eq!(result[1].album.as_deref(), Some("Record"));
+    }
+
+    #[test]
+    fn parses_audio_only_format_and_rejects_invalid_stream_urls() {
+        let json = r#"{
+          "duration": 123.5,
+          "requested_formats": [{
+            "url": "https://cdn.example/audio?sig=temporary",
+            "format_id": "251",
+            "ext": "webm",
+            "acodec": "opus"
+          }]
+        }"#;
+        let stream = parse_audio_stream(json).unwrap();
+        assert_eq!(stream.url, "https://cdn.example/audio?sig=temporary");
+        assert_eq!(stream.format_id.as_deref(), Some("251"));
+        assert_eq!(stream.extension.as_deref(), Some("webm"));
+        assert_eq!(stream.audio_codec.as_deref(), Some("opus"));
+        assert_eq!(stream.duration_ms, Some(123_500));
+
+        assert!(matches!(
+            parse_audio_stream(r#"{"url":"file:///etc/passwd"}"#),
+            Err(YtDlpError::NoAudioStream)
+        ));
+        assert!(matches!(
+            parse_audio_stream(r#"{"title":"no stream"}"#),
+            Err(YtDlpError::NoAudioStream)
+        ));
     }
 
     #[test]

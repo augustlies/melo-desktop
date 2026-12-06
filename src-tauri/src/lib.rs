@@ -49,6 +49,14 @@ struct YtDlpResponse {
     error: Option<String>,
 }
 
+#[derive(serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+struct YtDlpStreamResponse {
+    request_id: u64,
+    stream: Option<sources::ytdlp::ResolvedStream>,
+    error: Option<String>,
+}
+
 fn sidecar_paths(app: &tauri::AppHandle) -> Result<sources::ytdlp::SidecarPaths, String> {
     let resolver = app.path();
     Ok(sources::ytdlp::SidecarPaths::new(
@@ -138,6 +146,32 @@ fn player_load(state: tauri::State<'_, Arc<AppState>>, request_id: u64, path: St
 }
 
 #[tauri::command]
+async fn ytdlp_resolve_audio(
+    app: tauri::AppHandle,
+    request_id: u64,
+    url: String,
+) -> Result<YtDlpStreamResponse, String> {
+    let paths = sidecar_paths(&app)?;
+    let result = tauri::async_runtime::spawn_blocking(move || {
+        sources::ytdlp::YtDlpClient::new(paths).resolve_audio(&url)
+    })
+    .await
+    .map_err(|error| format!("yt-dlp worker failed: {error}"))?;
+    Ok(match result {
+        Ok(stream) => YtDlpStreamResponse {
+            request_id,
+            stream: Some(stream),
+            error: None,
+        },
+        Err(error) => YtDlpStreamResponse {
+            request_id,
+            stream: None,
+            error: Some(error.to_string()),
+        },
+    })
+}
+
+#[tauri::command]
 fn player_play(state: tauri::State<'_, Arc<AppState>>, request_id: u64) -> PlayerAck {
     dispatch_player_command(state, request_id, PlayerCommand::Play)
 }
@@ -204,7 +238,8 @@ pub fn run() {
             player_seek,
             player_stop,
             ytdlp_search,
-            ytdlp_resolve
+            ytdlp_resolve,
+            ytdlp_resolve_audio
         ])
         .run(tauri::generate_context!())
         .expect("error while running Melo");

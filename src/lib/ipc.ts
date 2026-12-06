@@ -30,6 +30,20 @@ export interface YtDlpResponse {
   error: string | null
 }
 
+export interface ResolvedAudioStream {
+  url: string
+  formatId: string | null
+  extension: string | null
+  audioCodec: string | null
+  durationMs: number | null
+}
+
+export interface YtDlpStreamResponse {
+  requestId: number
+  stream: ResolvedAudioStream | null
+  error: string | null
+}
+
 export type PlayerEvent =
   | { type: 'ready'; payload: { durationMs: number } }
   | { type: 'positionMs'; payload: number }
@@ -58,6 +72,11 @@ export async function searchYtDlp(query: string, limit = 5): Promise<YtDlpRespon
 export async function resolveYtDlp(url: string): Promise<YtDlpResponse> {
   const requestId = ++requestSequence
   return invoke<YtDlpResponse>('ytdlp_resolve', { requestId, url })
+}
+
+export async function resolveYtDlpAudio(url: string): Promise<YtDlpStreamResponse> {
+  const requestId = ++requestSequence
+  return invoke<YtDlpStreamResponse>('ytdlp_resolve_audio', { requestId, url })
 }
 
 /** Subscribe to low-frequency playback events; callers must invoke the returned disposer. */
