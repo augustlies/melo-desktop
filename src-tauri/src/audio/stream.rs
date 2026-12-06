@@ -1,4 +1,12 @@
-use std::io::{Read, Take};
+use std::{
+    io::{Read, Take},
+    sync::{
+        atomic::{AtomicBool, AtomicU64, Ordering},
+        Arc,
+    },
+    thread,
+    time::Duration,
+};
 
 use stream_download::{storage::temp::TempStorageProvider, Settings, StreamDownload};
 use url::Url;
@@ -16,6 +24,8 @@ pub enum StreamError {
     TooLarge,
     #[error("audio stream read failed: {0}")]
     Read(#[from] std::io::Error),
+    #[error("audio stream load was superseded")]
+    Cancelled,
 }
 
 /// Validate an ephemeral provider URL before any network access. Signed URLs may
@@ -35,7 +45,14 @@ pub fn validate_audio_url(value: &str) -> Result<Url, StreamError> {
 /// Prefetch a network stream into stream-download's temporary storage, then
 /// materialize a bounded payload for Symphonia. This is deliberately off the
 /// async IPC executor; progressive decode is a later engine milestone.
-pub fn download_bounded(value: &str) -> Result<Vec<u8>, StreamError> {
+pub fn download_bounded(
+    value: &str,
+    generation: Arc<AtomicU64>,
+    expected_generation: u64,
+) -> Result<Vec<u8>, StreamError> {
+    if generation.load(Ordering::Acquire) != expected_generation {
+        return Err(StreamError::Cancelled);
+    }
     let url = validate_audio_url(value)?;
     tauri::async_runtime::block_on(async move {
         let mut reader = StreamDownload::new_http(
@@ -45,10 +62,29 @@ pub fn download_bounded(value: &str) -> Result<Vec<u8>, StreamError> {
         )
         .await
         .map_err(|error| StreamError::Initialize(error.to_string()))?;
+        let cancelled = reader.cancellation_token();
+        let watcher_done = Arc::new(AtomicBool::new(false));
+        let watcher_finished = Arc::clone(&watcher_done);
+        let watcher_generation = Arc::clone(&generation);
+        let watcher = thread::spawn(move || {
+            while !watcher_finished.load(Ordering::Acquire) {
+                if watcher_generation.load(Ordering::Acquire) != expected_generation {
+                    cancelled.cancel();
+                    break;
+                }
+                thread::sleep(Duration::from_millis(10));
+            }
+        });
         let mut bytes = Vec::new();
         let mut bounded: Take<&mut StreamDownload<TempStorageProvider>> =
             (&mut reader).take(MAX_AUDIO_BYTES + 1);
-        bounded.read_to_end(&mut bytes)?;
+        let read_result = bounded.read_to_end(&mut bytes);
+        watcher_done.store(true, Ordering::Release);
+        let _ = watcher.join();
+        if generation.load(Ordering::Acquire) != expected_generation {
+            return Err(StreamError::Cancelled);
+        }
+        read_result?;
         if bytes.len() as u64 > MAX_AUDIO_BYTES {
             return Err(StreamError::TooLarge);
         }
@@ -68,5 +104,13 @@ mod tests {
         assert!(validate_audio_url("file:///tmp/audio.flac").is_err());
         assert!(validate_audio_url("https://user:pass@cdn.example/audio").is_err());
         assert!(validate_audio_url("not a URL").is_err());
+    }
+
+    #[test]
+    fn superseded_stream_is_cancelled_before_network_access() {
+        let generation = Arc::new(AtomicU64::new(2));
+        let error = download_bounded("https://example.invalid/audio", generation, 1)
+            .expect_err("stale generation should not start a request");
+        assert!(matches!(error, StreamError::Cancelled));
     }
 }

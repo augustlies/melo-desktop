@@ -1,6 +1,10 @@
 use std::{
     path::PathBuf,
-    sync::mpsc::{self, Receiver, RecvTimeoutError, Sender},
+    sync::{
+        atomic::{AtomicU64, Ordering},
+        mpsc::{self, Receiver, RecvTimeoutError, Sender},
+        Arc,
+    },
     thread::{self, JoinHandle},
     time::{Duration, Instant},
 };
@@ -16,6 +20,7 @@ const CHUNK_FRAMES: usize = 1024;
 pub enum PlayerCommand {
     Load(PathBuf),
     LoadUrl(String),
+    LoadUrlGeneration(String, u64),
     Play,
     Pause,
     SeekMs(u64),
@@ -36,6 +41,7 @@ pub struct PlayerHandle {
     commands: Sender<PlayerCommand>,
     events: Receiver<PlayerEvent>,
     worker: Option<JoinHandle<()>>,
+    generation: Arc<AtomicU64>,
 }
 
 impl PlayerHandle {
@@ -44,18 +50,26 @@ impl PlayerHandle {
     pub fn spawn() -> Self {
         let (command_tx, command_rx) = mpsc::channel();
         let (event_tx, event_rx) = mpsc::channel();
+        let generation = Arc::new(AtomicU64::new(0));
+        let worker_generation = Arc::clone(&generation);
         let worker = thread::Builder::new()
             .name("melo-audio-engine".into())
-            .spawn(move || run_engine(command_rx, event_tx))
+            .spawn(move || run_engine(command_rx, event_tx, worker_generation))
             .expect("spawn audio engine thread");
         Self {
             commands: command_tx,
             events: event_rx,
             worker: Some(worker),
+            generation,
         }
     }
 
     pub fn send(&self, command: PlayerCommand) -> Result<(), mpsc::SendError<PlayerCommand>> {
+        let generation = self.generation.fetch_add(1, Ordering::AcqRel) + 1;
+        let command = match command {
+            PlayerCommand::LoadUrl(url) => PlayerCommand::LoadUrlGeneration(url, generation),
+            command => command,
+        };
         self.commands.send(command)
     }
 
@@ -67,6 +81,7 @@ impl PlayerHandle {
 
 impl Drop for PlayerHandle {
     fn drop(&mut self) {
+        self.generation.fetch_add(1, Ordering::AcqRel);
         let _ = self.commands.send(PlayerCommand::Shutdown);
         if let Some(worker) = self.worker.take() {
             let _ = worker.join();
@@ -74,7 +89,11 @@ impl Drop for PlayerHandle {
     }
 }
 
-fn run_engine(commands: Receiver<PlayerCommand>, events: Sender<PlayerEvent>) {
+fn run_engine(
+    commands: Receiver<PlayerCommand>,
+    events: Sender<PlayerEvent>,
+    generation: Arc<AtomicU64>,
+) {
     let mut output = match AudioOutput::open() {
         Ok(output) => output,
         Err(error) => {
@@ -98,6 +117,7 @@ fn run_engine(commands: Receiver<PlayerCommand>, events: Sender<PlayerEvent>) {
                         &mut decoded,
                         &mut cursor,
                         &mut playing,
+                        &generation,
                     ) {
                         break;
                     }
@@ -122,6 +142,7 @@ fn run_engine(commands: Receiver<PlayerCommand>, events: Sender<PlayerEvent>) {
                         &mut decoded,
                         &mut cursor,
                         &mut playing,
+                        &generation,
                     ) {
                         break;
                     }
@@ -139,8 +160,11 @@ fn handle_command(
     decoded: &mut Option<decoder::DecodedAudio>,
     cursor: &mut usize,
     playing: &mut bool,
+    generation: &Arc<AtomicU64>,
 ) -> bool {
     match command {
+        // PlayerHandle::send converts public LoadUrl requests to a generation-tagged variant.
+        PlayerCommand::LoadUrl(_) => {}
         PlayerCommand::Load(path) => {
             *playing = false;
             let _ = output.pause();
@@ -162,17 +186,23 @@ fn handle_command(
                 }
             }
         }
-        PlayerCommand::LoadUrl(url) => {
+        PlayerCommand::LoadUrlGeneration(url, request_generation) => {
             *playing = false;
             let _ = output.pause();
             let _ = output.clear();
-            let result = super::stream::download_bounded(&url)
-                .map_err(|error| error.to_string())
-                .and_then(|bytes| {
-                    decoder::decode(std::io::Cursor::new(bytes)).map_err(|error| error.to_string())
-                });
+            let result =
+                super::stream::download_bounded(&url, Arc::clone(generation), request_generation)
+                    .map_err(|error| error.to_string())
+                    .and_then(|bytes| {
+                        decoder::decode(std::io::Cursor::new(bytes))
+                            .map_err(|error| error.to_string())
+                    });
             match result {
-                Ok(audio) if audio.channels > 0 && audio.sample_rate > 0 => {
+                Ok(audio)
+                    if audio.channels > 0
+                        && audio.sample_rate > 0
+                        && generation.load(Ordering::Acquire) == request_generation =>
+                {
                     let duration_ms = audio.samples.len() as u64 * 1000
                         / (audio.sample_rate as u64 * audio.channels as u64);
                     *decoded = Some(audio);
@@ -181,11 +211,16 @@ fn handle_command(
                 }
                 Ok(_) => {
                     *decoded = None;
-                    let _ = events.send(PlayerEvent::Error("invalid decoded audio format".into()));
+                    if generation.load(Ordering::Acquire) == request_generation {
+                        let _ =
+                            events.send(PlayerEvent::Error("invalid decoded audio format".into()));
+                    }
                 }
                 Err(error) => {
                     *decoded = None;
-                    let _ = events.send(PlayerEvent::Error(error));
+                    if generation.load(Ordering::Acquire) == request_generation {
+                        let _ = events.send(PlayerEvent::Error(error));
+                    }
                 }
             }
         }

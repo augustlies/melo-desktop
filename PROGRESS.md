@@ -24,6 +24,7 @@ Status: IN PROGRESS — P0 in progress. Repository started empty (only TASK.md a
 - [ ] P2.4 ReplayGain/gapless/resampling, rustypipe fallback, OpenSubsonic, plugin/sync options.
 
 ## 本轮完成
+- P0.3 加入在线加载取消 generation：PlayerHandle 每次收到新播放控制命令即递增原子代数，在线加载携带代数；Stop/切歌等可在播放线程等待网络读取时令 stream-download 的取消 token 触发，过时代数不再回报旧错误或 Ready。引擎 Drop 也会先取消当前下载。新增过期代数在发起网络请求前被拒绝的单测。实现仍使用 512 MiB 有界整轨缓冲和整轨解码，且尚未对真实在途网络响应做取消/超时注入测试；P0.3 不勾选，实际播放仍待进一步验证。
 - P0.3 在线流进入播放引擎（基础闭环，尚未验收播放）：新增 `audio::stream`，以锁定的 `stream-download` 通过 rustls HTTP(S) 获取有界临时缓冲，URL 校验拒绝非 HTTP(S) 和 userinfo；512 KiB 预取、512 MiB 上限，超限返回错误。添加 `player_load_url` 后端命令及唯一 IPC 层 `loadStreamUrl`，专用音频线程下载后交给 Symphonia 解码。当前为整曲临时缓冲后整轨解码，不是边下载边播放；加载期间引擎线程暂不能响应切歌/取消，真实网络、网络失败、在线格式与输出设备仍未验证，不能宣称在线播放完成。
 - P0.3 在线源准备：新增 yt-dlp 音频格式解析接口 `resolve_audio`/`ytdlp_resolve_audio`，搜索/元数据解析之外可通过 `bestaudio/best` 请求获得可立即使用的签名音频 URL，并返回 format/codec/extension/duration；只接受 HTTP(S) URL，注明 URL 为临时签名地址不应持久化。前端仍只经 `src/lib/ipc.ts` 调用。新增 fixture 单测覆盖 WebM/Opus 音频格式提取、时长和拒绝 `file://`/缺失 URL。当前只完成 sidecar 到音频 URL 的解析，尚未把流式下载/解码接入播放器，不能宣称在线播放完成。
 - P0.3 Sidecar 受控调用层：新增 `src-tauri/src/sources/ytdlp.rs`，按“应用数据目录用户更新版 → 打包 resource/sidecars 回退版”的顺序定位 yt-dlp，并自动发现同目录 Deno；所有调用都使用固定元数据参数模板、`--ignore-config`/`--no-call-home`、`--` 参数终止符，禁止 shell 拼接。搜索最多 20 条、解析仅接受 http(s) URL，进程有 30 秒超时、stdout 2 MiB/stderr 64 KiB 上限，返回结构化 track 元数据。新增 `ytdlp_search`/`ytdlp_resolve` Tauri IPC，使用 request ID 和 `spawn_blocking`，错误通过结构化响应返回，不阻塞 async 命令或播放器锁；前端调用集中在 `src/lib/ipc.ts`。单测覆盖 JSON playlist/artist 回退、输入校验、输出上限、超时和用户更新版优先级。P0.3 仍不视为完成：尚未接入在线音频流、真实 YTM/B 站解析/播放和 Windows runner 验证。
@@ -45,6 +46,7 @@ Status: IN PROGRESS — P0 in progress. Repository started empty (only TASK.md a
 - 为补齐本机音频构建环境安装 ALSA、PipeWire、PulseAudio 开发头文件。后续运行检查可成功编译上述依赖。
 
 ## 验证与环境情况
+- 本轮 generation/cancel 改动：`cargo fmt --manifest-path src-tauri/Cargo.toml --check`、`cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets -- -D warnings`、`cargo test --manifest-path src-tauri/Cargo.toml` 通过（14 tests）；`pnpm build` 与 `pnpm test` 通过（2 tests）；`pnpm tauri build` 通过并生成 Linux deb/rpm；`cargo tree` 未发现 `openssl-sys`。Cargo 仅提示 `opus-decoder` 仍未被直接使用；Vitest 仍有既存 jsdom canvas 提示。未做实时网络中断、物理音频设备与 Windows 验证。
 - 本轮在线加载基础：`cargo fmt`、`cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets -- -D warnings`、`cargo test --manifest-path src-tauri/Cargo.toml`（13 tests）、`pnpm build`、`pnpm test`（2 tests）通过。仍有 opus-decoder unused dependency 提示和 jsdom canvas 提示；没有执行真实网络音频/设备播放验证。
 - 本轮在线流解析改动：`cargo fmt`、`cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets -- -D warnings`、`cargo test --manifest-path src-tauri/Cargo.toml`（12 tests）、`pnpm build`、`pnpm test`（2 tests）、`pnpm tauri build`（Linux deb/rpm）均通过。Cargo 仍提示暂未接入的 `opus-decoder` 与 `stream-download` unused dependency；测试有 jsdom canvas 提示。
 - 尝试用打包的 yt-dlp 对公共 YouTube 测试视频 `BaW_jenozKc` 获取流元数据，yt-dlp 返回 `This video is unavailable`，因此不能据此验证线上解析成功；测试视频/平台可用性受外部变化影响，本轮以固定 JSON fixture 验证解析器，真实在线流与无凭据可重复公开视频验证待继续。
@@ -73,6 +75,6 @@ Status: IN PROGRESS — P0 in progress. Repository started empty (only TASK.md a
 - P0.3 尚未完成；P0.4 仅已铺设基础 CI/release 工作流，仍未完成验收。所有 P1/P2 项均未开始/未验收。未引入音频测试素材或第三方专有素材，无密钥、Cookie、token，也未添加 LICENSE。
 
 ## 下一轮
-1. 继续 P0.3：把在线下载/解码移出唯一命令消费线程，定义可取消的加载工作及 generation/token，保证切歌/Stop 可中止旧下载，避免旧结果覆盖新曲；为超时、HTTP 错误、截断/超限与解码失败补本地可重复测试。再评估流式增量解码，当前 512 MiB 上限及整轨内存策略只是过渡方案。随后做本地/在线播放、暂停、切歌、Seek 验证；真实声卡无可用设备时明确待主人实测，不误报闭环。
-2. Windows CI 已有 sidecar 获取步骤，需 push 后在 Actions 检查 Windows 发布资产名、Deno 解压、NSIS 资源布局及工作流编译；若通过，再评估固定版本与校验和。P0.4 依旧不能勾选，因远端构建及 Windows 实机安装/音频验证未完成。
-3. P0.3 播放时钟、队列欠载、整轨内存解码策略以及实际声卡发声仍待处理。P0.2 浮动条其他玻璃控件、drag region 权限校验、截图及 GUI 交互验证也未完成。远端 Actions 结果当前无法从此环境查询（无 gh CLI）。
+1. 继续 P0.3：对在线下载添加可重复的 localhost HTTP fixture 验证网络错误、超时、截断/超限与取消中的真实在途读取；当前取消实现需要 `stream-download` reader 初始化完成后才启动 watcher，初始化阶段取消和实际网络中断尚未验证。考虑把下载/解码结果与播放命令循环彻底解耦，并评估流式增量解码；512 MiB 有界整轨缓冲仍是过渡策略。之后补本地/在线的播放、暂停、切歌、Seek 验证，声卡实测标待主人确认。
+2. Windows CI 已有 sidecar 获取步骤，需 push 后在 Actions 检查 Windows 资产名、Deno 解压、NSIS 资源布局及工作流编译；若通过再评估固定版本与校验和。P0.4 依旧不能勾选：远端构建结果及 Windows 实机安装/音频验证未完成。
+3. P0.3 播放时钟、队列欠载、整轨内存解码与实际声卡发声仍待处理。P0.2 浮动条其他玻璃控件、drag region 权限校验、截图及 GUI 交互验证也未完成。无 `gh` CLI，远端 Actions 结果需后续核查。
