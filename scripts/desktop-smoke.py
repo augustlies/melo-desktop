@@ -93,7 +93,11 @@ def main():
                 children.append(subprocess.Popen(['openbox'], env=env, stdout=log, stderr=log, start_new_session=True))
                 eventually(lambda: command('xprop', '-root', '_NET_SUPPORTING_WM_CHECK').startswith('_NET_SUPPORTING_WM_CHECK(WINDOW)'), 'Openbox did not start')
                 children.append(subprocess.Popen(['pnpm', 'tauri', 'dev'], env=env, stdout=log, stderr=log, start_new_session=True))
-                window = eventually(lambda: command('xdotool', 'search', '--onlyvisible', '--name', '^Melo$').splitlines()[0], 'Tauri window did not appear', seconds=360)
+                def startup_window():
+                    if children[-1].poll() is not None or 'could not compile' in log_path.read_text(errors='replace'):
+                        raise RuntimeError('Tauri build exited or failed before creating the window; see compiler log')
+                    return command('xdotool', 'search', '--onlyvisible', '--name', '^Melo$').splitlines()[0]
+                window = eventually(startup_window, 'Tauri window did not appear', seconds=360)
                 eventually(lambda: geometry(window)['WIDTH'] == 1280, 'Unexpected window geometry')
                 # The native window exists slightly before the WebView is interactive.
                 time.sleep(3)

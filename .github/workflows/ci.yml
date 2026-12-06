@@ -41,6 +41,11 @@ jobs:
   rust-linux:
     name: Rust checks (Linux)
     runs-on: ubuntu-24.04
+    env:
+      # Full GTK/WebKit debug info plus both Tauri feature configurations can
+      # exhaust a hosted runner during linking. Keep CI artifacts bounded.
+      CARGO_PROFILE_DEV_DEBUG: "0"
+      CARGO_PROFILE_TEST_DEBUG: "0"
     steps:
       - uses: actions/checkout@v4
       - name: Install Tauri and audio dependencies
@@ -77,6 +82,12 @@ jobs:
         run: pnpm test:audio
       - name: Native Linux window and database acceptance
         run: pnpm test:desktop
+      - name: Build resource diagnostics
+        if: always()
+        run: |
+          df -h .
+          du -sh src-tauri/target || true
+          free -h
       - uses: actions/upload-artifact@v4
         if: always()
         with:
