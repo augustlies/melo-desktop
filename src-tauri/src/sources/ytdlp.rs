@@ -615,5 +615,30 @@ exit 4
         assert!(!error.contains("synthetic-must-not-leak"));
         drop(client);
         assert!(!path.exists());
+        // A Bilibili request succeeds even if the unrelated YTM vault cannot
+        // be read. No keyring is touched and no Cookie argument is supplied.
+        fs::write(
+            &script,
+            "#!/bin/sh\nprintf '%s' '{\"id\":\"synthetic\",\"title\":\"Bilibili fixture\"}'\n",
+        )
+        .unwrap();
+        fs::create_dir_all(dir.path().join("auth")).unwrap();
+        fs::write(
+            dir.path().join("auth/secrets.enc"),
+            b"unreadable vault fixture",
+        )
+        .unwrap();
+        let client = crate::commands::accounts::configured_sidecar(
+            SidecarPaths::new(dir.path().into(), dir.path().into()),
+            false,
+        )
+        .unwrap();
+        assert_eq!(
+            client
+                .resolve("https://www.bilibili.com/video/synthetic")
+                .unwrap()
+                .title,
+            "Bilibili fixture"
+        );
     }
 }

@@ -75,6 +75,15 @@ pub fn youtube_domain(domain: &str) -> bool {
     let domain = domain.trim_start_matches('.');
     domain == "youtube.com" || domain.ends_with(".youtube.com")
 }
+/// Non-YouTube providers must remain usable without unlocking this vault.
+pub fn uses_cookie(url: &str) -> bool {
+    url::Url::parse(url).ok().is_some_and(|url| {
+        matches!(url.scheme(), "https" | "http")
+            && url
+                .host_str()
+                .is_some_and(|host| youtube_domain(host) || host == "youtu.be")
+    })
+}
 pub fn login_navigation(url: &url::Url) -> bool {
     url.scheme() == "https"
         && url.host_str().is_some_and(|host| {
@@ -245,6 +254,13 @@ mod tests {
         assert!(login_navigation(
             &"https://accounts.google.com/ServiceLogin".parse().unwrap()
         ));
+        assert!(uses_cookie("https://music.youtube.com/watch?v=synthetic"));
+        assert!(uses_cookie("https://youtu.be/synthetic"));
+        assert!(!uses_cookie("https://www.bilibili.com/video/synthetic"));
+        assert!(!uses_cookie(
+            "https://youtube.com.evil.test/watch?v=synthetic"
+        ));
+        assert!(!uses_cookie("file:///youtube.com"));
     }
     #[test]
     fn temporary_cookie_removed_on_failure_and_private() {

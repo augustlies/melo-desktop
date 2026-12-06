@@ -166,17 +166,16 @@ pub async fn spotify_sync(
 }
 
 pub fn configured_sidecar(
-    app: &tauri::AppHandle,
     paths: crate::sources::ytdlp::SidecarPaths,
+    use_ytm_cookie: bool,
 ) -> Result<crate::sources::ytdlp::YtDlpClient, String> {
+    if !use_ytm_cookie {
+        return Ok(crate::sources::ytdlp::YtDlpClient::new(paths));
+    }
     let vault = Vault::system(&paths.app_data_dir);
     // Reading the vault is lazy and stays in the calling blocking worker.
     let cookie = vault.get(SecretId::YtmCookie).map_err(|e| e.to_string())?;
-    let directory = app
-        .path()
-        .app_data_dir()
-        .map_err(|_| "无法定位应用数据目录")?
-        .join("auth/sidecar");
+    let directory = paths.app_data_dir.join("auth/sidecar");
     let file = cookie
         .as_ref()
         .map(|value| ytm::cookie_file(&directory, value))
