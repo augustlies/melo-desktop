@@ -32,6 +32,7 @@ Status: IN PROGRESS — P0 in progress. Repository started empty (only TASK.md a
 ## 验证与环境情况
 - `pnpm build`: passed.
 - `pnpm test`: passed (1 file, 2 tests). Initial runs caught duplicated accessible controls; selectors were corrected.
+- Committed as `142aa01` (`feat: scaffold Melo desktop web preview`) and pushed to `origin/main`.
 - Rust toolchain: unavailable; `rustup` reports no default toolchain selected. Therefore Cargo checks, Tauri commands/build, audio checks, screenshot capture, cargo-xwin, and CI/release validation are not done.
 - The homepage is a static UI preview only; sample playback controls do not yet produce audio. No native backend or Windows CI has been created.
 - No secrets, cookies, media assets copied from reference projects, or license file added.
