@@ -541,6 +541,9 @@ mod tests {
                         Err(e) => panic!("missing mock request {path}: {e}"),
                     }
                 };
+                // Winsock inherits FIONBIO from the listener; Unix accept does
+                // not. Read a complete HTTP request in bounded blocking mode.
+                stream.set_nonblocking(false).unwrap();
                 stream
                     .set_read_timeout(Some(Duration::from_secs(2)))
                     .unwrap();

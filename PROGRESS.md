@@ -3,6 +3,10 @@
 Status: IN PROGRESS — P0.1/P0.2 与液态玻璃反馈已验收；P0.3/P0.4、P1.1 的物理音频/Windows 实机仍待主人验证。P1.2 账号界面、YTM 独立登录/Cookie 兜底、Spotify PKCE 与收藏/本人歌单 ISRC 同步已实现，隔离自动化验证通过；真实账号与 Windows 登录待主人验证。下一项 P1.3。
 
 
+## 本轮进行（P1.3 前置 CI 修复）
+- 读取最新远端 run `47693243514` 的失败日志：Linux 全绿，Windows 46 项单测中 Spotify HTTP fixture 读取连接报 WSAEWOULDBLOCK (10035)。Windows accept 继承监听 socket 的非阻塞模式；fixture 现显式切回 blocking 并保留 2 秒 read timeout，不改生产分页/安全断言。
+- 本地 pnpm build、16 项 Vitest、fmt、Clippy 和 49 项 Rust tests 通过；先推送让 Windows 实际验证，同时继续 P1.3。
+
 ## 本轮完成（2026-12-07，北京时间：P1.2 账号连接与 Spotify 元数据同步）
 - 开始时读取 TASK.md、PROGRESS.md、RESEARCH 5.1–5.4 和 AGENTS.md，确认上一轮私有 Actions 全绿后推进 P1.2；沿用 P1.1 vault，未读取真实 Cookie/token，未访问其他服务或账号。使用已安装 glisse skill，账号页只让小按钮使用玻璃材质，滚动表单不挂 backdrop。
 - 新增侧栏「账号」页：YTM 独立窗口登录、手动 Cookie 请求头/Netscape 文件内容兜底、加密保存/移除；Spotify BYOK Client ID、明确展示可登记的 IPv4 loopback Redirect URI、系统浏览器授权、同步与退出。Cookie 输入框提交时立即清空，不写浏览器存储；读取接口仍只返回配置状态。前端监听和 invoke 只在 ipc.ts，YTM 完成事件带 requestId 丢弃旧会话；离开账号页取消待执行的登录/同步。
