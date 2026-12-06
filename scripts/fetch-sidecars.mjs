@@ -61,6 +61,23 @@ function run(command, args) {
   if (result.status !== 0) throw new Error(`${command} exited with ${result.status}`);
 }
 
+function verifyVersion(command, expected) {
+  const result = spawnSync(command, ["--version"], {
+    encoding: "utf8",
+    shell: false,
+    timeout: 30 * 1000,
+  });
+  if (result.error) throw result.error;
+  if (result.status !== 0) {
+    throw new Error(`${command} --version exited with ${result.status}: ${result.stderr}`);
+  }
+  const actual = `${result.stdout ?? ""}${result.stderr ?? ""}`.trim();
+  if (!actual.split(/\r?\n/).some((line) => line.includes(expected))) {
+    throw new Error(`${command} reported unexpected version: ${actual}`);
+  }
+  console.log(`${command}: ${actual.split(/\r?\n/)[0]}`);
+}
+
 try {
   const ytDlpAsset = platform === "win32" ? "yt-dlp.exe" : "yt-dlp_linux";
   const ytDlpUrl = `https://github.com/yt-dlp/yt-dlp/releases/download/${ytDlpVersion}/${ytDlpAsset}`;
@@ -87,6 +104,8 @@ try {
     await chmod(join(staged, ytDlpName), 0o755);
     await chmod(join(staged, denoName), 0o755);
   }
+  verifyVersion(join(staged, ytDlpName), ytDlpVersion);
+  verifyVersion(join(staged, denoName), denoVersion);
   await rm(outputDir, { recursive: true, force: true });
   await mkdir(outputDir, { recursive: true });
   for (const name of [ytDlpName, denoName]) {

@@ -3,7 +3,8 @@
 Status: IN PROGRESS — P0 in progress. Repository started empty (only TASK.md and docs/RESEARCH.md existed). No acceptance item is marked complete until its full stated verification passes.
 
 ## 本轮完成（2026-12-07）
-- 按要求重读 `TASK.md`、`PROGRESS.md` 和 `docs/RESEARCH.md` 第五章 5.1–5.4。继续优先处理 P0.4 CI 红灯：检查 CI/release workflow 与 sidecar staging 脚本，并核对远端 `main` 当前仍为 `61fa0e5`。尝试 GitHub Actions REST API 返回 404（仓库为私有且当前无 GitHub token/`gh`），因此无法查看历史或本次 Actions 结果；没有根据猜测标记 P0.4 完成。`cargo-xwin`/Windows 工具链也尚未安装。
+- 按要求重读 `TASK.md`、`PROGRESS.md` 和 `docs/RESEARCH.md` 第五章 5.1–5.4。继续优先处理 P0.4 CI：sidecar staging 脚本现在会在放入资源目录前实际启动下载来的目标平台 yt-dlp 与 Deno，并核对输出版本，提前检测下载内容损坏、解压遗漏或不可执行问题。Linux x64 实测 staging 成功并分别确认 yt-dlp `2026.12.06`、Deno `2.9.8`。当前会话仍无 `gh`/GitHub token，Actions API 对私有仓库返回 404；也没有 Windows runner，故无法确认历史/本次 Actions 结果及 Windows 分支，P0.4 不勾选。
+- `node --check scripts/fetch-sidecars.mjs` 与完整 sidecar 下载、解压、版本执行验证通过。无新增功能验收项完成；未将 staging 脚本的本地 Linux 验证夸大为 Windows NSIS/CI 通过。
 - 本轮重新完整验证 Linux 可用性：Rust fmt/clippy/test（18 tests）、前端 build/test（2 tests）与 `pnpm tauri build` 均通过，生成 deb/rpm；依赖树检查没有 `openssl-sys`。Cargo 输出预锁定但尚未接入的 `opus-decoder` unused dependency 提示；Vitest 有既存 jsdom canvas 提示，均未导致检查失败。Windows sidecar staging、NSIS 包及安装/音频运行仍待 Actions/Windows 实机验证。
 - 本轮没有实现新的验收功能，P0.1–P2 所有项保持未勾选；上述 CI 访问限制是本轮未能推进 P0.4 验收的阻塞，不把 Linux 本地构建当作 Windows CI 通过。
 
@@ -57,7 +58,7 @@ Status: IN PROGRESS — P0 in progress. Repository started empty (only TASK.md a
 - 为补齐本机音频构建环境安装 ALSA、PipeWire、PulseAudio 开发头文件。后续运行检查可成功编译上述依赖。
 
 ## 验证与环境情况
-- 本轮 Sidecar 下载层更新：`node --check scripts/fetch-sidecars.mjs` 与 `node scripts/fetch-sidecars.mjs` 成功（yt-dlp 2026.12.06、Deno 2.9.8）；`cargo fmt --manifest-path src-tauri/Cargo.toml --check`、`cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets -- -D warnings`、`cargo test --manifest-path src-tauri/Cargo.toml`（18 tests）、`pnpm build`、`pnpm test`（2 tests）、`pnpm tauri build`（deb/rpm）均通过。Cargo 仍提示验收预锁定但未使用的 `opus-decoder` manifest warning；Vitest 有 jsdom canvas 提示。未能运行 Windows staging/NSIS runner，也无法核实 Actions 远端状态（无 `gh`/Actions 访问渠道），远端通过与否仍待确认。
+- 本轮 Sidecar staging 验证：`node --check scripts/fetch-sidecars.mjs`、`node scripts/fetch-sidecars.mjs` 下载/解压并执行版本检查均通过（yt-dlp 2026.12.06、Deno 2.9.8）。本轮只改 staging 前的二进制自检，因此未重跑 Rust/前端/Tauri 全量检查；上一轮全量检查通过记录见上文。Windows staging/NSIS runner 与远端 Actions 结果仍无法验证（无 `gh`/授权渠道）。
 - 本轮在线流超时改动：`cargo fmt --check`、`cargo clippy --all-targets -- -D warnings`、`cargo test`（18 tests）、`pnpm build`、`pnpm test`（2 tests）、`pnpm tauri build`（Linux deb/rpm）均通过；Cargo 仍提示锁定但暂未接入的 `opus-decoder` unused dependency，Vitest 有既存 jsdom canvas 提示。未见 `openssl-sys`（cargo tree 检查）。连接/DNS超时、Windows runner 和实时音频仍未验证。
 - 本轮线程隔离改动验证：`cargo fmt --manifest-path src-tauri/Cargo.toml`、`cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets -- -D warnings`、`cargo test --manifest-path src-tauri/Cargo.toml`（17 tests）、`pnpm build`、`pnpm test`（2 tests）均通过；`cargo tree` 无 `openssl-sys`。Clippy/test 仍打印 `opus-decoder` unused manifest 提示；Vitest 仍有 jsdom canvas 提示。未做声卡、实时网络源、Windows runner/安装验证。
 - 本轮 12-07 后续改动：`node --check scripts/fetch-sidecars.mjs`、Linux sidecar 固定版本实际下载（yt-dlp 2026.12.06、Deno 2.9.8）、`cargo fmt --check`、`cargo clippy --all-targets -- -D warnings`、`cargo test`（17 tests）、`pnpm build`、`pnpm test`（2 tests）、`pnpm tauri build`（deb/rpm）均通过；包内确认 Sidecar triple 文件名正确，`cargo tree` 无 `openssl-sys`。本轮另将 staging 加入 Linux CI 以显式满足 Tauri resources glob。Clippy 命令退出成功，但 Cargo 仍报告 `opus-decoder` 未在代码中使用；保留它是因 P0.1 验收要求锁定该依赖，此 manifest warning 不影响命令退出。Windows Actions runner 仍需远程验证，P0.4 不勾选。
