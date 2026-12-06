@@ -5,6 +5,7 @@ import {
   Volume2, Waves,
 } from 'lucide-react'
 import './App.css'
+import { GlassPlayButton } from './components/glass/GlassPlayButton'
 
 const pinned = [
   { title: '晚风收藏', subtitle: '歌单 · 32 首', art: 'art-sunset' },
@@ -60,9 +61,9 @@ export default function App() {
           </section>
           <section className="section-block track-section">
             <div className="section-heading"><div><span className="kicker">从熟悉开始</span><h2>为你留住的旋律</h2></div><button className="text-button">全部播放 <Play size={13} fill="currentColor" /></button></div>
-            <div className="track-list">{tracks.map((track, i) => <button className={`track-row ${i === 0 ? 'current' : ''}`} key={track.title} onClick={() => setPlaying(true)}>
+            <div className="track-list">{tracks.map((track, i) => <div className={`track-row ${i === 0 ? 'current' : ''}`} key={track.title} role="group" aria-label={`${track.title} - ${track.artist}`} tabIndex={0} onClick={() => setPlaying(true)} onKeyDown={e => { if (e.key === 'Enter' || e.key === ' ') setPlaying(true) }}>
               <span className={`cover track-cover ${track.art}`}>{i === 0 && <AudioLines size={15} />}</span><span className="track-title"><strong>{track.title}</strong><small>{track.artist}</small></span><span className="track-album">{track.album}</span><button className={`like-button ${i === 0 && liked ? 'liked' : ''}`} aria-label="喜欢" onClick={e => { e.stopPropagation(); setLiked(!liked) }}><Heart size={16} fill={i === 0 && liked ? 'currentColor' : 'none'} /></button><span className="track-time">{track.time}</span>
-            </button>)}</div>
+            </div>)}</div>
           </section>
           <footer className="footer-note">音乐库还在生长。<span>导入你的音乐，开启专属旅程。</span></footer>
         </div>
@@ -70,7 +71,7 @@ export default function App() {
 
       <div className="player-wrap"><div className="player-bar">
         <div className="now-playing"><span className="cover now-cover art-sunset" /><div className="now-copy"><strong>Sunset Lover</strong><small>Petit Biscuit</small></div><button className={`like-button ${liked ? 'liked' : ''}`} aria-label="喜欢当前歌曲" onClick={() => setLiked(!liked)}><Heart size={16} fill={liked ? 'currentColor' : 'none'} /></button></div>
-        <div className="player-center"><div className="transport"><button aria-label="上一首"><SkipBack size={16} fill="currentColor" /></button><button className="play-button" aria-label={playing ? '暂停' : '播放'} onClick={() => setPlaying(!playing)}>{playing ? <Pause size={17} fill="currentColor" /> : <Play size={17} fill="currentColor" />}</button><button aria-label="下一首"><SkipForward size={16} fill="currentColor" /></button></div><div className="timeline"><span>1:24</span><div className="progress"><i /></div><span>3:57</span></div></div>
+        <div className="player-center"><div className="transport"><button aria-label="上一首"><SkipBack size={16} fill="currentColor" /></button><GlassPlayButton label={playing ? '暂停' : '播放'} onClick={() => setPlaying(!playing)}>{playing ? <Pause size={17} fill="currentColor" /> : <Play size={17} fill="currentColor" />}</GlassPlayButton><button aria-label="下一首"><SkipForward size={16} fill="currentColor" /></button></div><div className="timeline"><span>1:24</span><div className="progress"><i /></div><span>3:57</span></div></div>
         <div className="player-right"><button className="icon-button queue-button" aria-label="播放队列"><ListMusic size={17} /></button><Volume2 size={17} /><div className="volume"><i /></div></div>
       </div></div>
     </main>
