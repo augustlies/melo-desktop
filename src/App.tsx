@@ -2,9 +2,10 @@ import { useEffect, useRef, useState, type CSSProperties } from 'react'
 import {
   AudioLines, Disc3, Heart, Home, Library, ListMusic, MoreHorizontal,
   Pause, Play, Plus, Search, SkipBack, SkipForward, SlidersHorizontal,
-  Volume2, Waves, Sparkles, FolderOpen, Check,
+  Volume2, Waves, Sparkles, FolderOpen, Check, Settings,
 } from 'lucide-react'
 import './App.css'
+import { AccountsPage } from './pages/AccountsPage'
 import { GlassPlayButton } from './components/glass/GlassPlayButton'
 import { WindowControls } from './components/WindowControls'
 import { useAppearance } from './lib/useAppearance'
@@ -86,7 +87,7 @@ export default function App() {
         <div className="brand"><span className="brand-mark"><Waves size={19} /></span><span>melo</span></div>
         <div className="side-label">发现</div>
         <nav className="nav-list" aria-label="主导航">
-          {[[Home, '首页'], [Search, '搜索'], [Library, '曲库']].map(([Icon, label]) => {
+          {[[Home, '首页'], [Search, '搜索'], [Library, '曲库'], [Settings, '账号']].map(([Icon, label]) => {
             const I = Icon as typeof Home; const text = label as string
             return <GlassNavItem key={text} solid={solid} selected={active === text} onClick={() => setActive(text)}><I size={18} />{text}</GlassNavItem>
           })}
@@ -114,11 +115,12 @@ export default function App() {
             </button>)}</div>
           </section>
           </>}
+          {active === '账号' && <AccountsPage solid={solid} />}
           {active === '搜索' && <section className="search-page"><span className="kicker">循着旋律，找到你想听的</span><h1>搜索音乐</h1><form className="search-form" onSubmit={event => { event.preventDefault(); void search() }}><Search size={20} /><input aria-label="歌曲、艺人或链接" placeholder="歌曲、艺人，或粘贴 YouTube / B 站链接" value={query} onChange={event => setQuery(event.target.value)} /><button disabled={!isDesktop() || searching || !query.trim()}>{searching ? '搜索中…' : '搜索'}</button></form>{!isDesktop() && <p className="empty-note">在桌面应用中搜索并播放你的音乐。</p>}{searchError && <p role="alert" className="playback-error">{searchError}</p>}</section>}
-          <section className="section-block track-section">
+          {active !== '账号' && <section className="section-block track-section">
             <div className="section-heading"><div><span className="kicker">从熟悉开始</span><h2>{active === '搜索' ? '搜索结果' : active === '曲库' ? '你的曲库' : '为你留住的旋律'}</h2></div><button className="text-button" disabled={!isDesktop()} onClick={() => void importLocal()}><FolderOpen size={15} />导入本地音乐</button></div>
             <TrackList tracks={active === '搜索' ? results : tracks} currentKey={current.key} liked={liked} onLike={() => setLiked(!liked)} onSelect={track => { if (active === '搜索') setTracks(previous => previous.some(item => item.key === track.key) ? previous : [...previous, track]); void player.select(track) }} />
-          </section>
+          </section>}
           {localError && <p role="alert" className="playback-error">{localError}</p>}
           <footer className="footer-note">音乐库还在生长。<span>导入你的音乐，开启专属旅程。</span></footer>
         </div>

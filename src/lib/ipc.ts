@@ -139,3 +139,22 @@ export function storeCredential(id: CredentialId, value: string): Promise<Creden
 export function removeCredential(id: CredentialId): Promise<CredentialAck> {
   return invoke<CredentialAck>('credential_remove', { requestId: ++requestSequence, id })
 }
+
+export interface AccountLoginEvent { requestId: number; provider: 'ytm'; error: string | null }
+export async function onAccountLogin(callback: (event: AccountLoginEvent) => void): Promise<UnlistenFn | null> {
+  if (!isDesktop()) return null
+  return listen<AccountLoginEvent>('account:login', ({ payload }) => callback(payload))
+}
+export function beginYtmLogin() {
+  const requestId = ++requestSequence
+  return { requestId, result: invoke<CredentialAck>('ytm_login', { requestId }) }
+}
+export function cancelAccount(provider: 'ytm' | 'spotify'): Promise<void> {
+  return invoke<void>('account_cancel', { provider })
+}
+export function loginSpotify(clientId: string, port: number): Promise<CredentialAck> {
+  return invoke<CredentialAck>('spotify_login', { requestId: ++requestSequence, clientId, port })
+}
+export function syncSpotify(): Promise<{ requestId: number; summary: { playlists: number; tracks: number } }> {
+  return invoke('spotify_sync', { requestId: ++requestSequence })
+}

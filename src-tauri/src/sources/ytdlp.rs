@@ -98,11 +98,11 @@ pub struct ResolvedStream {
     pub duration_ms: Option<u64>,
 }
 
-#[derive(Debug, Clone)]
 pub struct YtDlpClient {
     paths: SidecarPaths,
     timeout: Duration,
     max_output_bytes: usize,
+    cookie_file: Option<crate::auth::ytm::CookieFile>,
 }
 
 impl YtDlpClient {
@@ -111,7 +111,13 @@ impl YtDlpClient {
             paths,
             timeout: PROCESS_TIMEOUT,
             max_output_bytes: MAX_OUTPUT_BYTES,
+            cookie_file: None,
         }
+    }
+
+    pub fn with_cookie_file(mut self, file: Option<crate::auth::ytm::CookieFile>) -> Self {
+        self.cookie_file = file;
+        self
     }
 
     pub fn search(&self, query: &str, limit: u8) -> Result<Vec<TrackCandidate>, YtDlpError> {
@@ -168,11 +174,28 @@ impl YtDlpClient {
         parse_audio_stream(&json)
     }
 
-    fn run(&self, args: Vec<OsString>) -> Result<String, YtDlpError> {
+    fn run(&self, mut args: Vec<OsString>) -> Result<String, YtDlpError> {
+        if let Some(file) = &self.cookie_file {
+            let index = args
+                .iter()
+                .position(|arg| arg == "--")
+                .unwrap_or(args.len());
+            args.splice(
+                index..index,
+                [
+                    OsString::from("--cookies"),
+                    file.path().as_os_str().to_owned(),
+                ],
+            );
+        }
         let binary = self.paths.binary()?;
         let output = run_process(&binary, &args, self.timeout, self.max_output_bytes)?;
         if !output.status.success() {
-            let stderr = String::from_utf8_lossy(&output.stderr).trim().to_owned();
+            let stderr = if self.cookie_file.is_some() {
+                "认证请求失败；请检查 Cookie 或稍后重试".into()
+            } else {
+                String::from_utf8_lossy(&output.stderr).trim().to_owned()
+            };
             return Err(YtDlpError::ProcessFailed {
                 status: output.status,
                 stderr: if stderr.is_empty() {
@@ -551,5 +574,46 @@ mod tests {
             paths.binary().unwrap(),
             app.join("sidecars").join(executable_name("yt-dlp"))
         );
+    }
+    #[cfg(unix)]
+    #[test]
+    fn sidecar_receives_private_cookie_path_only_and_failure_is_redacted() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = tempdir().unwrap();
+        let binaries = dir.path().join("sidecars");
+        fs::create_dir(&binaries).unwrap();
+        let script = binaries.join(executable_name("yt-dlp"));
+        fs::write(
+            &script,
+            r#"#!/bin/sh
+while [ "$#" -gt 0 ]; do
+  if [ "$1" = "--cookies" ]; then
+    shift
+    test -f "$1" || exit 2
+    test "$(stat -c '%a' "$1")" = "600" || exit 3
+    cat "$1" >&2
+    exit 1
+  fi
+  shift
+done
+exit 4
+"#,
+        )
+        .unwrap();
+        fs::set_permissions(&script, fs::Permissions::from_mode(0o700)).unwrap();
+        let jar =
+            crate::auth::ytm::cookie_file(&dir.path().join("auth"), "SID=synthetic-must-not-leak")
+                .unwrap();
+        let path = jar.path().to_owned();
+        let client = YtDlpClient::new(SidecarPaths::new(dir.path().into(), dir.path().into()))
+            .with_cookie_file(Some(jar));
+        let error = client
+            .resolve_audio("https://music.youtube.com/watch?v=synthetic")
+            .unwrap_err()
+            .to_string();
+        assert!(error.contains("认证请求失败"));
+        assert!(!error.contains("synthetic-must-not-leak"));
+        drop(client);
+        assert!(!path.exists());
     }
 }

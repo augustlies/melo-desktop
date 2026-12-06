@@ -101,9 +101,9 @@ def main():
                 eventually(database.exists, 'SQLite database was not created')
                 with sqlite3.connect(database) as connection:
                     assert connection.execute('PRAGMA journal_mode').fetchone()[0] == 'wal'
-                    assert connection.execute('PRAGMA user_version').fetchone()[0] == 2
+                    assert connection.execute('PRAGMA user_version').fetchone()[0] == 3
                     tables = {row[0] for row in connection.execute("SELECT name FROM sqlite_master WHERE type='table'")}
-                    assert {'tracks', 'track_sources', 'playlists', 'play_events', 'lyrics_cache'} <= tables
+                    assert {'tracks', 'track_sources', 'playlists', 'play_events', 'lyrics_cache', 'external_track_ids'} <= tables
                 print('PASS: Linux Tauri dev launch and isolated complete library schema/WAL initialization', flush=True)
 
                 command('xdotool', 'windowmove', '--sync', window, '120', '90')
@@ -124,6 +124,28 @@ def main():
 
                 Path('docs/screenshots').mkdir(parents=True, exist_ok=True)
                 command('scrot', '--overwrite', '--focused', 'docs/screenshots/p0-native-linux.png')
+                box = geometry(window)
+                command('xdotool', 'mousemove', '--sync', str(box['X'] + 85), str(box['Y'] + 303), 'click', '1')
+                time.sleep(1)
+                command('scrot', '--overwrite', '--focused', 'docs/screenshots/p1-accounts-native.png')
+                for attempt in range(2):
+                    if attempt:
+                        command('xdotool', 'mousemove', '--sync', str(box['X'] + 85), str(box['Y'] + 166), 'click', '1')
+                        time.sleep(0.5)
+                        command('xdotool', 'mousemove', '--sync', str(box['X'] + 85), str(box['Y'] + 303), 'click', '1')
+                        time.sleep(1)
+                    command('xdotool', 'windowactivate', '--sync', window)
+                    command('xdotool', 'mousemove', '--sync', str(box['X'] + 375), str(box['Y'] + 395), 'click', '1')
+                    login = eventually(lambda: command('xdotool', 'search', '--onlyvisible', '--name', 'YouTube Music').splitlines()[0], 'Independent YTM login window did not open')
+                    assert login != window
+                    time.sleep(1)
+                    command('xdotool', 'windowactivate', '--sync', login, 'key', 'alt+F4')
+                    eventually(lambda: subprocess.run(['xdotool', 'search', '--onlyvisible', '--name', 'YouTube Music'], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL).returncode == 1, 'YTM login did not close')
+                    # The worker polls closure, emits its completion, and releases
+                    # the provider slot. A second successful open proves retry.
+                    time.sleep(2)
+                command('xdotool', 'windowactivate', '--sync', window)
+                print('PASS: independent YTM native WebView opens, closes and can be retried without credentials', flush=True)
                 click(window, 63)
                 eventually(window_closed, 'Close control did not close the native window')
                 print('PASS: custom close control closes the native window', flush=True)

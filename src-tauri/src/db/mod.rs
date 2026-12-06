@@ -3,7 +3,9 @@ use std::{fs, path::Path, time::Duration};
 
 const MIGRATION_1: &str = include_str!("migrations/001_init.sql");
 const MIGRATION_2: &str = include_str!("migrations/002_library_schema.sql");
-const SCHEMA_VERSION: i64 = 2;
+const MIGRATION_3: &str = include_str!("migrations/003_external_track_ids.sql");
+const SCHEMA_VERSION: i64 = 3;
+pub mod spotify;
 
 pub fn initialize(path: &Path) -> Result<(), String> {
     open(path).map(|_| ())
@@ -38,7 +40,7 @@ pub fn open(path: &Path) -> Result<Connection, String> {
             "database schema {version} is newer than supported {SCHEMA_VERSION}"
         ));
     }
-    for (target_version, sql) in [(1, MIGRATION_1), (2, MIGRATION_2)] {
+    for (target_version, sql) in [(1, MIGRATION_1), (2, MIGRATION_2), (3, MIGRATION_3)] {
         if version >= target_version {
             continue;
         }

@@ -1,0 +1,23 @@
+.accounts-page { max-width: 850px; padding: 12px 0 24px; }
+.accounts-page h1 { font-size: 34px; margin: 12px 0; letter-spacing: -.04em; }
+.accounts-intro { color: var(--muted); margin-bottom: 30px; line-height: 1.7; }
+.account-card { border: 1px solid #ffffff14; border-radius: 24px; background: #1425245c; padding: 26px; margin: 20px 0; }
+.account-heading { display:flex; gap:16px; align-items:center; margin-bottom:22px; }
+.account-heading h2 { margin:0 0 6px; font-size:20px; }
+.account-heading p, .account-card details p, .redirect-note { font-size:12px; color:var(--muted); line-height:1.8; margin:0; }
+.provider-mark { display:grid; place-items:center; width:46px; height:46px; flex-shrink:0; border-radius:16px; font-size:26px; }
+.youtube-mark { color:#ffb2b1; background:#d6545320; }
+.spotify-mark { color:#8ee9b1; background:#3ec07b20; font-weight:700; }
+.account-actions { display:flex; gap:12px; flex-wrap:wrap; margin-top:18px; }
+.account-card details { border-top:1px solid #ffffff12; margin-top:24px; padding-top:20px; }
+.account-card summary { font-size:13px; cursor:pointer; color:#cbded9; margin-bottom:12px; }
+.account-card label { display:block; margin:18px 0 8px; color:#dbe8e2; font-size:12px; }
+.account-card input, .account-card textarea { display:block; width:100%; border:1px solid #ffffff24; border-radius:12px; background:#0d191a99; color:#e5eeea; font:inherit; font-size:13px; padding:12px 14px; }
+.account-card input:focus, .account-card textarea:focus { outline:2px solid #b8d6b0; outline-offset:2px; }
+.account-card textarea { resize:vertical; margin-bottom:14px; }
+.account-card input:disabled, .account-card textarea:disabled { opacity:.55; }
+.account-card .redirect-note { margin-top:14px; }
+.redirect-note code { overflow-wrap:anywhere; color:#c7dfc5; }
+.account-notice { border-radius:14px; background:#c0d9a412; border:1px solid #bed6aa27; color:#d2e6cb; padding:14px 18px; font-size:13px; line-height:1.7; }
+.account-error { color:#ffc9c2; border-color:#f3937829; background:#c8644c15; }
+.account-pending { display:flex; align-items:center; justify-content:space-between; gap:16px; color:#d2e6cb; font-size:13px; }

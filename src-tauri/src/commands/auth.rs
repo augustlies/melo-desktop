@@ -1,4 +1,5 @@
 use crate::auth::vault::{SecretId, Vault};
+use crate::auth::{session::AccountJobs, ytm};
 use tauri::Manager;
 use zeroize::Zeroizing;
 
@@ -12,10 +13,10 @@ pub struct CredentialStatus {
 #[derive(serde::Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct CredentialAck {
-    request_id: u64,
+    pub request_id: u64,
 }
 
-fn vault(app: &tauri::AppHandle) -> Result<Vault, String> {
+pub(super) fn vault(app: &tauri::AppHandle) -> Result<Vault, String> {
     app.path()
         .app_data_dir()
         .map(|path| Vault::system(&path))
@@ -42,15 +43,24 @@ pub async fn credential_status(
 pub async fn credential_store(
     app: tauri::AppHandle,
     request_id: u64,
+    jobs: tauri::State<'_, AccountJobs>,
     id: SecretId,
     value: String,
 ) -> Result<CredentialAck, String> {
+    if id != SecretId::YtmCookie {
+        return Err("Spotify 凭据只能由授权流程写入".into());
+    }
+    let session = jobs.ytm.begin()?;
     let value = Zeroizing::new(value);
     let vault = vault(&app)?;
-    tauri::async_runtime::spawn_blocking(move || vault.set(id, value))
-        .await
-        .map_err(|_| "凭据操作未完成，请重试".to_string())?
-        .map_err(|error| error.to_string())?;
+    tauri::async_runtime::spawn_blocking(move || {
+        let normalized = ytm::normalize_cookie(&value)?;
+        session.check()?;
+        vault.set(id, normalized).map_err(|e| e.to_string())
+    })
+    .await
+    .map_err(|_| "凭据操作未完成，请重试".to_string())?
+    .map_err(|error| error.to_string())?;
     Ok(CredentialAck { request_id })
 }
 
@@ -58,12 +68,21 @@ pub async fn credential_store(
 pub async fn credential_remove(
     app: tauri::AppHandle,
     request_id: u64,
+    jobs: tauri::State<'_, AccountJobs>,
     id: SecretId,
 ) -> Result<CredentialAck, String> {
+    let session = match id {
+        SecretId::YtmCookie => &jobs.ytm,
+        SecretId::SpotifyTokens => &jobs.spotify,
+    }
+    .begin()?;
     let vault = vault(&app)?;
-    tauri::async_runtime::spawn_blocking(move || vault.remove(id))
-        .await
-        .map_err(|_| "凭据操作未完成，请重试".to_string())?
-        .map_err(|error| error.to_string())?;
+    tauri::async_runtime::spawn_blocking(move || {
+        let _session = session;
+        vault.remove(id)
+    })
+    .await
+    .map_err(|_| "凭据操作未完成，请重试".to_string())?
+    .map_err(|error| error.to_string())?;
     Ok(CredentialAck { request_id })
 }

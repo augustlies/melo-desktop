@@ -83,6 +83,7 @@ jobs:
           name: melo-native-linux-evidence
           path: |
             docs/screenshots/p0-native-linux.png
+            docs/screenshots/p1-*-native.png
             test-results/native-failure.png
           retention-days: 7
       - name: Ensure OpenSSL is not in the dependency graph
@@ -113,9 +114,9 @@ jobs:
         run: node scripts/fetch-sidecars.mjs
       - name: Build NSIS installer
         run: pnpm tauri build --bundles nsis
-      - name: Credential vault restart round-trip with Windows Credential Manager
+      - name: Unit tests and credential vault restart with Windows Credential Manager
         run: |
-          cargo test --release --manifest-path src-tauri/Cargo.toml --lib auth::vault
+          cargo test --release --manifest-path src-tauri/Cargo.toml --lib
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           cargo test --release --manifest-path src-tauri/Cargo.toml --test native_vault -- --ignored --exact native_keyring_restart --nocapture
       - uses: actions/upload-artifact@v4

@@ -40,7 +40,7 @@ pnpm test:desktop # Linux: Xvfb, D-Bus, Openbox, xdotool, xprop, xwininfo, scrot
 
 `test:desktop` launches `pnpm tauri dev` in a dedicated display and D-Bus session, uses a temporary app data directory, checks drag/maximize/minimize/close with real pointer events, and inspects the initialized SQLite schema/WAL. It does not verify audio output. Browser and Linux native screenshots are stored under [docs/screenshots](docs/screenshots/).
 
-`test:desktop` 在独立显示与 D-Bus 会话中启动桌面程序，使用临时数据目录，实际点击验证窗口控制与拖拽，并检查数据库初始化；不验证音频。玻璃/纯色切换在标题栏，跟随系统减少动态效果设置自动降级。数据库会将旧版两表骨架升级到完整曲库结构（schema 2），保留已有曲目与音源路径。
+`test:desktop` 在独立显示与 D-Bus 会话中启动桌面程序，使用临时数据目录，实际点击验证窗口控制与拖拽，并检查数据库初始化；不验证音频。玻璃/纯色切换在标题栏，跟随系统减少动态效果设置自动降级。数据库会将旧版两表骨架升级到完整曲库结构（schema 3），保留已有曲目与音源路径。
 
 This repository does not include any provider credentials or copyrighted audio. Configure your own accounts/keys only in the application when those integrations are implemented. No project license has been selected yet.
 
@@ -48,7 +48,7 @@ This repository does not include any provider credentials or copyrighted audio. 
 
 Rust 后端现提供信封加密仓库：Windows Credential Manager / Linux Secret Service / macOS Keychain 只保管随机 **32 字节**主密钥，Cookie 与 Spotify token 写入应用数据目录的 `auth/secrets.enc`（AES-256-GCM，每次写入使用新随机 nonce）。超过 4,000 字节的内容不会触及 Windows 单项凭据大小限制。文件先写同目录临时文件并同步，再原子替换；跨进程文件锁保护读改写。系统凭据库不可用、密钥丢失、文件篡改或版本不兼容时明确失败并保留原文件，绝不自动重建密钥或回退明文。Linux 运行需要已解锁的 Secret Service（如 GNOME Keyring）；启动应用不会主动解锁凭据库。凭据文件与主密钥必须一起保留，单独复制加密文件到另一台机器不能解密。
 
-The Rust vault stores only a random **32-byte** AES key in the OS keyring and encrypts provider secrets in `auth/secrets.enc` under the app data directory. AES-256-GCM authenticates the version header and ciphertext, with a fresh random nonce per write. Updates use a synced, same-directory temporary file, atomic replacement and a process lock. Missing/locked keyrings, missing keys and damaged files fail explicitly without overwriting existing data or using plaintext storage. IPC offers save/delete/presence only; plaintext reads stay in Rust. Account login screens and provider use of these credentials are the next P1.2 task.
+The Rust vault stores only a random **32-byte** AES key in the OS keyring and encrypts provider secrets in `auth/secrets.enc` under the app data directory. AES-256-GCM authenticates the version header and ciphertext, with a fresh random nonce per write. Updates use a synced, same-directory temporary file, atomic replacement and a process lock. Missing/locked keyrings, missing keys and damaged files fail explicitly without overwriting existing data or using plaintext storage. IPC offers Cookie save, credential deletion and presence only; plaintext reads stay in Rust. Spotify tokens can only be written by the native authorization flow.
 
 `pnpm test:vault` uses disposable Linux keyring/data directories on its own D-Bus session and tests a **10,522-byte synthetic Cookie across separate processes**, including update/delete. Ordinary `cargo test` runs failure-path unit tests and skips the native keyring tests. Windows CI explicitly runs the same restart test with a unique Credential Manager test entry and deletes that entry afterward:
 
@@ -61,3 +61,14 @@ Linux 自动化测试不会连接现有桌面 keyring；Windows 测试只使用�
 `pnpm test:audio` starts a private PulseAudio server and records the null sink monitor while the production CPAL engine plays original FLAC, MP3, Ogg Opus and WebM Opus fixtures. It checks play/pause/seek/switch/finish and validates non-silent PCM energy. It never connects to an existing desktop audio server. Physical PipeWire/WASAPI listening is separate owner verification.
 
 `pnpm test:audio` 使用独立 PulseAudio socket 与空设备，录音确认生产 CPAL 管线确实输出 PCM，不会接触正在运行的桌面声音服务。音源和 PCM 暂为各 512 MiB 上限的整轨加载，尚非渐进播放；重采样为基础帧映射，WebM 尾部 padding 与高质量重采样/无缝衔接留待 P2。仅为 opus-decoder 0.1.1 关闭开发/测试构建的整数溢出检查，使其依赖的移位运算与 release 一致，应用代码仍保留检查和解码 panic 边界。
+
+
+账号连接 / Account connections（P1.2）:
+
+侧栏「账号」提供 YouTube Music 独立无痕 WebView 登录。Rust 用 `cookies_for_url` 读取包含 HttpOnly 的 Cookie，检测到登录会话后加密保存并关闭窗口；关闭窗口或取消会终止等待，5 分钟自动超时。该远端窗口没有主窗口的 IPC capability。Google 可能拒绝嵌入式浏览器登录，此时在自己的浏览器登录 music.youtube.com，复制 Cookie 请求头或 YouTube 域 Netscape Cookie 内容，粘贴到手动入口保存。输入框立即清空，界面只能读取配置状态。yt-dlp 调用通过应用私有目录中的临时 Cookie 文件获取会话，正常结束、报错或超时后删除；Cookie 值不会进入命令行或错误日志。异常终止遗留的临时文件会在下次启动或使用时清理，文件锁保护其他进程仍在使用的文件。
+
+The Accounts page opens an independent incognito YouTube Music WebView and extracts cookies through the native API, including HttpOnly cookies, then closes the window after encrypted storage. Cancellation/window closure and a five-minute timeout are supported. Google may block embedded sign-in; paste a Cookie request header or YouTube-only Netscape cookie jar from your own signed-in browser as the fallback. Cookie values never appear in sidecar arguments or diagnostic errors; a private temporary cookie file is removed when the call finishes, fails or times out. Leased private directories allow startup/next-use cleanup to remove crash leftovers while preserving active calls in other Melo processes.
+
+Spotify 需要用户在 Developer Dashboard 创建自己的应用，并将账号加入开发模式白名单。输入 **Client ID**（不需要 Client Secret）与回调端口，登记完全一致的 `http://127.0.0.1:43821/callback`（或你选择的端口）。点击「在浏览器授权」后通过系统浏览器完成 PKCE S256；Rust 仅监听 IPv4 loopback，验证回调路径、Host、一次性 state，支持取消和 5 分钟超时。refresh token 只进加密仓库，过期 access token 自动刷新。随后点击「同步收藏与本人歌单」分页获取 `/me/tracks`、本人歌单 `/playlists/{id}/items`，保存 `external_ids.isrc`，所有分页成功后才事务提交到 SQLite。重新同步更新歌单成员，不删除已有红心、屏蔽或历史；移除账号只删除凭据，保留音乐元数据。Spotify 不作为音频播放源；跨源匹配与曲库展示留待 P1.3。
+
+For Spotify, bring your own Developer Dashboard Client ID and register the exact loopback redirect URI shown on the Accounts page. No client secret is used. The system browser handles PKCE S256 authorization; Rust verifies the callback path, Host and random state, with cancellation and a five-minute timeout. Tokens stay in the encrypted vault, and expiring access tokens refresh before sync. Saved tracks and owned playlist items are fetched with bounded, same-origin pagination and committed atomically, including ISRC metadata. Sync preserves local likes, bans and history; sign-out preserves metadata. Spotify metadata is separate from playable sources; cross-provider matching and library presentation follow in P1.3. Live account access and Windows sign-in still require owner verification.

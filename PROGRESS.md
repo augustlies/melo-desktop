@@ -1,7 +1,20 @@
 # 施工进度 / Handoff
 
-Status: IN PROGRESS — P0.1/P0.2 已验收；02:24 插队的液态玻璃反馈已完成。P0.3 已打通 UI/Opus/CPAL 并录制空设备输出，真实 YTM/B站受登录/412 限制；P0.3/P0.4 的硬件、账号与 Windows 验证仍待主人进行。P1.1 凭据仓库已实现，Linux 隔离 keyring 与 Windows CI Credential Manager 跨进程验证全通过，Windows 10/11 实机验证待主人。
+Status: IN PROGRESS — P0.1/P0.2 与液态玻璃反馈已验收；P0.3/P0.4、P1.1 的物理音频/Windows 实机仍待主人验证。P1.2 账号界面、YTM 独立登录/Cookie 兜底、Spotify PKCE 与收藏/本人歌单 ISRC 同步已实现，隔离自动化验证通过；真实账号与 Windows 登录待主人验证。下一项 P1.3。
 
+
+## 本轮完成（2026-12-07，北京时间：P1.2 账号连接与 Spotify 元数据同步）
+- 开始时读取 TASK.md、PROGRESS.md、RESEARCH 5.1–5.4 和 AGENTS.md，确认上一轮私有 Actions 全绿后推进 P1.2；沿用 P1.1 vault，未读取真实 Cookie/token，未访问其他服务或账号。使用已安装 glisse skill，账号页只让小按钮使用玻璃材质，滚动表单不挂 backdrop。
+- 新增侧栏「账号」页：YTM 独立窗口登录、手动 Cookie 请求头/Netscape 文件内容兜底、加密保存/移除；Spotify BYOK Client ID、明确展示可登记的 IPv4 loopback Redirect URI、系统浏览器授权、同步与退出。Cookie 输入框提交时立即清空，不写浏览器存储；读取接口仍只返回配置状态。前端监听和 invoke 只在 ipc.ts，YTM 完成事件带 requestId 丢弃旧会话；离开账号页取消待执行的登录/同步。
+- 新增 auth/ytm.rs 与 accounts commands：独立 incognito 远端 WebView 不赋予主窗口 capability，只允许 YouTube/Google 账号相关 HTTPS 导航；后台用 cookies_for_url 读取包含 HttpOnly 的 Cookie，检测到登录会话且回到 music.youtube.com 后加密入 vault、自动关窗。支持关闭、取消和 5 分钟超时。保留 Cookie 域、路径、Secure/HttpOnly/过期时间；单测抓到 cookie crate 会剥掉域前点，已按查询域恢复 youtube.com 的子域标记，精确主机保持保守作用域。Google 是否允许此嵌入式登录仍需真实账号验证；手动入口可用。
+- yt-dlp 搜索/元数据/音频解析现从 vault 取 YTM 会话，通过私有 0600 临时文件的**路径**传参，Cookie 值不放 argv；认证调用错误不转发原始 stderr。每次调用有独立临时目录和 lease 文件锁，正常完成/失败/超时均 RAII 删除，启动/下一次使用清理崩溃遗留，跳过其他进程正在使用的目录。Cookie 文件域限定 YouTube，媒体 HTTP 请求仍拒绝转发 Cookie/Authorization。新增假 sidecar 实际读取文件并故意把 Cookie 打到 stderr，验证错误脱敏和文件清理；未连接真实账号。
+- 新增 auth/spotify.rs：32 字节随机 verifier/state、RFC7636 S256 challenge、固定 Spotify authorize/token/API origin、用户自填 32 位 Client ID、无 Client Secret。只监听指定 127.0.0.1:PORT，回调严格校验 GET/path/Host/state、拒绝重复参数；错误回调不消费登录，正确拒绝授权可终止；有界请求、5 分钟超时、取消并释放端口。token 与 refresh token 仅保存 vault，过期前刷新；刷新不返回新 refresh token 时保留旧值，认证错误不写坏旧凭据、不输出响应体。
+- Spotify 同步分页读取 /me、/me/tracks、/me/playlists（仅 owner 为当前账号）及 /playlists/{id}/items；支持 track/item 两种返回结构，跳过空项、本地项和非音乐。禁止跨 origin/路径分页、HTTP 重定向、分页循环；响应/页数/总条数与网络超时有界。所有页面获取成功后单个事务提交；429/403/网络错误给可操作提示，保留原曲库。provider 操作槽序列化登录/刷新/同步/删除并带取消 generation，不触碰播放引擎锁。
+- schema **3** 新增 external_track_ids，元数据平台 ID 与可播放 track_sources 分离。按外部 ID/ISRC 合并逻辑曲目，落盘 external_ids.isrc、歌单顺序、收藏；重新同步原子替换对应歌单成员，保留已有 loved/dislike/history、固定与排序，退出账号仅移除凭据。当前同步结果可在账号页查看数量；统一曲库列表/歌单浏览及跨源点播随 P1.3 接入，不把 Spotify 当音频源。
+- 本地验证：fmt、Clippy (-D warnings)、**49 项 Rust 单测**、**16 项 Vitest**、**6 项 Chromium tests**、隔离 Linux Secret Service 的 **10,522B** Cookie 六次进程重启往返均通过。覆盖实际 TCP loopback 错误 state→正确回调、取消/超时、RFC PKCE 向量、token exchange/refresh 与错误保留、真实 HTTP fixture 分页、仅本人歌单、ISRC 落盘、重复同步保留红心/屏蔽、事务中途失败回滚、Cookie 域/权限/临时清理/脱敏和过期 UI 事件。普通 cargo test 仍明确跳过 3 个需环境/helper integration tests。既存 jsdom canvas 提示不影响测试。
+- Windows MSVC `PATH=/root/.local/bin:$PATH cargo xwin check --manifest-path src-tauri/Cargo.toml --target x86_64-pc-windows-msvc --all-targets` 已通过；本机 LLVM wrapper 不在默认 PATH，首次缺 llvm-rc 后按既有配置修正。构建 dist 与 Rust 嵌入资源检查须顺序执行，避免并行重建 dist 删除正在嵌入的 asset；已写入 AGENTS.md。
+- 浏览器截图 `p1-accounts.png`、`p1-cookie-fallback.png` 与现有 glass/p0 截图已更新并目视检查；Linux 原生账号页证据 `p1-accounts-native.png`。`pnpm test:desktop` 已通过 schema 3/WAL、真实拖拽 (120,90)→(200,130)、最大化/还原/最小化/关闭，以及独立 YTM 窗口打开→关闭→重新打开（未登录账号）；驱动先回首页再进账号页，避免错误提示插入后坐标变化影响重试。Linux `pnpm tauri build` 已生成 deb/rpm（各 89.62 MiB），依赖树门禁确认无 openssl-sys/ffmpeg-sys。Windows CI 扩展为运行全部 Rust 单测与原生 Credential Manager 重启测试；远端结果待推送后补充。
+- P1.2 自动化仅使用合成凭据与 localhost fixture。**真实 Google/Spotify 账号授权、实时 /me/tracks 与本人歌单访问、Windows WebView2 登录和物理音频仍待主人验证**；未因无账号而停止后续工作，验收方框继续保留 pending，不把 fixture 等同 live 登录。Spotify 2026 的应用模式/账号白名单与平台风控可能限制真实请求。当前取消会等待一次正在进行的网络请求结束（单请求最多 30 秒）；同步总上限 100,000 项，超出会保留原数据并报错。
 
 ## 本轮完成（2026-12-07，北京时间：P1.1 信封加密凭据仓库）
 - 开始时读取 TASK.md、PROGRESS.md、RESEARCH 第五章和 AGENTS.md，查询私有 Actions，确认上一轮 `47686998369` 全绿。P0.3 的登录/上游风控、物理音频与 P0.4 Windows 实机仍按规则待主人验证，不阻塞下一项。
@@ -135,6 +148,6 @@ Status: IN PROGRESS — P0.1/P0.2 已验收；02:24 插队的液态玻璃反馈�
 
 ## 下一轮
 1. 最高优先级 02:24 液态玻璃反馈已经处理，见本轮截图；不要回退成不透明底色。P0.3 剩余 live YTM/哔哩哔哩验证需要账号/上游允许，物理声卡与 Windows 实机需主人验证，按 AGENTS.md 不阻塞后续代码建设。
-2. P1.1 仓库/IPC 与 Linux keyring 重启验收已完成，Windows 10/11 实机仍待主人。下一块按顺序推进 P1.2：先补账号设置页与 YTM 独立 WebView 登录（cookies_for_url + 自动关窗 + 手动 Cookie 兜底），用 vault 储存；yt-dlp 需要 Cookie 时通过临时私有文件传入并及时删除，绝不通过命令行参数/日志暴露。再实现 Spotify BYOK PKCE 127.0.0.1 loopback、state/超时校验、refresh token 仓储、saved tracks/playlist items ISRC 落盘，复验 P0.3 被登录/412 阻塞的上游。
+2. P1.1/P1.2 的仓库、账号界面、独立 YTM 登录/手动 Cookie、Spotify PKCE 与本人收藏/歌单 ISRC 同步代码和隔离测试已完成，真实账号/Windows 实机待主人。下一块按顺序推进 **P1.3**：先接 SQLite 曲库/歌单浏览与 Spotify 同步后的曲目展示，再做 Spotify/YTM/B站/CSV/M3U 元数据导入、标准化与 MV/翻唱/Live/伴奏及时间容差匹配、点播懒匹配/背景补齐/自动切源。保持 external_track_ids 与可播放 track_sources 的职责分离，导入不得带入凭据。
 3. P0.3 后续专项：做真实 Tauri UI 文件选择→点播的端到端验收（本轮已有 frontend session 测试 + 独立生产 CPAL 录音）；逐步替换整轨下载/解码为渐进有界管线，持续维护 load ID 和取消语义。WebM DiscardPadding、rubato 和更精确设备时钟属于 P2 音频打磨，勿把当前基础帧映射当作完成。
 4. P2.1 仍需 Speed Dial 持久化 pin/reorder、HCT palette worker 和完整 2,000 首虚拟滚动验收；现有玻璃/纯色、原创封面与队列/外观弹窗为基础。P2.2 歌词页尚未实现，不能用现有播放器截图充当歌词证据。Windows Snap Layout/多 DPI、WASAPI 继续待主人实机验证。

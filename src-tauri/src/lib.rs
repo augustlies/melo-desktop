@@ -81,7 +81,9 @@ async fn ytdlp_search(
     let paths = sidecar_paths(&app)?;
     let limit = limit.unwrap_or(5);
     let result = tauri::async_runtime::spawn_blocking(move || {
-        sources::ytdlp::YtDlpClient::new(paths).search(&query, limit)
+        commands::accounts::configured_sidecar(&app, paths)?
+            .search(&query, limit)
+            .map_err(|e| e.to_string())
     })
     .await
     .map_err(|error| format!("yt-dlp worker failed: {error}"))?;
@@ -107,7 +109,9 @@ async fn ytdlp_resolve(
 ) -> Result<YtDlpResponse, String> {
     let paths = sidecar_paths(&app)?;
     let result = tauri::async_runtime::spawn_blocking(move || {
-        sources::ytdlp::YtDlpClient::new(paths).resolve(&url)
+        commands::accounts::configured_sidecar(&app, paths)?
+            .resolve(&url)
+            .map_err(|e| e.to_string())
     })
     .await
     .map_err(|error| format!("yt-dlp worker failed: {error}"))?;
@@ -159,7 +163,9 @@ async fn ytdlp_resolve_audio(
 ) -> Result<YtDlpStreamResponse, String> {
     let paths = sidecar_paths(&app)?;
     let result = tauri::async_runtime::spawn_blocking(move || {
-        sources::ytdlp::YtDlpClient::new(paths).resolve_audio(&url)
+        commands::accounts::configured_sidecar(&app, paths)?
+            .resolve_audio(&url)
+            .map_err(|e| e.to_string())
     })
     .await
     .map_err(|error| format!("yt-dlp worker failed: {error}"))?;
@@ -236,6 +242,8 @@ pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_shell::init())
         .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_opener::init())
+        .manage(auth::session::AccountJobs::default())
         .setup(|app| {
             let database_path = app
                 .path()
@@ -243,6 +251,13 @@ pub fn run() {
                 .map_err(|error| format!("resolve app data directory: {error}"))?
                 .join("library.sqlite");
             db::initialize(&database_path).map_err(std::io::Error::other)?;
+            let temporary_cookies = database_path
+                .parent()
+                .expect("database parent")
+                .join("auth/sidecar");
+            tauri::async_runtime::spawn_blocking(move || {
+                let _ = auth::ytm::cleanup_abandoned(temporary_cookies);
+            });
 
             let state = Arc::new(AppState {
                 player: Mutex::new(PlayerHandle::spawn()),
@@ -264,7 +279,11 @@ pub fn run() {
             ytdlp_resolve_audio,
             commands::auth::credential_status,
             commands::auth::credential_store,
-            commands::auth::credential_remove
+            commands::auth::credential_remove,
+            commands::accounts::ytm_login,
+            commands::accounts::account_cancel,
+            commands::accounts::spotify_login,
+            commands::accounts::spotify_sync
         ])
         .run(tauri::generate_context!())
         .expect("error while running Melo");
