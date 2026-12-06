@@ -31,3 +31,8 @@
 ## 仓库
 - 本地：/root/work/melo-desktop；远程 `git@gh-melo-desktop:augustlies/melo-desktop.git`（私有），分支 main。
 - 提交作者：`augustlies <augustlies@users.noreply.github.com>`。
+
+## 看护提示
+- （12-06 23:20）节奏太慢：每轮只做一小步就收工，照这速度一天做不完。每轮至少啃完一整个清单项（含验证）再结束，一轮干 30–90 分钟很正常；小改动不必每次都结束本轮。
+- 没屏幕可以 apt 装 xvfb，用 xvfb-run 跑 pnpm tauri dev 做运行态冒烟；截图用 Vite preview + Playwright。
+- 尽早把 .github/workflows（Windows NSIS 构建）推上去，让 CI 并行跑起来。
