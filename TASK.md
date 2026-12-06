@@ -1,0 +1,33 @@
+# 施工单：桌面版 Melo（melo-desktop）
+
+你是这个仓库唯一的施工者，在无人值守的循环里一轮一轮跑（每轮是一次全新会话）。主人在睡觉/上课，**不要停下来问问题，自己拍板**，把决定写进 PROGRESS.md。
+
+## 目标
+按 `docs/RESEARCH.md`（主人的技术调研报告，必须先读第五章 5.1–5.4）从零做出“桌面版 aarush-io/melo”：Tauri v2 + React + TypeScript + Vite + Tailwind v4 + glisse 液态玻璃，Rust 后端 symphonia + cpal + rusqlite(bundled, WAL) + yt-dlp sidecar。Linux（这台 titan）开发，交付 Windows 10/11 安装包。
+期限：2026-12-07 北京时间 22:00 前完成 P0→P1→P2 全部验收清单（5.4），按顺序推进。
+
+## 每轮怎么干
+1. 先读 `PROGRESS.md`（没有就建），看上一轮交接和下一步。
+2. 干下一块活：小步、能编译、能测。每完成一个清单项就 `git commit` 并 `git push origin main`。
+3. 本轮结束前（感觉上下文快满、或干了很久）：更新 PROGRESS.md（清单勾选状态、本轮做了啥、遇到的坑、下一步具体干啥），提交并推送。
+4. 全部 P0–P2 清单完成且 CI 出了 Windows 安装包后，在 PROGRESS.md 第一行写 `STATUS: DONE`。
+
+## 验证规矩（每项都要真跑）
+- `cargo clippy`、`cargo test`、`pnpm build`、`pnpm test`（自己加 vitest）都要过；Linux 上 `pnpm tauri build` 能出包。
+- 这台机器没声卡没屏幕：音频用解码单元测试 + 空输出设备/文件输出验证；界面用 Vite 预览 + Playwright(chromium) 截图，存 `docs/screenshots/`，每个阶段末更新一次截图（首页、曲库、播放页、歌词页、设置）。
+- Windows：写 `.github/workflows/release.yml`（windows-latest + tauri-apps/tauri-action，打 NSIS .exe），再加一个 `ci.yml`（push 时 Linux 检查 + Windows 构建，产物传 artifact）。推送后看 Actions 结果，修到绿。另用 cargo-xwin 在本地做 Windows 编译冒烟。
+- 需要 Windows 实机、真实账号登录、真实耳朵才能验的项：做完代码和自动化测试后，在 PROGRESS.md 标“待主人实机验证”，然后继续往下，不要卡住。
+- 需要的工具自己装（apt 装 libwebkit2gtk-4.1-dev 等、deno、yt-dlp、cargo-xwin、llvm、nsis、playwright 等）。
+
+## 硬约束
+- 全链路不许出现 openssl-sys（reqwest 用 rustls）；不引 FFmpeg/C++ 依赖。
+- 单个 src-tauri 包、模块化；目录按 5.1；AGENTS.md 写进仓库。
+- 不许把任何密钥、Cookie、token 写进仓库。Spotify/Last.fm 等一律用户自填（BYOK）。
+- 仓库以后要公开：**不要复制** NeriPlayer-Desktop / EchoMusic（GPL）或其他项目的代码，只借鉴思路；第三方素材只用许可允许的。README 中英双语，写清楚怎么构建。LICENSE 先不加（主人定）。
+- 界面默认简体中文，带英文切换。视觉对标 Melo（Speed Dial、封面取色渗透、玻璃/纯色切换），要好看，不要做成后台管理页。
+- 别动这台机器上 /root/work 下其他目录和任何正在跑的服务（OpenBot、Keyguard、melo-zh 的 cron）。
+- 不花钱、不发公开帖子、不把仓库改成公开。
+
+## 仓库
+- 本地：/root/work/melo-desktop；远程 `git@gh-melo-desktop:augustlies/melo-desktop.git`（私有），分支 main。
+- 提交作者：`augustlies <augustlies@users.noreply.github.com>`。
