@@ -5,6 +5,7 @@ import {
   Volume2, Waves, Sparkles, FolderOpen, Check, Settings,
 } from 'lucide-react'
 import './App.css'
+import { LibraryPage, libraryPlayable } from './pages/LibraryPage'
 import { AccountsPage } from './pages/AccountsPage'
 import { GlassPlayButton } from './components/glass/GlassPlayButton'
 import { WindowControls } from './components/WindowControls'
@@ -13,7 +14,7 @@ import { GlassAction, GlassModal, GlassNavItem, GlassSurface } from './component
 import { TrackList } from './components/TrackList'
 import { PlaybackTimeline } from './components/PlaybackTimeline'
 import { usePlayer, type PlayableTrack } from './lib/usePlayer'
-import { chooseAudioFiles, isDesktop, resolveYtDlp, searchYtDlp } from './lib/ipc'
+import { chooseAudioFiles, importLocalLibrary, readLibrary, isDesktop, resolveYtDlp, searchYtDlp, loveTrack } from './lib/ipc'
 
 const pinned = [
   { title: '晚风收藏', subtitle: '歌单 · 32 首', art: 'art-sunset' },
@@ -41,6 +42,7 @@ export default function App() {
   const [localError, setLocalError] = useState<string | null>(null)
   const searchOperation = useRef(0)
   const importOperation = useRef(0)
+  const likeOperation = useRef(0)
   const current = player.current || tracks[0]
   const artFiles: Record<string, string> = { 'art-sunset': 'dusk', 'art-city': 'city', 'art-flower': 'bloom', 'art-ocean': 'tide' }
   const artwork = `/artwork/${artFiles[current.art] || 'dusk'}.svg`
@@ -58,7 +60,11 @@ export default function App() {
     try {
       const paths = await chooseAudioFiles()
       if (operation !== importOperation.current) return
-      const imported = paths.map((path, i) => ({ key: path, path, title: path.split(/[\\/]/).pop() || path, artist: '本地音乐', art: ['art-sunset', 'art-ocean', 'art-flower'][i % 3] }))
+      if (!paths.length) return
+      const summary = await importLocalLibrary(paths)
+      const library = await readLibrary(summary.data.playlistId)
+      if (operation !== importOperation.current) return
+      const imported = library.data.tracks.map(libraryPlayable)
       if (!imported.length) return
       setTracks(previous => [...previous.filter(track => !imported.some(item => item.key === track.key)), ...imported])
       setActive('曲库')
@@ -77,8 +83,19 @@ export default function App() {
     finally { if (operation === searchOperation.current) setSearching(false) }
   }
   const [active, setActive] = useState('首页')
+  const [libraryFilter, setLibraryFilter] = useState<string | null>(null)
+  const [libraryRevision, setLibraryRevision] = useState(0)
   const [liked, setLiked] = useState(false)
   const { solid, reducedEffects, toggleAppearance } = useAppearance()
+  useEffect(() => { likeOperation.current++; setLiked(current.loved ?? false) }, [current.key, current.loved])
+  async function likeCurrent() {
+    const operation = ++likeOperation.current
+    const next = !liked
+    try {
+      if (current.libraryId) await loveTrack(current.libraryId, next)
+      if (operation === likeOperation.current) { setLiked(next); if (current.libraryId) setLibraryRevision(value => value + 1) }
+    } catch (cause) { if (operation === likeOperation.current) setLocalError(String(cause)) }
+  }
 
   return (
     <main className="app-shell" data-theme="dark" style={{ '--current-artwork': `url("${artwork}")` } as CSSProperties}>
@@ -89,12 +106,12 @@ export default function App() {
         <nav className="nav-list" aria-label="主导航">
           {[[Home, '首页'], [Search, '搜索'], [Library, '曲库'], [Settings, '账号']].map(([Icon, label]) => {
             const I = Icon as typeof Home; const text = label as string
-            return <GlassNavItem key={text} solid={solid} selected={active === text} onClick={() => setActive(text)}><I size={18} />{text}</GlassNavItem>
+            return <GlassNavItem key={text} solid={solid} selected={active === text} onClick={() => { if (text === '曲库') setLibraryFilter(null); setActive(text) }}><I size={18} />{text}</GlassNavItem>
           })}
         </nav>
         <div className="side-label collection-label">你的音乐 <button aria-label="新建歌单"><Plus size={15} /></button></div>
         <nav className="nav-list">
-          <button className="nav-item"><Heart size={18} />我喜欢的音乐</button>
+          <button className="nav-item" onClick={() => { setLibraryFilter('loved'); setActive('曲库') }}><Heart size={18} />我喜欢的音乐</button>
           <button className="nav-item"><ListMusic size={18} />最近播放</button>
           <button className="nav-item"><Disc3 size={18} />专辑收藏</button>
         </nav>
@@ -110,15 +127,16 @@ export default function App() {
           {active === '首页' && <><section className="greeting"><div className="eyebrow"><span className="eyebrow-line" /> YOUR SOUND, YOUR SPACE</div><h1>让音乐，<em>慢下来。</em></h1><p>把此刻的心情，交给下一首歌。</p></section>
           <section className="section-block speed-section">
             <div className="section-heading"><div><span className="kicker">一键抵达</span><h2>常听常新</h2></div><button className="text-button" onClick={() => setAppearanceOpen(true)}>聆听氛围 <SlidersHorizontal size={14} /></button></div>
-            <div className="speed-dial">{pinned.map((item, i) => <button className="dial-card" key={item.title} onClick={() => void player.select(tracks[i])}>
+            <div className="speed-dial">{pinned.map((item, i) => <button className="dial-card" key={item.title} onClick={() => void player.select({ ...demoTracks[i], key: String(i), durationMs: [237000, 234000, 316000, 294000][i] })}>
               <span className={`cover dial-cover ${item.art}`}><span className="cover-index">0{i + 1}</span><GlassSurface solid={solid} className="cover-play" aria-hidden="true"><Play size={16} fill="currentColor" /></GlassSurface></span><span className="dial-copy"><strong>{item.title}</strong><small>{item.subtitle}</small></span>
             </button>)}</div>
           </section>
           </>}
           {active === '账号' && <AccountsPage solid={solid} />}
+          {active === '曲库' && <LibraryPage key={libraryFilter || 'all'} initialPlaylist={libraryFilter} revision={libraryRevision} onLove={(track, value) => { if (track.key === current.key) setLiked(value) }} solid={solid} currentKey={current.key} onSelect={track => void player.select(track)} onQueue={setTracks} previewTracks={tracks} />}
           {active === '搜索' && <section className="search-page"><span className="kicker">循着旋律，找到你想听的</span><h1>搜索音乐</h1><form className="search-form" onSubmit={event => { event.preventDefault(); void search() }}><Search size={20} /><input aria-label="歌曲、艺人或链接" placeholder="歌曲、艺人，或粘贴 YouTube / B 站链接" value={query} onChange={event => setQuery(event.target.value)} /><button disabled={!isDesktop() || searching || !query.trim()}>{searching ? '搜索中…' : '搜索'}</button></form>{!isDesktop() && <p className="empty-note">在桌面应用中搜索并播放你的音乐。</p>}{searchError && <p role="alert" className="playback-error">{searchError}</p>}</section>}
-          {active !== '账号' && <section className="section-block track-section">
-            <div className="section-heading"><div><span className="kicker">从熟悉开始</span><h2>{active === '搜索' ? '搜索结果' : active === '曲库' ? '你的曲库' : '为你留住的旋律'}</h2></div><button className="text-button" disabled={!isDesktop()} onClick={() => void importLocal()}><FolderOpen size={15} />导入本地音乐</button></div>
+          {active !== '账号' && active !== '曲库' && <section className="section-block track-section">
+            <div className="section-heading"><div><span className="kicker">从熟悉开始</span><h2>{active === '搜索' ? '搜索结果' : '为你留住的旋律'}</h2></div><button className="text-button" disabled={!isDesktop()} onClick={() => void importLocal()}><FolderOpen size={15} />导入本地音乐</button></div>
             <TrackList tracks={active === '搜索' ? results : tracks} currentKey={current.key} liked={liked} onLike={() => setLiked(!liked)} onSelect={track => { if (active === '搜索') setTracks(previous => previous.some(item => item.key === track.key) ? previous : [...previous, track]); void player.select(track) }} />
           </section>}
           {localError && <p role="alert" className="playback-error">{localError}</p>}
@@ -127,7 +145,7 @@ export default function App() {
       </section>
 
       <div className="player-wrap"><GlassSurface solid={solid} className="player-bar">
-        <div className="now-playing"><span className={`cover now-cover ${current.art}`} /><div className="now-copy"><strong>{current.title}</strong><small>{player.loading ? '正在准备音乐…' : current.artist}</small></div><button className={`like-button ${liked ? 'liked' : ''}`} aria-label="喜欢当前歌曲" onClick={() => setLiked(!liked)}><Heart size={16} fill={liked ? 'currentColor' : 'none'} /></button></div>
+        <div className="now-playing"><span className={`cover now-cover ${current.art}`} /><div className="now-copy"><strong>{current.title}</strong><small>{player.loading ? '正在准备音乐…' : current.artist}</small></div><button className={`like-button ${liked ? 'liked' : ''}`} aria-label="喜欢当前歌曲" onClick={() => void likeCurrent()}><Heart size={16} fill={liked ? 'currentColor' : 'none'} /></button></div>
         <div className="player-center"><div className="transport"><button aria-label="上一首" onClick={() => skip(-1)}><SkipBack size={16} fill="currentColor" /></button><GlassPlayButton solid={solid} loading={player.loading} disabled={isDesktop() && !player.current} label={playing ? '暂停' : '播放'} onClick={player.toggle}>{playing ? <Pause fill="currentColor" /> : <Play fill="currentColor" />}</GlassPlayButton><button aria-label="下一首" onClick={() => skip(1)}><SkipForward size={16} fill="currentColor" /></button></div><PlaybackTimeline clock={player.clock} onSeek={player.seek} disabled={player.loading || (isDesktop() && !player.current)} /></div>
         <div className="player-right"><button className="icon-button queue-button" aria-label="播放队列" onClick={() => setQueueOpen(true)}><ListMusic size={17} /></button><Volume2 size={17} /><div className="volume"><i /></div></div>
       </GlassSurface></div>

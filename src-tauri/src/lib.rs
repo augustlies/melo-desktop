@@ -244,6 +244,7 @@ pub fn run() {
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
         .manage(auth::session::AccountJobs::default())
+        .manage(commands::library::MatchJobs::default())
         .setup(|app| {
             let database_path = app
                 .path()
@@ -267,6 +268,14 @@ pub fn run() {
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
+            commands::library::library_read,
+            commands::library::library_love,
+            commands::library::playlist_import_file,
+            commands::library::playlist_import_url,
+            commands::library::library_import_local,
+            commands::library::library_resolve,
+            commands::library::library_match_start,
+            commands::library::library_match_cancel,
             app_status,
             player_load,
             player_load_url,

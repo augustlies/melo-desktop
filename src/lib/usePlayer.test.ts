@@ -6,7 +6,7 @@ import { usePlayer, type PlayableTrack } from './usePlayer'
 vi.mock('./ipc', () => ({
   isDesktop: () => true,
   onPlayerEvent: vi.fn(), beginLoad: vi.fn(), stop: vi.fn(), play: vi.fn(), pause: vi.fn(), seek: vi.fn(),
-  searchYtDlp: vi.fn(), resolveYtDlpAudio: vi.fn(),
+  searchYtDlp: vi.fn(), resolveYtDlpAudio: vi.fn(), resolveLibraryTrack: vi.fn(),
 }))
 let listener: Parameters<typeof ipc.onPlayerEvent>[0]
 const ack = { requestId: 1, accepted: true, error: null }
@@ -78,4 +78,43 @@ describe('native playback session', () => {
     await act(async () => result.current.select({ ...track, path: undefined, url: 'https://www.bilibili.com/video/BVexample' }))
     expect(ipc.beginLoad).toHaveBeenCalledWith({ url: stream.url, headers: stream.headers })
   })
+})
+
+it('retries a failed library decode on another source and ignores events from the failed load', async () => {
+  vi.mocked(ipc.resolveLibraryTrack).mockResolvedValueOnce({ requestId: 1, data: { sourceId: 7, path: null, stream } })
+    .mockResolvedValueOnce({ requestId: 2, data: { sourceId: 8, path: '/backup.flac', stream: null } })
+  vi.mocked(ipc.beginLoad).mockReturnValueOnce({ requestId: 20, result: Promise.resolve(ack) })
+    .mockReturnValueOnce({ requestId: 30, result: Promise.resolve(ack) })
+  const { result } = renderHook(usePlayer)
+  await act(async () => result.current.select({ ...track, path: undefined, libraryId: 'logical' }))
+  act(() => listener({ requestId: 20, type: 'error', payload: 'forced HTTP 403 during media download' }))
+  await waitFor(() => expect(ipc.beginLoad).toHaveBeenCalledTimes(2))
+  expect(ipc.resolveLibraryTrack).toHaveBeenLastCalledWith('logical', [7])
+  expect(ipc.beginLoad).toHaveBeenLastCalledWith({ path: '/backup.flac' })
+  act(() => listener({ requestId: 20, type: 'playing', payload: true }))
+  expect(result.current.playing).toBe(false)
+  act(() => listener({ requestId: 30, type: 'ready', payload: { durationMs: 180000 } }))
+  await waitFor(() => expect(ipc.play).toHaveBeenCalledOnce())
+  act(() => listener({ requestId: 30, type: 'playing', payload: true }))
+  expect(result.current.playing).toBe(true)
+  expect(result.current.error).toBeNull()
+})
+
+it('keeps a pause request during source fallback and does not retry output-device errors', async () => {
+  vi.mocked(ipc.resolveLibraryTrack).mockResolvedValueOnce({ requestId: 1, data: { sourceId: 7, path: '/bad.flac', stream: null } })
+    .mockResolvedValueOnce({ requestId: 2, data: { sourceId: 8, path: '/good.flac', stream: null } })
+  vi.mocked(ipc.beginLoad).mockReturnValueOnce({ requestId: 20, result: Promise.resolve(ack) })
+    .mockReturnValueOnce({ requestId: 30, result: Promise.resolve(ack) })
+  const { result } = renderHook(usePlayer)
+  await act(async () => result.current.select({ ...track, path: undefined, libraryId: 'logical' }))
+  act(() => result.current.toggle())
+  act(() => listener({ requestId: 20, type: 'error', payload: 'decode failed' }))
+  await waitFor(() => expect(ipc.beginLoad).toHaveBeenCalledTimes(2))
+  act(() => listener({ requestId: 30, type: 'ready', payload: { durationMs: 180000 } }))
+  expect(ipc.play).not.toHaveBeenCalled()
+  act(() => result.current.toggle())
+  await waitFor(() => expect(ipc.play).toHaveBeenCalledOnce())
+  act(() => listener({ requestId: 30, type: 'error', payload: 'no default output device' }))
+  expect(result.current.error).toContain('no default output device')
+  expect(ipc.resolveLibraryTrack).toHaveBeenCalledTimes(2)
 })

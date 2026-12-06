@@ -3,6 +3,9 @@ import * as ipc from './ipc'
 
 export interface PlayableTrack {
   key: string
+  libraryId?: string
+  loved?: boolean
+  matchStatus?: string
   title: string
   artist: string
   album?: string
@@ -27,6 +30,10 @@ export function usePlayer() {
   const onFinished = useRef<() => void>(() => {})
   const mounted = useRef(false)
   const transport = useRef(0)
+  const activeTrack = useRef<PlayableTrack | null>(null)
+  const excluded = useRef<number[]>([])
+  const sourceId = useRef<number | null>(null)
+  const retry = useRef<() => void>(() => {})
 
   function anchor(positionMs: number, isPlaying = clock.current.playing) {
     clock.current = { ...clock.current, positionMs, at: performance.now(), playing: isPlaying }
@@ -66,7 +73,9 @@ export function usePlayer() {
       } else if (event.type === 'finished') {
         anchor(clock.current.durationMs, false); setPlaying(false); onFinished.current()
       } else if (event.type === 'error') {
-        setLoading(false); setPlaying(false); anchor(position(), false); setError(event.payload)
+        if (!ready.current && activeTrack.current?.libraryId && sourceId.current !== null && excluded.current.length < 12) {
+          excluded.current.push(sourceId.current); sourceId.current = null; loadId.current = 0; retry.current()
+        } else { setLoading(false); setPlaying(false); anchor(position(), false); setError(event.payload) }
       }
     }).then(dispose => { if (disposed) dispose?.(); else unlisten = dispose })
       .catch(cause => { if (!disposed) setError(String(cause)); throw cause })
@@ -77,9 +86,13 @@ export function usePlayer() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 
-  async function select(track: PlayableTrack) {
+  async function select(track: PlayableTrack, fallback = false) {
+    activeTrack.current = track
+    if (!fallback) excluded.current = []
+    sourceId.current = null
     const operation = ++intent.current
-    autoPlay.current = true; ready.current = false; loadId.current = 0
+    if (!fallback) autoPlay.current = true
+    ready.current = false; loadId.current = 0
     setCurrent(track); setError(null); setLoading(ipc.isDesktop()); setPlaying(false)
     clock.current = { positionMs: 0, at: performance.now(), durationMs: track.durationMs || 0, playing: false }
     if (!ipc.isDesktop()) { setPlaying(true); anchor(0, true); return }
@@ -90,7 +103,14 @@ export function usePlayer() {
       await ipc.stop()
       if (operation !== intent.current) return
       let source: { path: string } | { url: string; headers: Record<string, string> }
-      if (track.path) source = { path: track.path }
+      if (track.libraryId) {
+        const response = await ipc.resolveLibraryTrack(track.libraryId, [...excluded.current])
+        if (operation !== intent.current) return
+        sourceId.current = response.data.sourceId
+        if (response.data.path) source = { path: response.data.path }
+        else if (response.data.stream) source = { url: response.data.stream.url, headers: response.data.stream.headers }
+        else throw new Error('没有找到可播放的音源')
+      } else if (track.path) source = { path: track.path }
       else {
         let url = track.url
         if (!url) {
@@ -113,6 +133,7 @@ export function usePlayer() {
       if (mounted.current && operation === intent.current) { setError(String(cause)); setLoading(false); setPlaying(false) }
     }
   }
+  retry.current = () => { if (activeTrack.current) void select(activeTrack.current, true) }
   function toggle() {
     if (!ipc.isDesktop()) { anchor(position(), !playing); setPlaying(!playing); return }
     if (!current) return

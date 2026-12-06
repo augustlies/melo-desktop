@@ -376,6 +376,42 @@ impl Api {
         }
         Err("Spotify 分页超过上限，未改动本地曲库".into())
     }
+    pub fn playlist(
+        &self,
+        id: &str,
+        tokens: &Tokens,
+        session: &Session,
+    ) -> Result<Snapshot, String> {
+        if id.len() != 22 || !id.bytes().all(|c| c.is_ascii_alphanumeric()) {
+            return Err("Spotify 歌单 ID 无效".into());
+        }
+        session.check()?;
+        let metadata = self.get(
+            self.api
+                .join(&format!("playlists/{id}"))
+                .map_err(|_| "歌单地址无效")?,
+            &tokens.access_token,
+        )?;
+        let tracks = parse_items(self.pages(
+            &format!("playlists/{id}/items?limit=50"),
+            &tokens.access_token,
+            session,
+        )?);
+        session.check()?;
+        Ok(Snapshot {
+            playlists: vec![MetadataPlaylist {
+                external_id: id.into(),
+                name: metadata
+                    .get("name")
+                    .and_then(|v| v.as_str())
+                    .unwrap_or("Spotify 歌单")
+                    .into(),
+                tracks,
+                saved: false,
+            }],
+        })
+    }
+
     pub fn snapshot(&self, tokens: &Tokens, session: &Session) -> Result<Snapshot, String> {
         session.check()?;
         let me = self.get(self.api.join("me").unwrap(), &tokens.access_token)?;
@@ -787,6 +823,41 @@ mod tests {
         assert_eq!(result.playlists, 2);
         assert_eq!(result.tracks, 2);
     }
+    #[test]
+    fn public_playlist_uses_authenticated_fixed_origin_pagination_and_preserves_isrc() {
+        let (api, handle) = mock(vec![
+            (
+                "/v1/playlists/1234567890123456789012",
+                200,
+                json!({"name":"Public playlist"}),
+            ),
+            (
+                "/v1/playlists/1234567890123456789012/items",
+                200,
+                json!({"items":[{"item":track("one")}],"next":"$ORIGINv1/playlists/1234567890123456789012/items?offset=1"}),
+            ),
+            (
+                "offset=1",
+                200,
+                json!({"items":[{"track":track("two")}],"next":null}),
+            ),
+        ]);
+        let tokens = Tokens {
+            client_id: "a".repeat(32),
+            access_token: Zeroizing::new("synthetic".into()),
+            refresh_token: Zeroizing::new("synthetic-refresh".into()),
+            expires_at: unix_time() + 3600,
+        };
+        let snapshot = api
+            .playlist("1234567890123456789012", &tokens, &session())
+            .unwrap();
+        assert_eq!(snapshot.playlists[0].name, "Public playlist");
+        assert_eq!(snapshot.playlists[0].tracks.len(), 2);
+        assert!(!snapshot.playlists[0].saved);
+        assert!(snapshot.playlists[0].tracks[0].isrc.is_some());
+        assert_eq!(handle.join().unwrap().len(), 3);
+    }
+
     #[test]
     fn pagination_rejects_cross_origin_and_cycles_before_sending_bearer() {
         let (api, handle) = mock(vec![(

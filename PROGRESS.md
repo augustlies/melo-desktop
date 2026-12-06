@@ -1,9 +1,24 @@
 # 施工进度 / Handoff
 
-Status: IN PROGRESS — P0.1/P0.2 与液态玻璃反馈已验收；P0.3/P0.4、P1.1 的物理音频/Windows 实机仍待主人验证。P1.2 账号界面、YTM 独立登录/Cookie 兜底、Spotify PKCE 与收藏/本人歌单 ISRC 同步已实现，隔离自动化验证通过；真实账号与 Windows 登录待主人验证。下一项 P1.3。
+Status: IN PROGRESS — P0.1/P0.2 与液态玻璃反馈已验收；其余物理音频/Windows/真实账号按清单待主人验证。P1.1–P1.3 实现与隔离自动化已完成：账号、持久化曲库/歌单导入、保守懒匹配、后台补齐和自动切源。P1.3 在线歌单实际可访问性与端到端远端耗时待主人验证；下一项 P1.4。
 
 
-## 本轮进行（P1.3 前置 CI 修复）
+## 本轮完成（2026-12-07，北京时间：P1.3 曲库、歌单导入与多源懒匹配）
+- 已按顺序读取 TASK.md、PROGRESS.md、AGENTS.md 与 RESEARCH 第五章，并阅读 3.3/4.1/4.2 的导入与匹配要求及已安装 glisse skill；未访问用户真实凭据或其他 /root/work 服务。先检查最新 CI 日志修复真实 Windows fixture socket 问题，`77923a9` 对应 [run 47699610718](https://github.com/augustlies/melo-desktop/actions/runs/47699610718) Frontend/Linux/Windows 三项全绿后继续功能。
+- 新增持久化曲库页：全部音乐/红心/歌单顺序浏览、曲库筛选、CSV/M3U 文件选择和平台歌单链接导入、导入数量与错误提示、用户启动/停止后台补齐。复用 TrackList 虚拟滚动，滚动内容没有 backdrop；侧栏红心入口与播放胶囊红心接 SQLite，保留玻璃/纯色/减少动态效果。前端 invoke/listen 仍只在 ipc.ts；列表切换、导入和播放异步结果均有请求 ID/递增操作序号保护。
+- 新增 `sources/import.rs`：UTF-8/BOM CSV（含引号、逗号、跨行；兼容常见 Spotify CSV 表头）、EXTINF M3U/M3U8、相对于歌单的本地路径；限 16 MiB / 100,000 首并在事务前校验全部数据。平台页只保留规范化 YouTube video ID 与 B 站 BV/av + 分 P，不存 Cookie、URL 凭据、追踪参数、临时 CDN/签名音频地址。不支持的直接流 URL 明确报错；文件导入不会下载/解析每首音频。
+- 新增 yt-dlp flat playlist 路径用于 YouTube 歌单与 B 站收藏夹（fid 或 /medialist/play/ml）；只取元数据，不跑逐首音频提取，受现有 30 秒 sidecar timeout / 2 MiB 输出与 10,000 首远端上限约束，超限失败而不写入部分曲库。补齐 flat YouTube 裸 ID → 页面地址转换与 B 站分 P 保留。Spotify 公开链接走已连接 BYOK 账号的固定 API origin，取歌单名称和全部 `/playlists/{id}/items` 分页后才提交，保留 ISRC；不绕过 Spotify 平台权限限制。跨 origin/循环/HTTP 重定向保护继续沿用 P1.2。
+- 新增 `db/library.rs`，沿用 schema 3：事务落盘歌单、逻辑曲目、多源绑定，按已有来源/ISRC/标准化标题艺人与 3 秒时长容差去重（不按名称合并互相冲突的非空 ISRC），保持红心/屏蔽/历史。远端同歌单重复导入原子替换成员；文件导入创建新歌单；既有本地音频选择入口也改为保存路径到 SQLite。仅新增逻辑曲目对标准化艺人写 +0.2 冷启动亲和分、累计上限 5；Spotify 同步同样补了这项，重复导入不重复加分。
+- 新增 provider trait 与 `matcher.rs`：纯 Rust Apache-2.0 `ferrous-opencc` 繁简转换 + Unicode NFKC、小写/标点标准化、多艺人集合重合，ISRC 优先查询、对称版本过滤（MV/翻唱/Live/伴奏/instrumental/karaoke/remix/nightcore/slowed/sped up/8D/reaction/钢琴版）、3 秒满分、3–8 秒衰减、超过 15 秒拒收与 0.72 门槛。不把“以 ISRC 搜到了结果”误当成候选已经证明有相同 ISRC；不删除未知括号内内容来冒充相同版本。缺少目标/候选时长时保守拒绝自动绑定，界面/README 提示补 DurationMs 或导入原版链接/本地文件。
+- 点播逻辑曲目先取本地/缓存，再按 YTM → B 站懒匹配，优先首个可用源；解析失败累加 fail_count 并尝试其他源。引擎下载/解码阶段报错时前端携带已失败 source ID 排除列表重新解析，最多 12 次；换源保留暂停意图、旧 load ID 的事件无效，Ready 后的输出设备错误不盲目找别的网络源。签名 URL 仅即时传给引擎，SQLite 只保存页面身份。后台补齐为用户自选启动、单槽可取消、每批最多 2,000 首、曲目间至少 2 秒；有前台解析时不启动下一首后台匹配，当前正在执行的外部请求仍需等有界调用完成。
+- 验证：fmt/Clippy (-D warnings)、**60 项 Rust tests**、**21 项 Vitest**、**8 项 Chromium tests**通过，普通 cargo test 仍明确跳过 3 个音频/keyring 环境 helper tests。新增覆盖 CSV 多行、M3U 相对路径与清理 URL、坏输入/事务中断回滚、重复导入保留红心/屏蔽、冷启动分幂等、公开 Spotify 分页、flat playlist 命令、版本/时长/繁简/多艺人过滤、故意主源解析 HTTP 403 → B 站成功、故意引擎加载失败 → 备用源、暂停意图与旧事件隔离。1,000 首 CSV 解析+落盘实测 **190 ms**（本机合成 fixture；不代表远端抓取耗时）。依赖树确认无 openssl-sys/FFmpeg；新增依赖均纯 Rust，第三方字典 Apache 许可随应用资源打包，项目根目录仍不添加 LICENSE。
+- Windows MSVC `PATH=/root/.local/bin:$PATH cargo xwin check --manifest-path src-tauri/Cargo.toml --target x86_64-pc-windows-msvc --all-targets` 通过。`pnpm test:desktop` 真实 Linux Tauri dev、拖拽/最大化/最小化/关闭、两次独立 YTM WebView 打开关闭、**GTK 文件选择器 → 临时 CSV → 实际 SQLite 歌单/ISRC/时长/亲和分断言**通过。驱动首次因编写中的源码触发 dev 自动重启而中断，改为 `--no-watch`；GTK 首次 Return 只解析路径，增加异步等待及必要时点击真实 Open 控件后完成，没有跳过持久化断言。Linux WebKit 的 incognito 远端窗口销毁后有 session 错误诊断，主窗口与后续文件导入未失败；并非 Google 登录成功证据。
+- `pnpm tauri build` 已通过，产出 Linux deb **89.93 MiB** / rpm **89.94 MiB**；实际 `dpkg-deb -c` 核对内含 yt-dlp/Deno 及第三方字典说明和 Apache-2.0 许可文本。远端本轮完整 CI/Windows NSIS 结果待推送后补录。
+- 新截图：`p1-library.png` 为浏览器预览；`p1-import-fixture.png` 明确是模拟 IPC 的 UI 验证；`p1-library-empty-native.png` / `p1-library-native.png` 为真实 Linux 窗口 CSV 导入前后证据，已目视检查。glass 与账号截图一并更新，歌词页仍未实现，未伪造截图。
+- 仍待主人/后续验证：真实 Spotify/YTM/B站歌单访问、在线冷启动到可播放的耗时、Windows 10/11 文件选择/播放与物理音频。远端请求不能保证 3 秒内完成；本轮只证明本地 1,000 首元数据提交小于 3 秒，不把 fixture 当成 live。CSV 无时长不会自动匹配；纯文件名本地导入尚无完整标签扫描。P1.3 方框保留待实测，**按“不阻塞后续实现”规则下一块 P1.4**。
+
+
+## 本轮完成（2026-12-07，北京时间：P1.3 前置 CI 修复）
 - 读取最新远端 run `47693243514` 的失败日志：Linux 全绿，Windows 46 项单测中 Spotify HTTP fixture 读取连接报 WSAEWOULDBLOCK (10035)。Windows accept 继承监听 socket 的非阻塞模式；fixture 现显式切回 blocking 并保留 2 秒 read timeout，不改生产分页/安全断言。
 - 本地 pnpm build、16 项 Vitest、fmt、Clippy 和 49 项 Rust tests 通过；先推送让 Windows 实际验证，同时继续 P1.3。
 
@@ -154,6 +169,6 @@ Status: IN PROGRESS — P0.1/P0.2 与液态玻璃反馈已验收；P0.3/P0.4、P
 
 ## 下一轮
 1. 最高优先级 02:24 液态玻璃反馈已经处理，见本轮截图；不要回退成不透明底色。P0.3 剩余 live YTM/哔哩哔哩验证需要账号/上游允许，物理声卡与 Windows 实机需主人验证，按 AGENTS.md 不阻塞后续代码建设。
-2. P1.1/P1.2 的仓库、账号界面、独立 YTM 登录/手动 Cookie、Spotify PKCE 与本人收藏/歌单 ISRC 同步代码和隔离测试已完成，真实账号/Windows 实机待主人。下一块按顺序推进 **P1.3**：先接 SQLite 曲库/歌单浏览与 Spotify 同步后的曲目展示，再做 Spotify/YTM/B站/CSV/M3U 元数据导入、标准化与 MV/翻唱/Live/伴奏及时间容差匹配、点播懒匹配/背景补齐/自动切源。保持 external_track_ids 与可播放 track_sources 的职责分离，导入不得带入凭据。
+2. P1.1–P1.3 实现和隔离自动化已完成（见本轮记录），真实账号/Windows/远端延迟待主人验证。下一块按顺序推进 **P1.4**：ListenBrainz metadata lookup 与 easy/medium/hard radio provider、Last.fm BYOK/LLM JSON 接口、播放事件落盘与冷却/切歌惩罚、70/30 编织和 5 首艺人间距的确定性测试，再接首页推荐与队列；fixture 与 live 验证继续区分。保持 external_track_ids / track_sources 分工与请求 ID，不回退现有玻璃或凭据隔离。
 3. P0.3 后续专项：做真实 Tauri UI 文件选择→点播的端到端验收（本轮已有 frontend session 测试 + 独立生产 CPAL 录音）；逐步替换整轨下载/解码为渐进有界管线，持续维护 load ID 和取消语义。WebM DiscardPadding、rubato 和更精确设备时钟属于 P2 音频打磨，勿把当前基础帧映射当作完成。
 4. P2.1 仍需 Speed Dial 持久化 pin/reorder、HCT palette worker 和完整 2,000 首虚拟滚动验收；现有玻璃/纯色、原创封面与队列/外观弹窗为基础。P2.2 歌词页尚未实现，不能用现有播放器截图充当歌词证据。Windows Snap Layout/多 DPI、WASAPI 继续待主人实机验证。

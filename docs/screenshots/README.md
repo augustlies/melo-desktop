@@ -1,4 +1,4 @@
-# P0 evidence / 验收截图
+# UI evidence / 验收截图
 
 - `p0-home-glass.png`: 1280×820 Chromium production preview, default glass playback control.
 - `p0-home-solid.png`: the same preview with the persisted solid appearance; glass effects are unmounted and the playback button remains keyboard accessible.
@@ -12,3 +12,7 @@
 Run `pnpm build && pnpm test:e2e` to refresh browser evidence and `pnpm test:desktop` to refresh native evidence. These images use original SVG illustrations and demo metadata. They demonstrate the UI, not live-provider access or physical audio output. CPAL output has separate recorded-null-sink evidence from `pnpm test:audio` in PROGRESS.md.
 
 玻璃版实际使用 Glisse 的 SVG 位移折射与色散，不对滚动容器挂 backdrop；纯色版卸载效果。Linux WebKitGTK 为磨砂降级，不能据其截图声称已验证 Chromium 折射。参考 Melo 截图仅用于视觉对比，没有复制 GPL 源码或专辑素材。封面为本仓库原创 SVG 插画；歌词页仍未实现，未伪造截图。
+
+- `p1-library.png`: browser preview of the library import routes; native actions are disabled.
+- `p1-import-fixture.png`: Chromium interaction with an explicitly simulated IPC backend and synthetic metadata. This is UI evidence, not actual SQLite/native/provider proof.
+- `p1-library-empty-native.png`, `p1-library-native.png`: actual isolated Linux WebKitGTK library before/after the real GTK file chooser imports a temporary synthetic CSV. The driver checks ordered playlist members, ISRC, duration and cold-start affinity in the real SQLite database.

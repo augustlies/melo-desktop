@@ -1,0 +1,323 @@
+use crate::sources::{
+    import::{ImportBatch, Source, MAX_TRACKS},
+    matcher::normalize,
+};
+use rusqlite::{params, OptionalExtension};
+use std::{collections::HashSet, path::Path};
+
+#[derive(Debug, Clone, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Track {
+    pub id: String,
+    pub title: String,
+    pub artist: String,
+    pub album: Option<String>,
+    pub duration_ms: u64,
+    pub isrc: Option<String>,
+    pub loved: bool,
+    pub match_status: String,
+}
+#[derive(serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Playlist {
+    pub id: String,
+    pub name: String,
+    pub platform: String,
+    pub count: u64,
+}
+#[derive(serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Library {
+    pub playlists: Vec<Playlist>,
+    pub tracks: Vec<Track>,
+}
+#[derive(serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ImportSummary {
+    pub playlist_id: String,
+    pub tracks: usize,
+}
+fn row(r: &rusqlite::Row<'_>) -> rusqlite::Result<Track> {
+    Ok(Track {
+        id: r.get(0)?,
+        title: r.get(1)?,
+        artist: r.get(2)?,
+        album: r.get(3)?,
+        duration_ms: r.get::<_, i64>(4)?.max(0) as u64,
+        isrc: r.get(5)?,
+        loved: r.get(6)?,
+        match_status: r.get(7)?,
+    })
+}
+const FIELDS: &str = "t.id,t.title,t.artist,t.album,t.duration_ms,t.isrc,t.loved,t.match_status";
+pub fn read(path: &Path, playlist: Option<&str>) -> Result<Library, String> {
+    let db = super::open(path)?;
+    let playlists = db.prepare("SELECT p.id,p.name,p.origin_platform,COUNT(pt.track_id) FROM playlists p LEFT JOIN playlist_tracks pt ON pt.playlist_id=p.id GROUP BY p.id ORDER BY p.is_pinned DESC,p.pin_order,p.updated_at DESC,p.id").map_err(err)?.query_map([], |r| Ok(Playlist { id:r.get(0)?, name:r.get(1)?, platform:r.get(2)?, count:r.get::<_, i64>(3)? as u64 })).map_err(err)?.collect::<Result<Vec<_>,_>>().map_err(err)?;
+    let (sql, filter) = match playlist {
+        Some("loved") => (format!("SELECT {FIELDS} FROM tracks t WHERE t.loved=1 AND t.dislike_level<2 ORDER BY t.created_at,t.id LIMIT {MAX_TRACKS}"), None),
+        Some(id) => (format!("SELECT {FIELDS} FROM playlist_tracks pt JOIN tracks t ON t.id=pt.track_id WHERE pt.playlist_id=?1 ORDER BY pt.position,t.id LIMIT {MAX_TRACKS}"), Some(id)),
+        None => (format!("SELECT {FIELDS} FROM tracks t ORDER BY t.created_at,t.id LIMIT {MAX_TRACKS}"), None),
+    };
+    let mut statement = db.prepare(&sql).map_err(err)?;
+    let tracks = if let Some(id) = filter {
+        statement
+            .query_map([id], row)
+            .map_err(err)?
+            .collect::<Result<Vec<_>, _>>()
+    } else {
+        statement
+            .query_map([], row)
+            .map_err(err)?
+            .collect::<Result<Vec<_>, _>>()
+    }
+    .map_err(err)?;
+    Ok(Library { playlists, tracks })
+}
+pub fn get(path: &Path, id: &str) -> Result<Track, String> {
+    super::open(path)?
+        .query_row(
+            &format!("SELECT {FIELDS} FROM tracks t WHERE t.id=?"),
+            [id],
+            row,
+        )
+        .map_err(|_| "曲目不存在".into())
+}
+pub fn persist(path: &Path, mut batch: ImportBatch) -> Result<ImportSummary, String> {
+    if batch.tracks.is_empty()
+        || batch.tracks.len() > MAX_TRACKS
+        || batch.name.trim().is_empty()
+        || batch.name.len() > 2048
+    {
+        return Err("歌单名称或曲目数量无效".into());
+    }
+    for track in &mut batch.tracks {
+        crate::sources::import::validate_track(track)?;
+    }
+    let mut db = super::open(path)?;
+    let tx = db.transaction().map_err(err)?;
+    let now = crate::auth::spotify::unix_time() as i64;
+    let playlist_id = batch
+        .origin_id
+        .as_ref()
+        .map(|id| format!("{}:{id}", batch.platform))
+        .unwrap_or_else(|| uuid::Uuid::now_v7().to_string());
+    tx.execute("INSERT INTO playlists(id,name,origin_platform,origin_id,created_at,updated_at) VALUES (?1,?2,?3,?4,?5,?5) ON CONFLICT(id) DO UPDATE SET name=excluded.name,updated_at=excluded.updated_at",params![playlist_id,batch.name,batch.platform,batch.origin_id,now]).map_err(err)?;
+    tx.execute(
+        "DELETE FROM playlist_tracks WHERE playlist_id=?",
+        [&playlist_id],
+    )
+    .map_err(err)?;
+    let mut seen = HashSet::new();
+    for track in &batch.tracks {
+        let norm = format!(
+            "{}::{}",
+            normalize(track.artist.trim()),
+            normalize(track.title.trim())
+        );
+        let mapped: Option<String> = if let Some(source) = &track.source {
+            tx.query_row("SELECT track_id FROM track_sources WHERE provider=? AND source_id=? ORDER BY id LIMIT 1",params![source.provider,source.source_id],|r|r.get(0)).optional().map_err(err)?
+        } else {
+            None
+        };
+        let existing = mapped.or(tx.query_row("SELECT id FROM tracks WHERE (?1 IS NOT NULL AND isrc=?1) OR (norm_key=?2 AND abs(duration_ms-?3)<=3000 AND (?1 IS NULL OR isrc IS NULL)) ORDER BY created_at,id LIMIT 1",params![track.isrc,norm,track.duration_ms as i64],|r|r.get::<_,String>(0)).optional().map_err(err)?);
+        let is_new = existing.is_none();
+        let id = existing.unwrap_or_else(|| uuid::Uuid::now_v7().to_string());
+        tx.execute("INSERT INTO tracks(id,title,artist,album,duration_ms,isrc,norm_key,created_at,updated_at) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?8) ON CONFLICT(id) DO UPDATE SET album=COALESCE(tracks.album,excluded.album),isrc=COALESCE(tracks.isrc,excluded.isrc),updated_at=excluded.updated_at",params![id,track.title,track.artist,track.album,track.duration_ms as i64,track.isrc,norm,now]).map_err(err)?;
+        if let Some(source) = &track.source {
+            cache_tx(&tx, &id, source, 1.0, now).map_err(err)?;
+        }
+        if is_new && !track.artist.is_empty() {
+            tx.execute("INSERT INTO entity_affinity(entity_type,entity_key,score,skip_count,updated_at) VALUES ('artist',?1,0.2,0,?2) ON CONFLICT(entity_type,entity_key) DO UPDATE SET score=MIN(entity_affinity.score+0.2,5.0),updated_at=excluded.updated_at",params![normalize(&track.artist),now]).map_err(err)?;
+        }
+        if seen.insert(id.clone()) {
+            tx.execute("INSERT INTO playlist_tracks(playlist_id,track_id,position,added_at) VALUES (?1,?2,?3,?4)",params![playlist_id,id,seen.len() as i64-1,now]).map_err(err)?;
+        }
+    }
+    tx.commit().map_err(err)?;
+    Ok(ImportSummary {
+        playlist_id,
+        tracks: seen.len(),
+    })
+}
+fn cache_tx(
+    db: &rusqlite::Connection,
+    id: &str,
+    source: &Source,
+    score: f64,
+    now: i64,
+) -> rusqlite::Result<()> {
+    let source_id = if source.provider == "local" {
+        source.source_id.clone()
+    } else {
+        crate::sources::import::page_source(&source.source_id)
+            .map_err(|_| rusqlite::Error::InvalidQuery)?
+            .source_id
+    };
+    db.execute("INSERT INTO track_sources(track_id,provider,source_id,quality_score,match_score,last_verified) VALUES (?1,?2,?3,?4,?5,?6) ON CONFLICT(track_id,provider,source_id) DO UPDATE SET match_score=excluded.match_score,last_verified=excluded.last_verified",params![id,source.provider,source_id,if source.provider=="local" {100} else {50},score,now])?;
+    db.execute("UPDATE tracks SET match_status='matched' WHERE id=?", [id])?;
+    Ok(())
+}
+pub fn cache(path: &Path, id: &str, source: &Source, score: f64) -> Result<(), String> {
+    let mut db = super::open(path)?;
+    let tx = db.transaction().map_err(err)?;
+    cache_tx(
+        &tx,
+        id,
+        source,
+        score,
+        crate::auth::spotify::unix_time() as i64,
+    )
+    .map_err(err)?;
+    tx.commit().map_err(err)
+}
+#[derive(Debug, Clone)]
+pub struct CachedSource {
+    pub id: i64,
+    pub source: Source,
+}
+pub fn sources(path: &Path, id: &str) -> Result<Vec<CachedSource>, String> {
+    let db = super::open(path)?;
+    let mut query=db.prepare("SELECT id,provider,source_id FROM track_sources WHERE track_id=? ORDER BY CASE WHEN provider='local' THEN 0 ELSE 1 END,fail_count,quality_score DESC,match_score DESC,id").map_err(err)?;
+    let rows = query
+        .query_map([id], |r| {
+            Ok(CachedSource {
+                id: r.get(0)?,
+                source: Source {
+                    provider: r.get(1)?,
+                    source_id: r.get(2)?,
+                },
+            })
+        })
+        .map_err(err)?
+        .collect::<Result<Vec<_>, _>>()
+        .map_err(err)?;
+    Ok(rows)
+}
+pub fn failed(path: &Path, track: &str, source: i64) -> Result<(), String> {
+    super::open(path)?
+        .execute(
+            "UPDATE track_sources SET fail_count=MIN(fail_count+1,1000) WHERE id=? AND track_id=?",
+            params![source, track],
+        )
+        .map_err(err)?;
+    Ok(())
+}
+pub fn set_loved(path: &Path, id: &str, loved: bool) -> Result<(), String> {
+    super::open(path)?
+        .execute(
+            "UPDATE tracks SET loved=?,updated_at=? WHERE id=?",
+            params![loved, crate::auth::spotify::unix_time() as i64, id],
+        )
+        .map_err(err)?;
+    Ok(())
+}
+pub fn unmatched(path: &Path) -> Result<Vec<String>, String> {
+    let db = super::open(path)?;
+    let mut query=db.prepare("SELECT id FROM tracks WHERE match_status='unmatched' AND dislike_level<2 ORDER BY created_at,id LIMIT 2000").map_err(err)?;
+    let rows = query
+        .query_map([], |r| r.get(0))
+        .map_err(err)?
+        .collect::<Result<Vec<_>, _>>()
+        .map_err(err)?;
+    Ok(rows)
+}
+pub fn mark_failed(path: &Path, id: &str) -> Result<(), String> {
+    super::open(path)?.execute("UPDATE tracks SET match_status='failed' WHERE id=? AND NOT EXISTS(SELECT 1 FROM track_sources WHERE track_id=?)",[id,id]).map_err(err)?;
+    Ok(())
+}
+pub fn err(e: rusqlite::Error) -> String {
+    format!("曲库操作失败：{e}")
+}
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::sources::import::ImportTrack;
+    fn batch() -> ImportBatch {
+        ImportBatch {
+            name: "歌单".into(),
+            platform: "csv".into(),
+            origin_id: Some("test".into()),
+            tracks: vec![ImportTrack {
+                title: "Song".into(),
+                artist: "Artist".into(),
+                album: None,
+                duration_ms: 180000,
+                isrc: Some("USAAA1234567".into()),
+                source: None,
+            }],
+        }
+    }
+    #[test]
+    fn thousand_track_metadata_import_commits_under_three_seconds_and_keeps_order() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("library.sqlite");
+        let mut csv = "Title,Artist,DurationMs\n".to_string();
+        for i in 0..1000 {
+            csv.push_str(&format!("Song {i},Artist {},180000\n", i % 20));
+        }
+        let start = std::time::Instant::now();
+        let tracks = crate::sources::import::parse_csv(&csv).unwrap();
+        let summary = persist(
+            &path,
+            ImportBatch {
+                name: "1000 tracks".into(),
+                platform: "csv".into(),
+                origin_id: None,
+                tracks,
+            },
+        )
+        .unwrap();
+        let elapsed = start.elapsed();
+        println!("1000-track CSV metadata parse+commit: {elapsed:?}");
+        assert!(elapsed.as_secs_f64() < 3.0);
+        let rows = read(&path, Some(&summary.playlist_id)).unwrap().tracks;
+        assert_eq!(rows.len(), 1000);
+        assert_eq!(rows[999].title, "Song 999");
+        assert!(sources(&path, &rows[0].id).unwrap().is_empty());
+    }
+
+    #[test]
+    fn atomic_import_reopen_dedupe_and_affinity_are_idempotent_and_preserve_choices() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("library.sqlite");
+        let start = std::time::Instant::now();
+        let summary = persist(&path, batch()).unwrap();
+        assert!(start.elapsed().as_secs_f64() < 3.0);
+        let list = read(&path, Some(&summary.playlist_id)).unwrap();
+        let id = &list.tracks[0].id;
+        set_loved(&path, id, true).unwrap();
+        let db = super::super::open(&path).unwrap();
+        db.execute("UPDATE tracks SET dislike_level=2 WHERE id=?", [id])
+            .unwrap();
+        persist(&path, batch()).unwrap();
+        assert_eq!(read(&path, None).unwrap().tracks.len(), 1);
+        assert!(get(&path, id).unwrap().loved);
+        assert_eq!(
+            db.query_row("SELECT score FROM entity_affinity", [], |r| r
+                .get::<_, f64>(0))
+                .unwrap(),
+            0.2
+        );
+        assert_eq!(
+            db.query_row("SELECT dislike_level FROM tracks", [], |r| r
+                .get::<_, i64>(0))
+                .unwrap(),
+            2
+        );
+        db.execute_batch("CREATE TRIGGER reject_new BEFORE INSERT ON tracks WHEN NEW.title='reject' BEGIN SELECT RAISE(ABORT,'test'); END;").unwrap();
+        let mut bad = batch();
+        bad.tracks[0].title = "reject".into();
+        bad.tracks[0].isrc = None;
+        assert!(persist(&path, bad).is_err());
+        assert_eq!(
+            read(&path, Some(&summary.playlist_id))
+                .unwrap()
+                .tracks
+                .len(),
+            1
+        );
+        let mut invalid = batch();
+        invalid.tracks[0].isrc = Some("bad".into());
+        assert!(persist(&path, invalid).is_err());
+    }
+}

@@ -92,7 +92,7 @@ def main():
             with log_path.open('w') as log:
                 children.append(subprocess.Popen(['openbox'], env=env, stdout=log, stderr=log, start_new_session=True))
                 eventually(lambda: command('xprop', '-root', '_NET_SUPPORTING_WM_CHECK').startswith('_NET_SUPPORTING_WM_CHECK(WINDOW)'), 'Openbox did not start')
-                children.append(subprocess.Popen(['pnpm', 'tauri', 'dev'], env=env, stdout=log, stderr=log, start_new_session=True))
+                children.append(subprocess.Popen(['pnpm', 'tauri', 'dev', '--no-watch'], env=env, stdout=log, stderr=log, start_new_session=True))
                 def startup_window():
                     if children[-1].poll() is not None or 'could not compile' in log_path.read_text(errors='replace'):
                         raise RuntimeError('Tauri build exited or failed before creating the window; see compiler log')
@@ -150,6 +150,41 @@ def main():
                     time.sleep(2)
                 command('xdotool', 'windowactivate', '--sync', window)
                 print('PASS: independent YTM native WebView opens, closes and can be retried without credentials', flush=True)
+                # Real GTK file chooser -> IPC -> SQLite import. Synthetic
+                # metadata only; no user files or account/network dependency.
+                fixture = Path(scratch) / 'native-playlist.csv'
+                fixture.write_text('Title,Artist,Album,ISRC,DurationMs\nNative CSV Song,Melo Test,Fixture,USAAA1234567,180000\nSecond Song,Melo Test,Fixture,USAAA1234568,200000\n')
+                box = geometry(window)
+                command('xdotool', 'mousemove', '--sync', str(box['X'] + 85), str(box['Y'] + 258), 'click', '1')
+                time.sleep(1)
+                command('scrot', '--overwrite', '--focused', 'docs/screenshots/p1-library-empty-native.png')
+                command('xdotool', 'mousemove', '--sync', str(box['X'] + 1140), str(box['Y'] + 212), 'click', '1')
+                chooser = eventually(lambda: command('xdotool', 'search', '--onlyvisible', '--name', '导入歌单').splitlines()[0], 'Native playlist file chooser did not appear')
+                command('xdotool', 'windowactivate', '--sync', chooser, 'key', 'ctrl+l')
+                time.sleep(0.3)
+                command('xdotool', 'type', '--clearmodifiers', '--delay', '3', str(fixture))
+                time.sleep(1)
+                command('xdotool', 'key', '--clearmodifiers', 'Return')
+                # GTK can use the first Return to resolve the location entry.
+                # Click the actual Open control if the dialog remains visible.
+                time.sleep(0.8)
+                if subprocess.run(['xdotool', 'search', '--onlyvisible', '--name', '导入歌单'], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL).returncode == 0:
+                    chooser_box = geometry(chooser)
+                    print(f'GTK chooser awaiting confirmation: {chooser_box}', flush=True)
+                    command('xdotool', 'mousemove', '--sync', str(chooser_box['X'] + chooser_box['WIDTH'] - 50), str(chooser_box['Y'] + chooser_box['HEIGHT'] - 25), 'click', '1')
+                def imported_rows():
+                    with sqlite3.connect(database) as connection:
+                        return connection.execute('SELECT COUNT(*) FROM tracks').fetchone()[0] == 2
+                eventually(imported_rows, 'Native CSV import did not persist two tracks')
+                with sqlite3.connect(database) as connection:
+                    assert connection.execute('SELECT title,duration_ms,isrc FROM tracks ORDER BY title').fetchall() == [('Native CSV Song', 180000, 'USAAA1234567'), ('Second Song', 200000, 'USAAA1234568')]
+                    assert connection.execute('SELECT COUNT(*) FROM playlist_tracks').fetchone()[0] == 2
+                    assert connection.execute('SELECT score FROM entity_affinity').fetchone()[0] == 0.4
+                    assert connection.execute('SELECT COUNT(*) FROM track_sources').fetchone()[0] == 0
+                command('xdotool', 'windowactivate', '--sync', window)
+                time.sleep(1)
+                command('scrot', '--overwrite', '--focused', 'docs/screenshots/p1-library-native.png')
+                print('PASS: real native CSV chooser imports ordered metadata, ISRC and cold-start affinity without eagerly resolving audio', flush=True)
                 click(window, 63)
                 eventually(window_closed, 'Close control did not close the native window')
                 print('PASS: custom close control closes the native window', flush=True)

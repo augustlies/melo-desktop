@@ -121,6 +121,15 @@ impl YtDlpClient {
     }
 
     pub fn search(&self, query: &str, limit: u8) -> Result<Vec<TrackCandidate>, YtDlpError> {
+        self.search_provider(query, limit, false)
+    }
+
+    pub fn search_provider(
+        &self,
+        query: &str,
+        limit: u8,
+        bilibili: bool,
+    ) -> Result<Vec<TrackCandidate>, YtDlpError> {
         let query = query.trim();
         if query.is_empty() {
             return Err(YtDlpError::EmptyQuery);
@@ -128,7 +137,10 @@ impl YtDlpClient {
         if !(1..=MAX_LIMIT).contains(&limit) {
             return Err(YtDlpError::InvalidLimit);
         }
-        let search_target = format!("ytsearch{limit}:{query}");
+        let search_target = format!(
+            "{}{limit}:{query}",
+            if bilibili { "bilisearch" } else { "ytsearch" }
+        );
         let mut args = base_args(self.paths.runtime());
         args.extend([
             OsString::from("--flat-playlist"),
@@ -141,6 +153,41 @@ impl YtDlpClient {
         ]);
         let json = self.run(args)?;
         parse_candidates(&json)
+    }
+
+    pub fn playlist(&self, url: &str) -> Result<(String, Vec<TrackCandidate>), YtDlpError> {
+        validate_url(url)?;
+        let mut args = base_args(self.paths.runtime());
+        args.extend(
+            [
+                "--flat-playlist",
+                "--yes-playlist",
+                "--playlist-end",
+                "10001",
+                "--",
+                url,
+            ]
+            .map(OsString::from),
+        );
+        let json = self.run(args)?;
+        let value: serde_json::Value = serde_json::from_str(&json)?;
+        let candidates = parse_candidates(&json)?;
+        if candidates.len() > 10_000
+            || value
+                .get("playlist_count")
+                .and_then(|v| v.as_u64())
+                .is_some_and(|n| n > 10_000)
+        {
+            return Err(YtDlpError::OutputTooLarge);
+        }
+        Ok((
+            value
+                .get("title")
+                .and_then(|v| v.as_str())
+                .unwrap_or("导入歌单")
+                .into(),
+            candidates,
+        ))
     }
 
     pub fn resolve(&self, url: &str) -> Result<TrackCandidate, YtDlpError> {
@@ -343,7 +390,19 @@ fn candidate_from_value(value: &serde_json::Value) -> Option<TrackCandidate> {
         artist,
         album,
         duration_ms,
-        webpage_url,
+        webpage_url: webpage_url.and_then(|raw| {
+            if raw.starts_with("https://") {
+                Some(raw)
+            } else if value
+                .get("ie_key")
+                .and_then(|v| v.as_str())
+                .is_some_and(|v| v.eq_ignore_ascii_case("youtube"))
+            {
+                Some(format!("https://music.youtube.com/watch?v={raw}"))
+            } else {
+                None
+            }
+        }),
     })
 }
 
@@ -463,6 +522,46 @@ mod tests {
     use std::io::Write;
     use std::{fs, fs::File};
     use tempfile::tempdir;
+
+    #[test]
+    fn flat_youtube_ids_become_page_identities_and_bilibili_pages_remain_scoped() {
+        let rows = parse_candidates(r#"{"entries":[{"id":"abcdef","title":"Song","url":"abcdef","ie_key":"Youtube","duration":180},{"id":"BVabc","title":"Other","url":"https://www.bilibili.com/video/BVabc?p=2","duration":200}]}"#).unwrap();
+        assert_eq!(
+            rows[0].webpage_url.as_deref(),
+            Some("https://music.youtube.com/watch?v=abcdef")
+        );
+        assert_eq!(rows[1].duration_ms, Some(200000));
+        assert_eq!(
+            rows[1].webpage_url.as_deref(),
+            Some("https://www.bilibili.com/video/BVabc?p=2")
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn playlist_sidecar_uses_flat_metadata_only_and_never_resolves_audio() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = tempdir().unwrap();
+        fs::create_dir(dir.path().join("sidecars")).unwrap();
+        let binary = dir.path().join("sidecars").join(executable_name("yt-dlp"));
+        fs::write(&binary, r##"#!/bin/sh
+case " $* " in
+  *" --flat-playlist --yes-playlist --playlist-end 10001 -- "*) ;;
+  *) exit 1;;
+esac
+printf '%s' '{"title":"Fixture playlist","entries":[{"title":"Song","artist":"Artist","duration":180,"url":"https://www.bilibili.com/video/BVabc?p=1"}]}'
+"##).unwrap();
+        fs::set_permissions(&binary, fs::Permissions::from_mode(0o700)).unwrap();
+        let client = YtDlpClient::new(SidecarPaths::new(
+            dir.path().to_owned(),
+            dir.path().to_owned(),
+        ));
+        let (name, rows) = client
+            .playlist("https://www.bilibili.com/medialist/play/ml123")
+            .unwrap();
+        assert_eq!(name, "Fixture playlist");
+        assert_eq!(rows.len(), 1);
+    }
 
     #[test]
     fn parses_playlist_and_uses_fallback_artist_fields() {

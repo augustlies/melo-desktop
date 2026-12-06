@@ -5,6 +5,7 @@ const MIGRATION_1: &str = include_str!("migrations/001_init.sql");
 const MIGRATION_2: &str = include_str!("migrations/002_library_schema.sql");
 const MIGRATION_3: &str = include_str!("migrations/003_external_track_ids.sql");
 const SCHEMA_VERSION: i64 = 3;
+pub mod library;
 pub mod spotify;
 
 pub fn initialize(path: &Path) -> Result<(), String> {

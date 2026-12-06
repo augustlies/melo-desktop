@@ -1,0 +1,97 @@
+import { useEffect, useRef, useState } from 'react'
+import { Download, FolderOpen, Link, Search } from 'lucide-react'
+import * as ipc from '../lib/ipc'
+import { TrackList } from '../components/TrackList'
+import { GlassAction } from '../components/glass/GlassSurface'
+import type { PlayableTrack } from '../lib/usePlayer'
+import './LibraryPage.css'
+
+export function libraryPlayable(track: ipc.LibraryTrack, i = 0): PlayableTrack {
+  return { key: track.id, libraryId: track.id, title: track.title, artist: track.artist || '未知艺人', album: track.album || undefined, durationMs: track.durationMs, loved: track.loved, matchStatus: track.matchStatus, art: ['art-sunset', 'art-city', 'art-ocean', 'art-flower'][i % 4] }
+}
+export function LibraryPage({ solid, currentKey, onSelect, onQueue, previewTracks, onLove, revision = 0, initialPlaylist = null }: {
+  solid: boolean; currentKey: string; onSelect: (track: PlayableTrack) => void
+  onQueue: (tracks: PlayableTrack[]) => void; previewTracks: PlayableTrack[]
+  onLove?: (track: PlayableTrack, loved: boolean) => void; revision?: number; initialPlaylist?: string | null
+}) {
+  const [data, setData] = useState<ipc.LibraryData>({ playlists: [], tracks: [] })
+  const [playlist, setPlaylist] = useState<string | null>(initialPlaylist)
+  const [url, setUrl] = useState('')
+  const [query, setQuery] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [loading, setLoading] = useState(false)
+  const [notice, setNotice] = useState('')
+  const [error, setError] = useState('')
+  const [progress, setProgress] = useState<ipc.MatchProgress | null>(null)
+  const operation = useRef(0)
+  const readOperation = useRef(0)
+  const matchId = useRef(0)
+  const mounted = useRef(false)
+  const selected = useRef(playlist); selected.current = playlist
+  async function refresh(id = selected.current) {
+    if (!ipc.isDesktop()) return
+    const sequence = ++readOperation.current; setLoading(true)
+    try {
+      const response = await ipc.readLibrary(id)
+      if (mounted.current && sequence === readOperation.current) setData(response.data)
+    } catch (cause) { if (mounted.current && sequence === readOperation.current) setError(String(cause)) }
+    finally { if (mounted.current && sequence === readOperation.current) setLoading(false) }
+  }
+  useEffect(() => { mounted.current = true; return () => { mounted.current = false; operation.current++; readOperation.current++ } }, [])
+  useEffect(() => { void refresh(playlist) }, [playlist, revision]) // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    let disposed = false; let unlisten: (() => void) | null = null
+    void ipc.onMatchProgress(event => {
+      if (disposed || event.requestId < matchId.current) return
+      matchId.current = event.requestId; setProgress(event)
+      if (!event.running) void refresh()
+    }).then(dispose => { if (disposed) dispose?.(); else unlisten = dispose }).catch(cause => { if (!disposed) setError(String(cause)) })
+    return () => { disposed = true; unlisten?.() }
+  }, []) // eslint-disable-line react-hooks/exhaustive-deps
+  async function startMatch() {
+    setError('')
+    const task = ipc.beginBackgroundMatch(); matchId.current = task.requestId
+    try { await task.result } catch (cause) { if (mounted.current) setError(String(cause)) }
+  }
+  async function importList(kind: 'file' | 'url') {
+    const sequence = ++operation.current; setBusy(true); setError(''); setNotice('')
+    try {
+      let response: ipc.LibraryResponse<ipc.ImportSummary>
+      if (kind === 'file') {
+        const file = await ipc.choosePlaylistFile()
+        if (!file || !mounted.current || sequence !== operation.current) return
+        response = await ipc.importPlaylistFile(file)
+      } else response = await ipc.importPlaylistUrl(url.trim())
+      if (!mounted.current || sequence !== operation.current) return
+      setNotice(`已保存 ${response.data.tracks} 首曲目。点播时自动寻找音源。`)
+      setPlaylist(response.data.playlistId); setUrl(''); await refresh(response.data.playlistId)
+      // Do not automatically hit online providers for every CSV import. The
+      // listener is already installed when the user enables silent filling.
+    } catch (cause) { if (mounted.current && sequence === operation.current) setError(String(cause)) }
+    finally { if (mounted.current && sequence === operation.current) setBusy(false) }
+  }
+  const tracks = ipc.isDesktop() ? data.tracks.map(libraryPlayable) : previewTracks
+  const filtered = tracks.filter(track => `${track.title} ${track.artist}`.toLowerCase().includes(query.trim().toLowerCase()))
+  async function like(track: PlayableTrack) {
+    if (!track.libraryId) return
+    try {
+      const loved = !track.loved; await ipc.loveTrack(track.libraryId, loved)
+      if (mounted.current) onLove?.(track, loved)
+      if (mounted.current) setData(previous => ({ ...previous, tracks: previous.tracks.map(row => row.id === track.libraryId ? { ...row, loved } : row) }))
+    } catch (cause) { if (mounted.current) setError(String(cause)) }
+  }
+  return <section className="library-page">
+    <div className="eyebrow"><span className="eyebrow-line" /> KEEP WHAT MOVES YOU</div>
+    <div className="library-heading"><div><h1>你的音乐，<em>在这里。</em></h1><p>从任何地方带来，留在自己的曲库。</p></div><GlassAction solid={solid} icon={<Download />} disabled={!ipc.isDesktop() || busy} onClick={() => void importList('file')}>导入 CSV / M3U</GlassAction></div>
+    <form className="playlist-import" onSubmit={event => { event.preventDefault(); void importList('url') }}><Link size={18} /><input aria-label="歌单链接" placeholder="粘贴 Spotify / YouTube 歌单或 B 站收藏夹链接" value={url} onChange={event => setUrl(event.target.value)} disabled={busy || !ipc.isDesktop()} /><button disabled={busy || !ipc.isDesktop() || !url.trim()}>{busy ? '正在读取歌单…' : '带入曲库'}</button></form>
+    <p className="library-hint">Spotify 链接需先在「账号」连接自己的 Client ID；也可从文件迁入。原有红心、屏蔽和播放记录会保留。</p>
+    {notice && <p role="status" className="library-notice">{notice}</p>}{error && <p role="alert" className="playback-error">{error}</p>}
+    {!ipc.isDesktop() && <p className="empty-note">当前为界面预览。在桌面应用中导入并保存你的歌单。</p>}
+    <div className="playlist-tabs" aria-label="曲库歌单"><button aria-pressed={playlist === null} onClick={() => setPlaylist(null)}>全部音乐</button><button aria-pressed={playlist === 'loved'} onClick={() => setPlaylist('loved')}>我喜欢的</button>{data.playlists.map(list => <button key={list.id} aria-pressed={playlist === list.id} onClick={() => setPlaylist(list.id)}>{list.name}<small>{list.count}</small></button>)}</div>
+    <div className="library-tools"><label><Search size={17} /><input aria-label="筛选曲库" placeholder="在这些旋律中寻找" value={query} onChange={event => setQuery(event.target.value)} /></label><span>{filtered.length} 首</span><button disabled={!ipc.isDesktop()} onClick={() => void refresh()}>刷新</button><button disabled={!ipc.isDesktop() || progress?.running} onClick={() => void startMatch()}>后台补齐音源</button>{progress?.running && <button onClick={() => void ipc.cancelBackgroundMatch().catch(cause => setError(String(cause)))}>停止补齐</button>}</div>
+    {progress && <p className="library-hint" role="status">{progress.running ? '静默匹配中' : '本次补齐已结束'} · {progress.completed} / {progress.total}（未找到的曲目仍可在点播时重试）</p>}
+    {loading && <p role="status" className="library-hint">正在读取曲库…</p>}
+    {!loading && !tracks.length && <div className="library-empty"><FolderOpen size={36} /><h2>把喜欢的音乐带过来</h2><p>导入歌单后即可浏览、收藏与播放。音源会在点播时匹配。</p></div>}
+    <TrackList tracks={filtered} currentKey={currentKey} liked={false} onLike={track => void like(track)} onSelect={track => { onQueue(tracks); onSelect(track) }} />
+  </section>
+}

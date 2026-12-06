@@ -158,3 +158,45 @@ export function loginSpotify(clientId: string, port: number): Promise<Credential
 export function syncSpotify(): Promise<{ requestId: number; summary: { playlists: number; tracks: number } }> {
   return invoke('spotify_sync', { requestId: ++requestSequence })
 }
+
+export interface LibraryTrack {
+  id: string; title: string; artist: string; album: string | null; durationMs: number
+  isrc: string | null; loved: boolean; matchStatus: string
+}
+export interface LibraryPlaylist { id: string; name: string; platform: string; count: number }
+export interface LibraryData { tracks: LibraryTrack[]; playlists: LibraryPlaylist[] }
+export interface LibraryResponse<T> { requestId: number; data: T }
+export interface ImportSummary { playlistId: string; tracks: number }
+export interface LibrarySource { sourceId: number; path: string | null; stream: ResolvedAudioStream | null }
+export function readLibrary(playlist: string | null = null): Promise<LibraryResponse<LibraryData>> {
+  return invoke('library_read', { requestId: ++requestSequence, playlist })
+}
+export function loveTrack(id: string, loved: boolean): Promise<LibraryResponse<null>> {
+  return invoke('library_love', { requestId: ++requestSequence, id, loved })
+}
+export async function choosePlaylistFile(): Promise<string | null> {
+  const selected = await open({ title: '导入歌单', multiple: false, directory: false, filters: [{ name: '歌单', extensions: ['csv', 'm3u', 'm3u8'] }] })
+  return typeof selected === 'string' ? selected : null
+}
+export function importPlaylistFile(file: string): Promise<LibraryResponse<ImportSummary>> {
+  return invoke('playlist_import_file', { requestId: ++requestSequence, file })
+}
+export function importPlaylistUrl(url: string): Promise<LibraryResponse<ImportSummary>> {
+  return invoke('playlist_import_url', { requestId: ++requestSequence, url })
+}
+export function importLocalLibrary(files: string[]): Promise<LibraryResponse<ImportSummary>> {
+  return invoke('library_import_local', { requestId: ++requestSequence, files })
+}
+export function resolveLibraryTrack(id: string, excluded: number[]): Promise<LibraryResponse<LibrarySource>> {
+  return invoke('library_resolve', { requestId: ++requestSequence, id, excluded })
+}
+export interface MatchProgress { requestId: number; completed: number; total: number; running: boolean }
+export function beginBackgroundMatch() {
+  const requestId = ++requestSequence
+  return { requestId, result: invoke('library_match_start', { requestId }) }
+}
+export function cancelBackgroundMatch(): Promise<void> { return invoke('library_match_cancel') }
+export async function onMatchProgress(callback: (event: MatchProgress) => void): Promise<UnlistenFn | null> {
+  if (!isDesktop()) return null
+  return listen<MatchProgress>('library:match', ({ payload }) => callback(payload))
+}
