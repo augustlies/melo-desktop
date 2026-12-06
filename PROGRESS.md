@@ -24,6 +24,7 @@ Status: IN PROGRESS — P0 in progress. Repository started empty (only TASK.md a
 - [ ] P2.4 ReplayGain/gapless/resampling, rustypipe fallback, OpenSubsonic, plugin/sync options.
 
 ## 本轮完成
+- 继续 P0.3：新增专用 `melo-audio-engine` 播放线程与 mpsc 命令/事件通道，实现本地文件 Load、Play、Pause、Seek、Stop、Shutdown 的引擎工作流；线程内调用 Symphonia 解码并分块送入 CPAL 有界队列，支持暂停/恢复、清队列 seek 和结束/错误/位置事件。输出设备采样率与声道布局不匹配时先用轻量线性帧抽取/通道映射做适配（不是高质量 DSP 重采样）。新增 44.1kHz mono 到 48kHz stereo 转换测试。引擎当前尚未挂入 Tauri AppState/IPC，也没有实际音频设备验证，不能据此视为播放闭环验收完成。
 - P0.3 音频输出基础：新增 `src-tauri/src/audio/output.rs`，通过 CPAL 默认输出设备播放 f32/f64 输出流；增加 8 秒上限的交错 PCM 缓冲，队列满时拒绝写入，回调遇到缓冲竞争/欠载输出静音，支持清空并暴露设备采样率/声道信息。添加无声卡可运行的队列容量/排空单测。暂未接入独立播放器命令线程、解码器、重采样或声道布局转换，不代表播放闭环完成。
 - 继续 P0.2：新增 `src/components/glass/GlassPlayButton.tsx`，让底部悬浮播放胶囊的主播放控件实际使用 glisse，并将依赖限制在 `src/components/glass/`；为低性能样式补上控件的纯色兼容。修正曲库曲目行中错误的 button 嵌套，改为可键盘操作的行容器。
 - 为 Vitest 增加 glisse 需要的 `ResizeObserver` / `matchMedia` 测试环境 polyfill；保留真实组件渲染测试而非 mock 掉 glisse。
@@ -39,10 +40,11 @@ Status: IN PROGRESS — P0 in progress. Repository started empty (only TASK.md a
 ## 验证与环境情况
 - `cargo check --manifest-path src-tauri/Cargo.toml`: 通过（包含本轮新加的 Rust 音频、rustls 流下载与 shell 插件依赖）。
 - `cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets -- -D warnings`: 通过。本轮 Clippy 和 Cargo test 执行时仍有 Cargo manifest 提示 `cpal`、`opus-decoder`、`stream-download` 尚未被 crate 引用；这些依赖虽已锁定，但输出/Opus/流式输入适配尚未实现。
-- `cargo test --manifest-path src-tauri/Cargo.toml`: 通过，当前包括 2 个解码器测试、1 个 CPAL PCM 队列测试与 1 个 SQLite 初始化测试（共 4 项）。
-- `cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets -- -D warnings`: 通过。
+- `cargo test --manifest-path src-tauri/Cargo.toml`: 本轮通过，共 5 项（2 个解码器、1 个队列、1 个引擎采样率/声道转换、1 个 SQLite 初始化）。
+- `cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets -- -D warnings`: 本轮通过；仅 Cargo 提示 opus-decoder 与 stream-download 仍未被 crate 使用。
 - `cargo tree --manifest-path src-tauri/Cargo.toml`: 无 `openssl-sys`（已包含音频、rustls 流下载及 Tauri shell 依赖）。
-- `pnpm build`: 通过；`pnpm test`: 通过（1 file, 2 tests）。首次接入 glisse 时测试暴露 jsdom 缺少 `ResizeObserver`/`matchMedia`，已通过测试环境 polyfill 修复；渲染仍会输出 jsdom 未实现 canvas `getContext` 的提示，不影响两项测试通过。
+- `pnpm build`: 本轮通过；`pnpm test`: 通过（1 file, 2 tests）。首次接入 glisse 时测试暴露 jsdom 缺少 `ResizeObserver`/`matchMedia`，已通过测试环境 polyfill 修复；渲染仍会输出 jsdom 未实现 canvas `getContext` 的提示，不影响两项测试通过。
+- 本轮 `pnpm tauri build`: 通过，重新生成 Linux deb/rpm；`cargo tree` 检查无 `openssl-sys`。
 - `pnpm tauri build`: 通过，生成 Debian 和 RPM 安装包。初始默认 AppImage 打包因缺少工具所需方形图标失败；暂把 Linux targets 收敛到可成功生成的 deb/rpm。
 - 本机没有物理屏幕/桌面会话；使用 `timeout 45s xvfb-run -a pnpm tauri dev` 冒烟通过：Vite ready、Tauri Rust app 编译完成并启动，进程持续运行至预期 timeout（124）后终止。该方式只证明启动无崩溃，不验证视觉/拖拽/玻璃交互；Playwright 截图仍未做。无声卡，CPAL 真实输出、Windows release/CI 及 WASAPI 仍未验证，Windows 安装待主人实机验证。
 
@@ -54,6 +56,6 @@ Status: IN PROGRESS — P0 in progress. Repository started empty (only TASK.md a
 - P0.3/P0.4 与所有 P1/P2 项均未开始/未验收。未引入音频测试素材或第三方专有素材，无密钥、Cookie、token，也未添加 LICENSE。
 
 ## 下一轮
-1. 继续 P0.3：实现独立播放器线程/命令通道，把解码器输出以设备采样率/声道格式喂给 CPAL 队列；落实暂停、恢复、Seek、切歌及避免整轨解码驻留内存的流式策略；评估 Ogg Opus 解码支持并明确 `opus-decoder` 与 Symphonia 的桥接。当前主机没有声卡，播放运行态需标记待主人验证。
-2. 继续 P0.2：补充 glisse 浮动播放条其余小面积控件与应用 drag region 权限校验；尝试 Tauri dev 并记录 GUI 环境限制。
-3. 此后按序做 yt-dlp/JS runtime sidecar 与 Windows CI/release；未通过完整验收的 checklist 一律保持未勾选。
+1. 继续 P0.3：将 `PlayerHandle` 安全注入 Tauri 状态并封装本地播放 IPC/低频事件；补上音频队列播放时钟/seek 边界测试，验证暂停恢复与切歌逻辑。随后落实 yt-dlp + JS runtime sidecar，优先把本地文件播放链路实际跑通。整轨解码驻留内存仍需替换为流式策略并评估 Ogg Opus/`opus-decoder` 桥接；本机无声卡，真实输出待主人实机验证。
+2. 继续 P0.2：补充 glisse 浮动播放条其余小面积控件与应用 drag region 权限校验；截图及 GUI 交互验证仍未完成。
+3. P0.4 Windows CI/release 暂未开始，尽早创建工作流并持续按 P0→P1→P2 顺序推进；未通过完整验收的 checklist 一律保持未勾选。

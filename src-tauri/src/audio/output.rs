@@ -85,6 +85,23 @@ impl AudioOutput {
         Ok(())
     }
 
+    pub fn pause(&self) -> Result<(), OutputError> {
+        self.stream.pause()?;
+        Ok(())
+    }
+
+    pub fn resume(&self) -> Result<(), OutputError> {
+        self.stream.play()?;
+        Ok(())
+    }
+
+    pub fn queued_samples(&self) -> Result<usize, OutputError> {
+        self.samples
+            .lock()
+            .map(|samples| samples.len())
+            .map_err(|_| OutputError::Poisoned)
+    }
+
     pub fn is_running(&self) -> bool {
         let _keep_stream_alive = &self.stream;
         true
