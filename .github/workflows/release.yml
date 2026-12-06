@@ -27,6 +27,8 @@ jobs:
         with:
           workspaces: src-tauri -> target
       - run: pnpm install --frozen-lockfile
+      - name: Download yt-dlp and Deno sidecars
+        run: node scripts/fetch-sidecars.mjs
       - name: Build and attach NSIS installer to the GitHub Release
         uses: tauri-apps/tauri-action@v0
         env:
