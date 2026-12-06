@@ -1,4 +1,4 @@
-import { chmod, copyFile, mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { chmod, copyFile, mkdir, mkdtemp, rm, stat } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { spawnSync } from "node:child_process";
@@ -18,11 +18,24 @@ const outputDir = join("src-tauri", "sidecars");
 const temporary = await mkdtemp(join(tmpdir(), "melo-sidecars-"));
 
 async function download(url, destination) {
-  const response = await fetch(url, { headers: { "User-Agent": "melo-desktop-build" } });
-  if (!response.ok) throw new Error(`Download ${url}: HTTP ${response.status}`);
-  const contents = Buffer.from(await response.arrayBuffer());
-  if (contents.length === 0) throw new Error(`Download ${url}: empty response`);
-  await writeFile(destination, contents);
+  const curl = platform === "win32" ? "curl.exe" : "curl";
+  console.log(`Downloading ${url}`);
+  run(curl, [
+    "--fail",
+    "--location",
+    "--retry",
+    "3",
+    "--retry-all-errors",
+    "--connect-timeout",
+    "30",
+    "--user-agent",
+    "melo-desktop-build",
+    "--output",
+    destination,
+    url,
+  ]);
+  const { size } = await stat(destination);
+  if (size === 0) throw new Error(`Download ${url}: empty response`);
 }
 
 function powershellLiteral(value) {
@@ -30,7 +43,7 @@ function powershellLiteral(value) {
 }
 
 function run(command, args) {
-  const result = spawnSync(command, args, { stdio: "inherit", shell: false });
+  const result = spawnSync(command, args, { stdio: "inherit", shell: false, timeout: 15 * 60 * 1000 });
   if (result.error) throw result.error;
   if (result.status !== 0) throw new Error(`${command} exited with ${result.status}`);
 }
