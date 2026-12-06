@@ -24,7 +24,8 @@ Status: IN PROGRESS — P0 in progress. Repository started empty (only TASK.md a
 - [ ] P2.4 ReplayGain/gapless/resampling, rustypipe fallback, OpenSubsonic, plugin/sync options.
 
 ## 本轮完成
-- P0.3 Sidecar 打包基础（未视为播放闭环完成）：新增 `scripts/fetch-sidecars.mjs`，在当前 x64 Linux/Windows 构建机下载 yt-dlp 官方 latest 稳定版和 Deno latest release；解压并将二进制放入被 gitignore 忽略的 `src-tauri/sidecars/`，Tauri bundle 配置将它们作为应用资源带入安装包。CI 与 release Windows job 均在打包前执行该脚本，避免提交二进制到仓库。Linux 本地已实际下载 yt-dlp 2026.12.06 与 Deno 2.9.8 并构建 deb/rpm，检查 deb 内容确认两者落在 `usr/lib/Melo/sidecars/`。尚未实现 Rust 对资源路径/应用数据热更新的解析、yt-dlp 搜索/解析 IPC 或在线源播放集成；Windows runner 上的脚本和 NSIS 产物仍待 Actions 验证。
+- P0.3 Sidecar 受控调用层：新增 `src-tauri/src/sources/ytdlp.rs`，按“应用数据目录用户更新版 → 打包 resource/sidecars 回退版”的顺序定位 yt-dlp，并自动发现同目录 Deno；所有调用都使用固定元数据参数模板、`--ignore-config`/`--no-call-home`、`--` 参数终止符，禁止 shell 拼接。搜索最多 20 条、解析仅接受 http(s) URL，进程有 30 秒超时、stdout 2 MiB/stderr 64 KiB 上限，返回结构化 track 元数据。新增 `ytdlp_search`/`ytdlp_resolve` Tauri IPC，使用 request ID 和 `spawn_blocking`，错误通过结构化响应返回，不阻塞 async 命令或播放器锁；前端调用集中在 `src/lib/ipc.ts`。单测覆盖 JSON playlist/artist 回退、输入校验、输出上限、超时和用户更新版优先级。P0.3 仍不视为完成：尚未接入在线音频流、真实 YTM/B 站解析/播放和 Windows runner 验证。
+- P0.3 Sidecar 打包基础（未视为播放闭环完成）：新增 `scripts/fetch-sidecars.mjs`，在当前 x64 Linux/Windows 构建机下载 yt-dlp 官方 latest 稳定版和 Deno latest release；解压并将二进制放入被 gitignore 忽略的 `src-tauri/sidecars/`，Tauri bundle 配置将它们作为应用资源带入安装包。CI 与 release Windows job 均在打包前执行该脚本，避免提交二进制到仓库。Linux 本地已实际下载 yt-dlp 2026.12.06 与 Deno 2.9.8 并构建 deb/rpm，检查 deb 内容确认两者落在 `usr/lib/Melo/sidecars/`。现已补上 Rust 资源路径/应用数据优先级解析和 yt-dlp 搜索/解析 IPC，但尚未接在线源播放；Windows runner 上的脚本和 NSIS 产物仍待 Actions 验证。
 - P0.3 播放器 Seek 边界修复：seek 超过曲目时长现在夹到最后一个完整音频帧，并向前端反馈夹取后的真实位置；对无效声道数/采样率和极大输入值做安全处理。新增越界、非整帧尾部和无效音频单测。暂停/恢复的线程级行为与真实设备仍未验证。
 - 提前启动 P0.4 Windows 交付管线：新增 `.github/workflows/ci.yml`（前端 build/test、Linux Rust fmt/clippy/test 和 openssl-sys 门禁、Windows NSIS 构建并上传 artifact）与 `.github/workflows/release.yml`（tag/手动触发、tauri-apps/tauri-action、NSIS 草稿 Release）。这只是基础工作流，不勾选 P0.4：尚未接 yt-dlp/JS runtime 自动下载入包、Actions 未经远端运行，Windows 安装与音频也未实测。
 - P0.3 继续推进：将 `PlayerHandle` 注入 Tauri managed state，并新增 `player_load/play/pause/seek/stop` IPC 命令，经有界职责边界只向专用音频线程发送命令，不在 async 命令里做解码或持锁等待。新增统一前端 `src/lib/ipc.ts` 封装和可卸载的 `player:event` 监听；后端 Ready/Error/Finished/Position 事件以 serde 类型序列化，播放位置降为约 1 秒一次（Seek 立即反馈）。Rust 控制接口已接通，但设备无声卡，播放链路暂时不能做实际发声验收；实现仍整轨解码到内存，Seek 越界、事件/播放时钟准确性仍需完善验证。
@@ -43,7 +44,7 @@ Status: IN PROGRESS — P0 in progress. Repository started empty (only TASK.md a
 
 ## 验证与环境情况
 - Sidecar 配置本轮检查：`node --check scripts/fetch-sidecars.mjs` 通过；在 Linux x64 实际下载并执行 `yt-dlp --version`（2026.12.06）与 `deno --version`（2.9.8）；`pnpm tauri build` 通过并生成 deb/rpm，使用 `dpkg-deb -c` 确认两项 sidecar 确实已包含。Windows 脚本分支尚不能在 Linux 环境执行验证。
-- 本轮完整检查：`cargo fmt --manifest-path src-tauri/Cargo.toml --check`、`cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets -- -D warnings`、`cargo test --manifest-path src-tauri/Cargo.toml` 均通过（7 tests）；`pnpm build`、`pnpm test` 均通过（2 tests）。Cargo 仍提示暂未接入的 `opus-decoder`、`stream-download` unused dependency；测试有既存 jsdom canvas 提示。依赖树未发现 `openssl-sys`。
+- 本轮完整检查：`cargo fmt --manifest-path src-tauri/Cargo.toml --check`、`cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets -- -D warnings`、`cargo test --manifest-path src-tauri/Cargo.toml` 均通过（11 tests）；`pnpm build`、`pnpm test` 均通过（2 tests）；`pnpm tauri build` 通过并生成 Linux deb/rpm，`dpkg-deb -c` 确认 yt-dlp/Deno 位于 `usr/lib/Melo/sidecars/`。Cargo 仍提示暂未接入的 `opus-decoder`、`stream-download` unused dependency；测试有既存 jsdom canvas 提示。依赖树未发现 `openssl-sys`。
 - 尝试查询 GitHub Actions 结果时发现本机无 `gh` 命令（`gh: command not found`），故未能核实远端运行状态；推送后需在 Actions 网页确认。
 - 工作流修改后本机重跑 `cargo fmt --check`、`cargo clippy --all-targets -- -D warnings`、`cargo test`（5 tests）、`pnpm build`、`pnpm test`（2 tests）均通过；仅有既存的 opus-decoder/stream-download 未使用 manifest 提示与 jsdom canvas 提示。`cargo tree` 未发现 openssl-sys。当前环境没有 Python、Ruby 或 actionlint/YAML parser，无法本地做 GitHub Actions 专用语义 lint；Windows job 只能推送后由 Actions 验证。
 - 本轮 P0.3 IPC 接线：`cargo fmt --check`（格式化后通过）、`cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets -- -D warnings` 通过、`cargo test --manifest-path src-tauri/Cargo.toml` 通过（5 tests）；`pnpm build`、`pnpm test` 通过（1 file, 2 tests）；`pnpm tauri build` 通过并生成 Linux deb/rpm。依赖树检查此前通过，无 `openssl-sys`。cargo 仍对暂未实际接入的 `opus-decoder` 与 `stream-download` 发 manifest unused dependency 提示，不影响检查。
@@ -67,6 +68,6 @@ Status: IN PROGRESS — P0 in progress. Repository started empty (only TASK.md a
 - P0.3 尚未完成；P0.4 仅已铺设基础 CI/release 工作流，仍未完成验收。所有 P1/P2 项均未开始/未验收。未引入音频测试素材或第三方专有素材，无密钥、Cookie、token，也未添加 LICENSE。
 
 ## 下一轮
-1. 继续 P0.3：Rust 后端添加 yt-dlp 受控调用层（只允许固定参数模板/超时/输出大小限制），优先查 app data 可更新版并回退至 Tauri bundle resource；设计 request-ID IPC 返回搜索/解析元数据，禁止组件直接调用 shell。补进程参数解析/超时单测，之后验证 Sidecar JSON 输出与本地音频流接入。
-2. Windows CI 已有 sidecar 获取步骤，需 push 后在 Actions 检查 Windows 发布资产名、Deno 解压及 NSIS 资源布局；若通过，再评估固定版本与校验和。P0.4 依旧不能勾选，因远端构建及 Windows 实机安装/音频验证未完成。
+1. 继续 P0.3：用受控层实际执行 Sidecar JSON 搜索/解析（优先做无凭据可重复的公开/fixture 验证），再把 resolved 音频 URL 接入 `stream-download`/专用播放线程；补齐本地 FLAC/MP3 与在线 WebM/Opus 的播放、暂停、切歌、Seek 验证，避免把元数据闭环误报成播放闭环。
+2. Windows CI 已有 sidecar 获取步骤，需 push 后在 Actions 检查 Windows 发布资产名、Deno 解压、NSIS 资源布局及工作流编译；若通过，再评估固定版本与校验和。P0.4 依旧不能勾选，因远端构建及 Windows 实机安装/音频验证未完成。
 3. P0.3 播放时钟、队列欠载、整轨内存解码策略以及实际声卡发声仍待处理。P0.2 浮动条其他玻璃控件、drag region 权限校验、截图及 GUI 交互验证也未完成。远端 Actions 结果当前无法从此环境查询（无 gh CLI）。

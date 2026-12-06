@@ -15,6 +15,21 @@ export interface PlayerAck {
   error: string | null
 }
 
+export interface TrackCandidate {
+  id: string | null
+  title: string
+  artist: string | null
+  album: string | null
+  durationMs: number | null
+  webpageUrl: string | null
+}
+
+export interface YtDlpResponse {
+  requestId: number
+  candidates: TrackCandidate[]
+  error: string | null
+}
+
 export type PlayerEvent =
   | { type: 'ready'; payload: { durationMs: number } }
   | { type: 'positionMs'; payload: number }
@@ -34,6 +49,16 @@ export const play = () => sendPlayerCommand('player_play')
 export const pause = () => sendPlayerCommand('player_pause')
 export const seek = (positionMs: number) => sendPlayerCommand('player_seek', { positionMs })
 export const stop = () => sendPlayerCommand('player_stop')
+
+export async function searchYtDlp(query: string, limit = 5): Promise<YtDlpResponse> {
+  const requestId = ++requestSequence
+  return invoke<YtDlpResponse>('ytdlp_search', { requestId, query, limit })
+}
+
+export async function resolveYtDlp(url: string): Promise<YtDlpResponse> {
+  const requestId = ++requestSequence
+  return invoke<YtDlpResponse>('ytdlp_resolve', { requestId, url })
+}
 
 /** Subscribe to low-frequency playback events; callers must invoke the returned disposer. */
 export async function onPlayerEvent(

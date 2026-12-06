@@ -1,5 +1,6 @@
 pub mod audio;
 mod db;
+mod sources;
 
 use std::{
     path::PathBuf,
@@ -38,6 +39,80 @@ struct PlayerAck {
     request_id: u64,
     accepted: bool,
     error: Option<String>,
+}
+
+#[derive(serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+struct YtDlpResponse {
+    request_id: u64,
+    candidates: Vec<sources::ytdlp::TrackCandidate>,
+    error: Option<String>,
+}
+
+fn sidecar_paths(app: &tauri::AppHandle) -> Result<sources::ytdlp::SidecarPaths, String> {
+    let resolver = app.path();
+    Ok(sources::ytdlp::SidecarPaths::new(
+        resolver
+            .app_data_dir()
+            .map_err(|error| format!("resolve app data directory: {error}"))?,
+        resolver
+            .resource_dir()
+            .map_err(|error| format!("resolve resource directory: {error}"))?,
+    ))
+}
+
+#[tauri::command]
+async fn ytdlp_search(
+    app: tauri::AppHandle,
+    request_id: u64,
+    query: String,
+    limit: Option<u8>,
+) -> Result<YtDlpResponse, String> {
+    let paths = sidecar_paths(&app)?;
+    let limit = limit.unwrap_or(5);
+    let result = tauri::async_runtime::spawn_blocking(move || {
+        sources::ytdlp::YtDlpClient::new(paths).search(&query, limit)
+    })
+    .await
+    .map_err(|error| format!("yt-dlp worker failed: {error}"))?;
+    Ok(match result {
+        Ok(candidates) => YtDlpResponse {
+            request_id,
+            candidates,
+            error: None,
+        },
+        Err(error) => YtDlpResponse {
+            request_id,
+            candidates: Vec::new(),
+            error: Some(error.to_string()),
+        },
+    })
+}
+
+#[tauri::command]
+async fn ytdlp_resolve(
+    app: tauri::AppHandle,
+    request_id: u64,
+    url: String,
+) -> Result<YtDlpResponse, String> {
+    let paths = sidecar_paths(&app)?;
+    let result = tauri::async_runtime::spawn_blocking(move || {
+        sources::ytdlp::YtDlpClient::new(paths).resolve(&url)
+    })
+    .await
+    .map_err(|error| format!("yt-dlp worker failed: {error}"))?;
+    Ok(match result {
+        Ok(candidate) => YtDlpResponse {
+            request_id,
+            candidates: vec![candidate],
+            error: None,
+        },
+        Err(error) => YtDlpResponse {
+            request_id,
+            candidates: Vec::new(),
+            error: Some(error.to_string()),
+        },
+    })
 }
 
 fn dispatch_player_command(
@@ -127,7 +202,9 @@ pub fn run() {
             player_play,
             player_pause,
             player_seek,
-            player_stop
+            player_stop,
+            ytdlp_search,
+            ytdlp_resolve
         ])
         .run(tauri::generate_context!())
         .expect("error while running Melo");
