@@ -436,7 +436,9 @@ fn terminate(child: &mut Child) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::{fs, fs::File, io::Write};
+    #[cfg(unix)]
+    use std::io::Write;
+    use std::{fs, fs::File};
     use tempfile::tempdir;
 
     #[test]

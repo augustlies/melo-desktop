@@ -34,6 +34,7 @@ pnpm test
 pnpm exec playwright install --with-deps chromium
 pnpm test:e2e   # Production preview, keyboard/fallback tests and screenshots
 pnpm test:audio # Private PulseAudio null sink + recorded PCM; needs pulseaudio/pulseaudio-utils
+pnpm test:vault # Linux: private D-Bus + GNOME keyring; needs gnome-keyring and dbus
 pnpm test:desktop # Linux: Xvfb, D-Bus, Openbox, xdotool, xprop, xwininfo, scrot
 ```
 
@@ -42,6 +43,20 @@ pnpm test:desktop # Linux: Xvfb, D-Bus, Openbox, xdotool, xprop, xwininfo, scrot
 `test:desktop` 在独立显示与 D-Bus 会话中启动桌面程序，使用临时数据目录，实际点击验证窗口控制与拖拽，并检查数据库初始化；不验证音频。玻璃/纯色切换在标题栏，跟随系统减少动态效果设置自动降级。数据库会将旧版两表骨架升级到完整曲库结构（schema 2），保留已有曲目与音源路径。
 
 This repository does not include any provider credentials or copyrighted audio. Configure your own accounts/keys only in the application when those integrations are implemented. No project license has been selected yet.
+
+凭据仓库 / Credential vault（P1.1）:
+
+Rust 后端现提供信封加密仓库：Windows Credential Manager / Linux Secret Service / macOS Keychain 只保管随机 **32 字节**主密钥，Cookie 与 Spotify token 写入应用数据目录的 `auth/secrets.enc`（AES-256-GCM，每次写入使用新随机 nonce）。超过 4,000 字节的内容不会触及 Windows 单项凭据大小限制。文件先写同目录临时文件并同步，再原子替换；跨进程文件锁保护读改写。系统凭据库不可用、密钥丢失、文件篡改或版本不兼容时明确失败并保留原文件，绝不自动重建密钥或回退明文。Linux 运行需要已解锁的 Secret Service（如 GNOME Keyring）；启动应用不会主动解锁凭据库。凭据文件与主密钥必须一起保留，单独复制加密文件到另一台机器不能解密。
+
+The Rust vault stores only a random **32-byte** AES key in the OS keyring and encrypts provider secrets in `auth/secrets.enc` under the app data directory. AES-256-GCM authenticates the version header and ciphertext, with a fresh random nonce per write. Updates use a synced, same-directory temporary file, atomic replacement and a process lock. Missing/locked keyrings, missing keys and damaged files fail explicitly without overwriting existing data or using plaintext storage. IPC offers save/delete/presence only; plaintext reads stay in Rust. Account login screens and provider use of these credentials are the next P1.2 task.
+
+`pnpm test:vault` uses disposable Linux keyring/data directories on its own D-Bus session and tests a **10,522-byte synthetic Cookie across separate processes**, including update/delete. Ordinary `cargo test` runs failure-path unit tests and skips the native keyring tests. Windows CI explicitly runs the same restart test with a unique Credential Manager test entry and deletes that entry afterward:
+
+```sh
+cargo test --release --manifest-path src-tauri/Cargo.toml --test native_vault -- --ignored --exact native_keyring_restart --nocapture
+```
+
+Linux 自动化测试不会连接现有桌面 keyring；Windows 测试只使用随机命名的测试条目，不读取真实账号。Windows 10/11 实机凭据库验证仍待主人完成。
 
 `pnpm test:audio` starts a private PulseAudio server and records the null sink monitor while the production CPAL engine plays original FLAC, MP3, Ogg Opus and WebM Opus fixtures. It checks play/pause/seek/switch/finish and validates non-silent PCM energy. It never connects to an existing desktop audio server. Physical PipeWire/WASAPI listening is separate owner verification.
 

@@ -11,7 +11,8 @@
     "test:e2e": "playwright test",
     "test:desktop": "xvfb-run -a -s '-screen 0 1600x1000x24' dbus-run-session -- python3 scripts/desktop-smoke.py",
     "tauri": "tauri",
-    "test:audio": "python3 scripts/audio-smoke.py"
+    "test:audio": "python3 scripts/audio-smoke.py",
+    "test:vault": "python3 scripts/vault-smoke.py"
   },
   "keywords": [],
   "author": "",

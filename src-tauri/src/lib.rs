@@ -1,4 +1,6 @@
 pub mod audio;
+pub mod auth;
+mod commands;
 mod db;
 mod sources;
 
@@ -259,7 +261,10 @@ pub fn run() {
             player_stop,
             ytdlp_search,
             ytdlp_resolve,
-            ytdlp_resolve_audio
+            ytdlp_resolve_audio,
+            commands::auth::credential_status,
+            commands::auth::credential_store,
+            commands::auth::credential_remove
         ])
         .run(tauri::generate_context!())
         .expect("error while running Melo");

@@ -1,7 +1,17 @@
 # 施工进度 / Handoff
 
-Status: IN PROGRESS — P0.1/P0.2 已验收；02:24 插队的液态玻璃反馈已完成。P0.3 已打通 UI/Opus/CPAL 并录制空设备输出，真实 YTM/B站受登录/412 限制；P0.3/P0.4 的硬件、账号与 Windows 验证仍待主人进行。
+Status: IN PROGRESS — P0.1/P0.2 已验收；02:24 插队的液态玻璃反馈已完成。P0.3 已打通 UI/Opus/CPAL 并录制空设备输出，真实 YTM/B站受登录/412 限制；P0.3/P0.4 的硬件、账号与 Windows 验证仍待主人进行。P1.1 凭据仓库已实现并通过 Linux 隔离 keyring 验证，Windows CI 验证进行中，实机验证待主人。
 
+
+## 本轮完成（2026-12-07，北京时间：P1.1 信封加密凭据仓库）
+- 开始时读取 TASK.md、PROGRESS.md、RESEARCH 第五章和 AGENTS.md，查询私有 Actions，确认上一轮 `47686998369` 全绿。P0.3 的登录/上游风控、物理音频与 P0.4 Windows 实机仍按规则待主人验证，不阻塞下一项。
+- 新增 `auth/vault.rs`：Windows Credential Manager / Linux Secret Service / macOS Keychain 仅保存随机 **32 字节**主密钥；YTM Cookie / Spotify token 分项保存在应用数据目录 `auth/secrets.enc`，AES-256-GCM、每次写入随机 96-bit nonce、版本头作为 AAD。固定格式、1 MiB 明文总限额与有界读文件；密钥和临时明文使用 Zeroizing。Linux keyring 选用 sync-secret-service + crypto-rust，禁用默认后端与 OpenSSL，未引入明文/keyutils/mock 生产回退。
+- 同目录 0600 加密临时文件先 sync，再原子替换；Unix auth 目录 0700 并同步父目录。跨进程文件锁覆盖读取、keyring 初始化与读改写，每次重读最新文件，避免多窗口/进程丢失更新；竞争返回可重试 Busy。损坏/版本错误/丢失密钥/错误密钥/凭据库锁定均明确报错，不覆盖旧文件、不自动更换旧库密钥；新密钥先存系统并回读确认，才写加密文件。删除单个平台保留其他凭据，启动应用不主动访问 keyring。
+- 新增 `commands/auth.rs`，所有磁盘/keyring 工作放 spawn_blocking；IPC 只暴露保存、删除、配置状态，**没有明文读取接口**。前端封装仍仅在 ipc.ts，返回递增 requestId。此项只交付仓库和接口；账号 UI、手动 Cookie 输入与 provider 使用留给下一项 P1.2，不宣称账号登录已完成。README 补中英说明，AGENTS.md 补维护边界，gitignore 拦截 vault 文件。
+- 新增 9 项行为单测：大 Unicode Cookie 重建 Vault 后读取、磁盘无明文、新 nonce、删除隔离、版本/nonce/密文/tag 篡改、截断、丢失/错误/不可用 keyring、不成功保存 key 时不写文件、单项/合计限额、写入原子替换前中断、跨句柄锁和最新状态、Unix 权限。全部通过；全量 Rust **36 项**单测通过，3 个依赖环境的 native/helper tests 在普通 cargo test 中明确 ignored。
+- 新增 `pnpm test:vault`：临时 XDG 目录、私有 D-Bus、私有 GNOME keyring，移除继承的桌面/keyring 地址，退出只清理本 driver 的进程。实际六次启动独立测试子进程验证写入→读取→更新→重启读取→删除→重启读取，**10,522 字节模拟 Cookie** 往返成功，每个阶段核实 OS keyring 内容恰为 **32 字节**。没有接触真实 Cookie/现有 keyring。CI Linux 加该检查；Windows NSIS job 追加同一 restart integration test 与 vault 单测，使用唯一命名测试条目并自动删除。Windows 交叉 all-targets check 抓到既有 yt-dlp 单测 io::Write 只供 Unix 使用的 warning，已补 cfg(unix)。
+- 当前验证：fmt / Clippy (-D warnings)、36 项 cargo tests、Linux Secret Service 原生跨进程测试、pnpm build、12 项 Vitest、5 项 Chromium tests 均通过；依赖树确认无 openssl-sys（`cargo tree -i openssl-sys` 返回不存在是预期，另用完整依赖树断言复核成功）。Windows MSVC cargo-xwin all-targets check 通过。Linux `pnpm tauri build` 生成 deb/rpm 成功；`pnpm test:desktop` 通过实际拖拽 (120,90)→(200,130)、最大化/还原/最小化/关闭和 SQLite/WAL 检查。远端 CI 结果将在推送后补齐。既存 jsdom canvas 提示仍非失败。
+- P1.1 暂不勾选：代码、Linux 自动化已完成，Windows runner 和 Windows 10/11 实机验证须分别记录，不能以模拟 key store 或 Linux 测试冒充 Windows Credential Manager 验收。下一块为 P1.2。
 
 ## 本轮完成（2026-12-07，北京时间：液态玻璃反馈 + P0.3 原生播放闭环）
 - 开始时完整读取 TASK.md、PROGRESS.md 与 RESEARCH 5.1–5.4，查询 Actions 确认上一轮全绿。施工中发现 TASK.md 新增的 02:24 主人最高优先级反馈，按其要求先完成玻璃观感：阅读现有 glisse skill 和公开组件参数，目视对比指定 Melo home/player 截图；未复制 GPL 实现或专辑素材，也没有移植 Kyant 公式，因此无新增第三方源码许可文件。
@@ -124,6 +134,6 @@ Status: IN PROGRESS — P0.1/P0.2 已验收；02:24 插队的液态玻璃反馈�
 
 ## 下一轮
 1. 最高优先级 02:24 液态玻璃反馈已经处理，见本轮截图；不要回退成不透明底色。P0.3 剩余 live YTM/哔哩哔哩验证需要账号/上游允许，物理声卡与 Windows 实机需主人验证，按 AGENTS.md 不阻塞后续代码建设。
-2. 下一块按顺序推进 P1.1：实现 keyring 仅存 32B AES key + AES-256-GCM secrets.enc，测试 >4,000 字节载荷重启往返、篡改拒绝、错误密钥与原子落盘；真实 Windows Credential Manager 验证记待主人。随后 P1.2 用 vault 接入 YTM 登录/手动 Cookie 与 Spotify BYOK PKCE，复验被登录/412 阻塞的上游。
+2. P1.1 仓库/IPC 与 Linux keyring 重启验收已完成，Windows 10/11 实机仍待主人。下一块按顺序推进 P1.2：先补账号设置页与 YTM 独立 WebView 登录（cookies_for_url + 自动关窗 + 手动 Cookie 兜底），用 vault 储存；yt-dlp 需要 Cookie 时通过临时私有文件传入并及时删除，绝不通过命令行参数/日志暴露。再实现 Spotify BYOK PKCE 127.0.0.1 loopback、state/超时校验、refresh token 仓储、saved tracks/playlist items ISRC 落盘，复验 P0.3 被登录/412 阻塞的上游。
 3. P0.3 后续专项：做真实 Tauri UI 文件选择→点播的端到端验收（本轮已有 frontend session 测试 + 独立生产 CPAL 录音）；逐步替换整轨下载/解码为渐进有界管线，持续维护 load ID 和取消语义。WebM DiscardPadding、rubato 和更精确设备时钟属于 P2 音频打磨，勿把当前基础帧映射当作完成。
 4. P2.1 仍需 Speed Dial 持久化 pin/reorder、HCT palette worker 和完整 2,000 首虚拟滚动验收；现有玻璃/纯色、原创封面与队列/外观弹窗为基础。P2.2 歌词页尚未实现，不能用现有播放器截图充当歌词证据。Windows Snap Layout/多 DPI、WASAPI 继续待主人实机验证。

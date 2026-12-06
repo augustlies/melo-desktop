@@ -27,9 +27,11 @@ url = "2"
 tokio = { version = "1", features = ["io-util"] }
 tokio-util = { version = "0.7", features = ["rt"] }
 tauri-plugin-dialog = "=2.9.0"
-
-[dev-dependencies]
+aes-gcm = { version = "=0.10.3", features = ["zeroize"] }
+zeroize = { version = "=1.8.2", features = ["serde"] }
+fs2 = "=0.4.3"
 tempfile = "3"
+keyring = { version = "=3.6.3", default-features = false, features = ["sync-secret-service", "crypto-rust", "windows-native", "apple-native"] }
 
 [features]
 default = ["custom-protocol"]

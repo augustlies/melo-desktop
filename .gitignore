@@ -17,6 +17,10 @@ src-tauri/gen
 src-tauri/sidecars
 *.local
 
+# Local credential vaults must never enter source control
+secrets.enc
+vault.lock
+
 # Editor directories and files
 .vscode/*
 !.vscode/extensions.json

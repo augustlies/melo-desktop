@@ -121,3 +121,21 @@ export async function chooseAudioFiles(): Promise<string[]> {
   const selected = await open({ title: '选择音乐', multiple: true, directory: false, filters: [{ name: '音乐', extensions: ['flac', 'mp3', 'wav', 'ogg', 'opus', 'webm', 'm4a', 'aac'] }] })
   return selected ? (Array.isArray(selected) ? selected : [selected]) : []
 }
+
+export type CredentialId = 'ytm_cookie' | 'spotify_tokens'
+export interface CredentialAck { requestId: number }
+export interface CredentialStatus extends CredentialAck { configured: CredentialId[] }
+
+/** Returns presence only. Plaintext credentials have no frontend read endpoint. */
+export async function getCredentialStatus(): Promise<CredentialStatus | null> {
+  if (!isDesktop()) return null
+  return invoke<CredentialStatus>('credential_status', { requestId: ++requestSequence })
+}
+
+export function storeCredential(id: CredentialId, value: string): Promise<CredentialAck> {
+  return invoke<CredentialAck>('credential_store', { requestId: ++requestSequence, id, value })
+}
+
+export function removeCredential(id: CredentialId): Promise<CredentialAck> {
+  return invoke<CredentialAck>('credential_remove', { requestId: ++requestSequence, id })
+}
