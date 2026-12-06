@@ -2,6 +2,11 @@
 
 Status: IN PROGRESS — P0 in progress. Repository started empty (only TASK.md and docs/RESEARCH.md existed). No acceptance item is marked complete until its full stated verification passes.
 
+## 本轮完成（2026-12-07）
+- 按要求重读 `TASK.md`、`PROGRESS.md` 和 `docs/RESEARCH.md` 第五章 5.1–5.4。继续优先处理 P0.4 CI 红灯：检查 CI/release workflow 与 sidecar staging 脚本，并核对远端 `main` 当前仍为 `61fa0e5`。尝试 GitHub Actions REST API 返回 404（仓库为私有且当前无 GitHub token/`gh`），因此无法查看历史或本次 Actions 结果；没有根据猜测标记 P0.4 完成。`cargo-xwin`/Windows 工具链也尚未安装。
+- 本轮重新完整验证 Linux 可用性：Rust fmt/clippy/test（18 tests）、前端 build/test（2 tests）与 `pnpm tauri build` 均通过，生成 deb/rpm；依赖树检查没有 `openssl-sys`。Cargo 输出预锁定但尚未接入的 `opus-decoder` unused dependency 提示；Vitest 有既存 jsdom canvas 提示，均未导致检查失败。Windows sidecar staging、NSIS 包及安装/音频运行仍待 Actions/Windows 实机验证。
+- 本轮没有实现新的验收功能，P0.1–P2 所有项保持未勾选；上述 CI 访问限制是本轮未能推进 P0.4 验收的阻塞，不把 Linux 本地构建当作 Windows CI 通过。
+
 ## 验收清单
 
 ### P0 — 工程骨架、原生音频与双端构建
@@ -85,6 +90,6 @@ Status: IN PROGRESS — P0 in progress. Repository started empty (only TASK.md a
 - P0.3 尚未完成；P0.4 仅已铺设基础 CI/release 工作流，仍未完成验收。所有 P1/P2 项均未开始/未验收。未引入音频测试素材或第三方专有素材，无密钥、Cookie、token，也未添加 LICENSE。
 
 ## 下一轮
-1. 推送后优先检查 GitHub Actions：确认 Linux sidecar staging、Clippy/Test 和 Windows sidecar/Deno/NSIS；若失败，先根据真实日志修 CI 并 rerun，P0.4 未获得绿灯前不勾选。当前环境无 `gh`/Actions 网页访问渠道，需在可访问环境中确认。
-2. 继续 P0.3：为 stream-download 建立明确的连接/读取超时与取消行为测试；评估渐进解码/小块供给，避免整轨下载和 512 MiB PCM 常驻造成的内存压力。随后尝试使用本地合成音频/可控 HTTP fixture 覆盖引擎行为；真实 YTM/B站与声卡播放仍标待主人实机验证。
+1. 首要解开 P0.4 验收阻塞：在可授权的 GitHub 环境检查 `61fa0e5` 后 Actions 结果，确认 Linux sidecar staging、Clippy/Test 和 Windows sidecar/Deno/NSIS；按真实日志修复并 rerun，绿灯前不勾选。若仍只能在本机操作，则安装 `cargo-xwin`/LLVM 并尝试 Windows MSVC target 编译冒烟，但这不能替代 Windows runner NSIS artifact。
+2. P0.4 有结果后继续 P0.3：评估在线整轨缓冲与 PCM 内存占用，推进可控分块/渐进解码；真实 YTM/B站与声卡播放标待主人实机验证。
 3. P0.2 无边框拖拽、玻璃交互、Playwright 截图仍待验；P0.3 时钟精度、队列欠载/实际设备发声未验证。所有 P1/P2 均未开始。
