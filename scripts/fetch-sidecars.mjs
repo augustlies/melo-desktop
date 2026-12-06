@@ -20,7 +20,13 @@ const temporary = await mkdtemp(join(tmpdir(), "melo-sidecars-"));
 async function download(url, destination) {
   const response = await fetch(url, { headers: { "User-Agent": "melo-desktop-build" } });
   if (!response.ok) throw new Error(`Download ${url}: HTTP ${response.status}`);
-  await writeFile(destination, Buffer.from(await response.arrayBuffer()));
+  const contents = Buffer.from(await response.arrayBuffer());
+  if (contents.length === 0) throw new Error(`Download ${url}: empty response`);
+  await writeFile(destination, contents);
+}
+
+function powershellLiteral(value) {
+  return `'${value.replaceAll("'", "''")}'`;
 }
 
 function run(command, args) {
@@ -39,7 +45,7 @@ try {
   const denoZip = join(temporary, "deno.zip");
   await download(denoUrl, denoZip);
   if (platform === "win32") {
-    run("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command", `Expand-Archive -LiteralPath '${denoZip}' -DestinationPath '${temporary}' -Force`]);
+    run("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command", `Expand-Archive -LiteralPath ${powershellLiteral(denoZip)} -DestinationPath ${powershellLiteral(temporary)} -Force`]);
   } else {
     run("unzip", ["-oq", denoZip, "-d", temporary]);
   }

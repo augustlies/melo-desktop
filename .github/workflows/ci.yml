@@ -38,13 +38,18 @@ jobs:
           sudo apt-get install -y \
             build-essential curl file libasound2-dev libdbus-1-dev libgtk-3-dev \
             libayatana-appindicator3-dev librsvg2-dev libwebkit2gtk-4.1-dev \
-            libpipewire-0.3-dev libxdo-dev pkg-config
+            libpipewire-0.3-dev libxdo-dev pkg-config unzip
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
       - uses: dtolnay/rust-toolchain@stable
         with:
           components: clippy, rustfmt
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: src-tauri -> target
+      - name: Stage bundled sidecars for Tauri resource validation
+        run: node scripts/fetch-sidecars.mjs
       - run: cargo fmt --manifest-path src-tauri/Cargo.toml --check
       - run: cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets -- -D warnings
       - run: cargo test --manifest-path src-tauri/Cargo.toml

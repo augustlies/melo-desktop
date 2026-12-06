@@ -24,6 +24,7 @@ Status: IN PROGRESS — P0 in progress. Repository started empty (only TASK.md a
 - [ ] P2.4 ReplayGain/gapless/resampling, rustypipe fallback, OpenSubsonic, plugin/sync options.
 
 ## 本轮完成
+- 继续处理 P0.4 CI 红灯：核查发现 Linux Rust job 在干净 checkout 中未准备 Tauri 配置要求的 `sidecars/*` 资源；本机 checkout 恰有忽略的 sidecar 文件，因此无法复现 CI 环境差异。已在 Linux Rust job 安装 Node/unzip 并于 fmt/clippy/test 前调用固定版本 sidecar staging 脚本，让 CI 构建环境与真实资源布局一致。脚本同时强化空下载检查与 PowerShell 单引号路径转义。确认固定 Windows yt-dlp 与 Deno release URL 当前可达。修正临时 Cargo lint suppression（Cargo 不支持该 lint key）；Clippy 仍通过但 Cargo 对验收预锁定、暂未接入的 `opus-decoder` 有 manifest unused 提示，不影响 Clippy exit code。CI 远端结果仍未查到，P0.4 不勾选。
 - 跟进 TASK.md 新增的 CI 红灯交接：将 yt-dlp / Deno 下载改为固定版本、固定 GitHub release URL，Sidecar 文件名加入目标三元组（Linux `x86_64-unknown-linux-gnu` / Windows `x86_64-pc-windows-msvc`）；Rust resolver 与打包资源路径同步适配。修复 staging 临时目录与仓库工作目录可能跨卷时 `rename` 失败的问题，改为在输出目录复制文件。Linux 实测下载、构建 deb/rpm，并检查 deb 中包含带 triple 的 sidecar。Windows Actions runner 仍需远程验证，P0.4 不勾选。
 - P0.3 在线传输自动化验证：新增可调上限/预取参数的内部下载函数及 localhost HTTP fixture，覆盖成功响应、HTTP 404、截断响应、超上限拒绝与正在读取时 generation 取消；无需公网上游或音频硬件。播放仍然是有限内存整轨下载后解码，初始化阶段取消、网络超时及真实在线源播放未验证。
 - P0.3 加入在线加载取消 generation：PlayerHandle 每次收到新播放控制命令即递增原子代数，在线加载携带代数；Stop/切歌等可在播放线程等待网络读取时令 stream-download 的取消 token 触发，过时代数不再回报旧错误或 Ready。引擎 Drop 也会先取消当前下载。新增过期代数在发起网络请求前被拒绝的单测。实现仍使用 512 MiB 有界整轨缓冲和整轨解码，且尚未对真实在途网络响应做取消/超时注入测试；P0.3 不勾选，实际播放仍待进一步验证。
@@ -48,7 +49,7 @@ Status: IN PROGRESS — P0 in progress. Repository started empty (only TASK.md a
 - 为补齐本机音频构建环境安装 ALSA、PipeWire、PulseAudio 开发头文件。后续运行检查可成功编译上述依赖。
 
 ## 验证与环境情况
-- 本轮 12-07 后续改动：`node --check scripts/fetch-sidecars.mjs`、Linux sidecar 固定版本实际下载（yt-dlp 2026.12.06、Deno 2.9.8）、`cargo fmt --check`、`cargo clippy --all-targets -- -D warnings`、`cargo test`（17 tests）、`pnpm build`、`pnpm test`（2 tests）、`pnpm tauri build`（deb/rpm）均通过；包内确认 Sidecar triple 文件名正确，`cargo tree` 无 `openssl-sys`。Clippy 命令退出成功，但 Cargo 仍报告 `opus-decoder` 未在代码中使用；保留它是因 P0.1 验收要求锁定该依赖，此 manifest warning 不影响命令退出。Windows 下载/解压/NSIS 未能本地运行；机器没有 `gh`，推送后仍须 Actions 页面确认。
+- 本轮 12-07 后续改动：`node --check scripts/fetch-sidecars.mjs`、Linux sidecar 固定版本实际下载（yt-dlp 2026.12.06、Deno 2.9.8）、`cargo fmt --check`、`cargo clippy --all-targets -- -D warnings`、`cargo test`（17 tests）、`pnpm build`、`pnpm test`（2 tests）、`pnpm tauri build`（deb/rpm）均通过；包内确认 Sidecar triple 文件名正确，`cargo tree` 无 `openssl-sys`。本轮另将 staging 加入 Linux CI 以显式满足 Tauri resources glob。Clippy 命令退出成功，但 Cargo 仍报告 `opus-decoder` 未在代码中使用；保留它是因 P0.1 验收要求锁定该依赖，此 manifest warning 不影响命令退出。Windows Actions runner 仍需远程验证，P0.4 不勾选。
 - 本轮 generation/cancel 改动：`cargo fmt --manifest-path src-tauri/Cargo.toml --check`、`cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets -- -D warnings`、`cargo test --manifest-path src-tauri/Cargo.toml` 通过（14 tests）；`pnpm build` 与 `pnpm test` 通过（2 tests）；`pnpm tauri build` 通过并生成 Linux deb/rpm；`cargo tree` 未发现 `openssl-sys`。Cargo 仅提示 `opus-decoder` 仍未被直接使用；Vitest 仍有既存 jsdom canvas 提示。未做实时网络中断、物理音频设备与 Windows 验证。
 - 本轮在线加载基础：`cargo fmt`、`cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets -- -D warnings`、`cargo test --manifest-path src-tauri/Cargo.toml`（13 tests）、`pnpm build`、`pnpm test`（2 tests）通过。仍有 opus-decoder unused dependency 提示和 jsdom canvas 提示；没有执行真实网络音频/设备播放验证。
 - 本轮在线流解析改动：`cargo fmt`、`cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets -- -D warnings`、`cargo test --manifest-path src-tauri/Cargo.toml`（12 tests）、`pnpm build`、`pnpm test`（2 tests）、`pnpm tauri build`（Linux deb/rpm）均通过。Cargo 仍提示暂未接入的 `opus-decoder` 与 `stream-download` unused dependency；测试有 jsdom canvas 提示。
@@ -78,6 +79,6 @@ Status: IN PROGRESS — P0 in progress. Repository started empty (only TASK.md a
 - P0.3 尚未完成；P0.4 仅已铺设基础 CI/release 工作流，仍未完成验收。所有 P1/P2 项均未开始/未验收。未引入音频测试素材或第三方专有素材，无密钥、Cookie、token，也未添加 LICENSE。
 
 ## 下一轮
-1. 推送后立即检查 GitHub Actions：确认 Linux Clippy/Test 与 Windows sidecar 下载、Deno 解压、带 triple 资源布局和 NSIS artifact；如仍失败，先修 CI 并重跑，不勾选 P0.4。该环境没有 `gh`，需使用 GitHub Actions 网页查看结果。
-2. Windows runner 如过，再推进 P0.3 音频闭环验证：Sidecar 真实 YTM/B站查询与解析仍受网络/平台风控影响；改善加载阶段取消/超时、解耦网络加载与引擎命令循环，并继续缩小 512 MiB 整轨缓冲限制。音频硬件项标记待主人实机确认。
+1. 本轮修复提交推送后立即检查 GitHub Actions：确认 Linux sidecar resource staging、Clippy/Test 与 Windows sidecar 下载、Deno 解压、带 triple 资源布局和 NSIS artifact；如仍失败，先修 CI 并重跑，不勾选 P0.4。该环境没有 `gh`，需使用 GitHub Actions 网页查看结果。
+2. CI runner 如过，再推进 P0.3 音频闭环验证：Sidecar 真实 YTM/B站查询与解析仍受网络/平台风控影响；改善加载阶段取消/超时，解耦网络加载与引擎命令循环，并继续缩小 512 MiB 整轨缓冲限制。音频硬件项标记待主人实机确认。
 3. P0.2 无边框拖拽权限/其他玻璃浮层、截图与 GUI 交互尚未验证；P0.3 时钟精度、队列欠载与真实设备发声也未完成。所有 P1/P2 均未开始。
