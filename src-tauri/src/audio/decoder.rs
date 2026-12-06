@@ -27,6 +27,8 @@ pub enum DecodeError {
     InvalidFormat,
     #[error("decoded audio exceeds the {limit_bytes}-byte PCM memory limit")]
     PcmLimitExceeded { limit_bytes: usize },
+    #[error("unable to reserve memory for decoded PCM")]
+    PcmAllocation,
     #[error("audio decode failed: {0}")]
     Symphonia(#[from] SymphoniaError),
 }
@@ -85,6 +87,10 @@ fn decode_with_limit<R: MediaSource + 'static>(
                 limit_bytes: max_pcm_bytes,
             });
         }
+        output
+            .samples
+            .try_reserve_exact(new_sample_count - output.samples.len())
+            .map_err(|_| DecodeError::PcmAllocation)?;
         decoded.copy_to_vec_interleaved::<f32>(&mut output.samples);
     }
 
