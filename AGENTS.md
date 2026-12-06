@@ -37,7 +37,7 @@ Check an item only with recorded evidence in `PROGRESS.md`. Hardware/live-accoun
 - [x] P0.2 Linux `pnpm tauri dev`: frameless drag region, floating glisse playback control, full research library schema initialized with WAL. Screenshot and pointer-driven native window evidence recorded. Legacy prototype V1 upgrades to schema 2 without losing tracks.
 - [ ] P0.3 Bundled yt-dlp + JS runtime: search/resolve YTM WebM Opus, Bilibili DASH and local FLAC/MP3; native decode, play/pause/switch/seek without Opus panic. Audio hardware/live sources pending.
 - [ ] P0.4 Windows release/CI NSIS installer, actual Windows 10/11 installation/startup/WASAPI playback. CI artifact exists; owner verification pending.
-- [ ] P1.1 Envelope credential vault: keyring 32-byte key + AES-256-GCM file; >4,000-byte Windows Cookie restart round-trip.
+- [ ] P1.1 Envelope credential vault: keyring 32-byte key + AES-256-GCM file; >4,000-byte Windows Cookie restart round-trip. Implementation and native Linux/Windows CI tests passed (10,522-byte Cookie); Windows 10/11 owner verification pending.
 - [ ] P1.2 Independent YTM WebView login/manual Cookie fallback; Spotify BYOK PKCE loopback login and saved tracks/playlist ISRC sync.
 - [ ] P1.3 Spotify/YTM/Bilibili/CSV/M3U playlist import; lazy matching, duration/version filtering tests, background matching and automatic source fallback.
 - [ ] P1.4 ListenBrainz lookup/radio; optional Last.fm/LLM interfaces; tested cooldown/skip penalties, 70/30 queues and artist spacing.

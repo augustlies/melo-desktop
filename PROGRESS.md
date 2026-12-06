@@ -1,6 +1,6 @@
 # 施工进度 / Handoff
 
-Status: IN PROGRESS — P0.1/P0.2 已验收；02:24 插队的液态玻璃反馈已完成。P0.3 已打通 UI/Opus/CPAL 并录制空设备输出，真实 YTM/B站受登录/412 限制；P0.3/P0.4 的硬件、账号与 Windows 验证仍待主人进行。P1.1 凭据仓库已实现并通过 Linux 隔离 keyring 验证，Windows CI 验证进行中，实机验证待主人。
+Status: IN PROGRESS — P0.1/P0.2 已验收；02:24 插队的液态玻璃反馈已完成。P0.3 已打通 UI/Opus/CPAL 并录制空设备输出，真实 YTM/B站受登录/412 限制；P0.3/P0.4 的硬件、账号与 Windows 验证仍待主人进行。P1.1 凭据仓库已实现，Linux 隔离 keyring 与 Windows CI Credential Manager 跨进程验证全通过，Windows 10/11 实机验证待主人。
 
 
 ## 本轮完成（2026-12-07，北京时间：P1.1 信封加密凭据仓库）
@@ -10,8 +10,9 @@ Status: IN PROGRESS — P0.1/P0.2 已验收；02:24 插队的液态玻璃反馈�
 - 新增 `commands/auth.rs`，所有磁盘/keyring 工作放 spawn_blocking；IPC 只暴露保存、删除、配置状态，**没有明文读取接口**。前端封装仍仅在 ipc.ts，返回递增 requestId。此项只交付仓库和接口；账号 UI、手动 Cookie 输入与 provider 使用留给下一项 P1.2，不宣称账号登录已完成。README 补中英说明，AGENTS.md 补维护边界，gitignore 拦截 vault 文件。
 - 新增 9 项行为单测：大 Unicode Cookie 重建 Vault 后读取、磁盘无明文、新 nonce、删除隔离、版本/nonce/密文/tag 篡改、截断、丢失/错误/不可用 keyring、不成功保存 key 时不写文件、单项/合计限额、写入原子替换前中断、跨句柄锁和最新状态、Unix 权限。全部通过；全量 Rust **36 项**单测通过，3 个依赖环境的 native/helper tests 在普通 cargo test 中明确 ignored。
 - 新增 `pnpm test:vault`：临时 XDG 目录、私有 D-Bus、私有 GNOME keyring，移除继承的桌面/keyring 地址，退出只清理本 driver 的进程。实际六次启动独立测试子进程验证写入→读取→更新→重启读取→删除→重启读取，**10,522 字节模拟 Cookie** 往返成功，每个阶段核实 OS keyring 内容恰为 **32 字节**。没有接触真实 Cookie/现有 keyring。CI Linux 加该检查；Windows NSIS job 追加同一 restart integration test 与 vault 单测，使用唯一命名测试条目并自动删除。Windows 交叉 all-targets check 抓到既有 yt-dlp 单测 io::Write 只供 Unix 使用的 warning，已补 cfg(unix)。
-- 当前验证：fmt / Clippy (-D warnings)、36 项 cargo tests、Linux Secret Service 原生跨进程测试、pnpm build、12 项 Vitest、5 项 Chromium tests 均通过；依赖树确认无 openssl-sys（`cargo tree -i openssl-sys` 返回不存在是预期，另用完整依赖树断言复核成功）。Windows MSVC cargo-xwin all-targets check 通过。Linux `pnpm tauri build` 生成 deb/rpm 成功；`pnpm test:desktop` 通过实际拖拽 (120,90)→(200,130)、最大化/还原/最小化/关闭和 SQLite/WAL 检查。远端 CI 结果将在推送后补齐。既存 jsdom canvas 提示仍非失败。
-- P1.1 暂不勾选：代码、Linux 自动化已完成，Windows runner 和 Windows 10/11 实机验证须分别记录，不能以模拟 key store 或 Linux 测试冒充 Windows Credential Manager 验收。下一块为 P1.2。
+- 当前验证：fmt / Clippy (-D warnings)、36 项 cargo tests、Linux Secret Service 原生跨进程测试、pnpm build、12 项 Vitest、5 项 Chromium tests 均通过；依赖树确认无 openssl-sys（`cargo tree -i openssl-sys` 返回不存在是预期，另用完整依赖树断言复核成功）。Windows MSVC cargo-xwin all-targets check 通过。Linux `pnpm tauri build` 生成 deb/rpm 成功；`pnpm test:desktop` 通过实际拖拽 (120,90)→(200,130)、最大化/还原/最小化/关闭和 SQLite/WAL 检查。远端 CI 全绿，证据见本节末。既存 jsdom canvas 提示仍非失败。
+- 代码已提交推送 `ae3f33e`；[CI run 47688651181](https://github.com/augustlies/melo-desktop/actions/runs/47688651181) **全部成功**：Frontend checks、Rust checks (Linux)、Windows NSIS build 全绿。已读取 Linux/Windows job 日志：Linux 36 项单测、隔离 keyring 10,522B 跨进程往返、CPAL 四格式录音 57,606 非静音采样 / RMS=0.1380、真实窗口操作均通过；Windows **8 项 vault 单测 + 真实 Credential Manager 的 10,522 字节 Cookie 六次进程启动往返**均通过，每阶段核实系统条目恰为 32B，读/更新/删除持久化成功，测试条目退出自动清理。Windows 单测少 1 项是 Unix 权限测试按 cfg 排除。上传 melo-browser-evidence / melo-native-linux-evidence / melo-windows-nsis artifacts；下载核对 `Melo_0.1.0_x64-setup.exe` **59,202,344 bytes**，识别为 Nullsoft Installer PE。
+- P1.1 代码和双平台自动化已完成；验收方框继续保留待主人 **Windows 10/11 实机**验证，不将 GitHub runner 冒充主人机器。下一块为 P1.2。结尾仅补交接文档，使用 `[skip ci]` 避免重复构建同一代码。
 
 ## 本轮完成（2026-12-07，北京时间：液态玻璃反馈 + P0.3 原生播放闭环）
 - 开始时完整读取 TASK.md、PROGRESS.md 与 RESEARCH 5.1–5.4，查询 Actions 确认上一轮全绿。施工中发现 TASK.md 新增的 02:24 主人最高优先级反馈，按其要求先完成玻璃观感：阅读现有 glisse skill 和公开组件参数，目视对比指定 Melo home/player 截图；未复制 GPL 实现或专辑素材，也没有移植 Kyant 公式，因此无新增第三方源码许可文件。

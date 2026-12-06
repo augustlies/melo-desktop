@@ -56,7 +56,7 @@ The Rust vault stores only a random **32-byte** AES key in the OS keyring and en
 cargo test --release --manifest-path src-tauri/Cargo.toml --test native_vault -- --ignored --exact native_keyring_restart --nocapture
 ```
 
-Linux 自动化测试不会连接现有桌面 keyring；Windows 测试只使用随机命名的测试条目，不读取真实账号。Windows 10/11 实机凭据库验证仍待主人完成。
+Linux 自动化测试不会连接现有桌面 keyring；Windows 测试只使用随机命名的测试条目，不读取真实账号。Windows CI 已通过真实 Credential Manager 的 10,522 字节 Cookie 跨进程测试；Windows 10/11 实机凭据库验证仍待主人完成。
 
 `pnpm test:audio` starts a private PulseAudio server and records the null sink monitor while the production CPAL engine plays original FLAC, MP3, Ogg Opus and WebM Opus fixtures. It checks play/pause/seek/switch/finish and validates non-silent PCM energy. It never connects to an existing desktop audio server. Physical PipeWire/WASAPI listening is separate owner verification.
 
