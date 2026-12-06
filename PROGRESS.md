@@ -3,6 +3,10 @@
 Status: IN PROGRESS — P0 in progress. Repository started empty (only TASK.md and docs/RESEARCH.md existed). No acceptance item is marked complete until its full stated verification passes.
 
 ## 本轮完成（2026-12-07）
+- 继续 P0.3 音频解码安全性：整曲解码原先没有 PCM 输出上限，512 MiB 的在线压缩音频可能膨胀成远大于输入的内存占用。本轮为 Symphonia 解码增加 512 MiB f32 PCM 上限，在追加每个 packet 解码结果前以 checked arithmetic 预检并返回明确的 `PcmLimitExceeded` 错误；限制同时覆盖本地文件与在线流，未触及 Tauri IPC/引擎锁行为。新增低额度上限拒绝与边界额度成功测试。
+- 按 TASK.md 新增的 01:10 交接使用已配置的 `gh` 查询私有 Actions：当前 main 最新 run `47676968833` 中 Frontend checks 成功，Linux Rust checks 仍在 clippy，Windows NSIS job 在 sidecar staging 阶段失败（job 146168899842）；run 尚未结束，GitHub 暂未开放日志，因此根因待读取失败日志后修复。P0.4 不勾选。P0 验收项仍均未勾选；PCM 上限只限制峰值内存，在线链路仍为有界整轨下载和整轨解码，不是渐进播放。
+
+## 本轮完成（2026-12-07）
 - 按 TASK.md 新增的 01:05 交接读取仓库外 `/root/work/md-ci/latest-ci-failure.txt`，基于真实 GitHub Actions 错误修复 P0.4：Windows PowerShell 改用 `Expand-Archive -Path ... -DestinationPath ... -Force`，不再调用不存在的 ZipFileExtensions 三参数重载；Linux Rust job 在 clippy/test 之前安装 pnpm 依赖并 `pnpm build`，保证 Tauri `generate_context!()` 所需 `dist/` 存在。
 - 安装 cargo-xwin、LLVM/LLD 与 MSVC CRT，并通过 `PATH=$HOME/.local/bin:$PATH cargo xwin check --manifest-path src-tauri/Cargo.toml --target x86_64-pc-windows-msvc`。首次交叉检查另发现仓库缺少 Windows 必需的 `src-tauri/icons/icon.ico`；从现有仓库图标 PNG 派生包含 16–256px 六尺寸的 ICO 并纳入版本控制后，Windows MSVC Rust `cargo check` 成功。该检查不是 Windows NSIS 构建或安装测试。
 - Sidecar staging 的 Node 语法检查与 Linux x64 实际下载/执行验证通过（yt-dlp `2026.12.06`、Deno `2.9.8`）。本机没有 `gh`，也没有私有 Actions 授权，故修复后的 Windows runner 与远端 CI 尚不能确认，P0.4 不勾选。
@@ -59,6 +63,8 @@ Status: IN PROGRESS — P0 in progress. Repository started empty (only TASK.md a
 - 为补齐本机音频构建环境安装 ALSA、PipeWire、PulseAudio 开发头文件。后续运行检查可成功编译上述依赖。
 
 ## 验证与环境情况
+- 本轮 PCM 内存上限改动：`cargo fmt --manifest-path src-tauri/Cargo.toml --check`、`cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets -- -D warnings`、`cargo test --manifest-path src-tauri/Cargo.toml`（20 tests）、`pnpm build`、`pnpm test`（2 tests）、`pnpm tauri build`（Linux deb/rpm）均通过。Cargo 仍提示验收预锁定但未集成的 `opus-decoder` unused manifest dependency；Vitest 仍有既存 jsdom canvas 提示。没有物理音频设备/Windows 实机验证。
+- Windows CI 当前失败发生在 Sidecar staging 步骤；本轮 run 仍在 Linux clippy，失败日志尚未开放读取，待 run 结束后先读日志再修，不依据旧日志盲改。
 - 本轮 Sidecar staging 验证：`node --check scripts/fetch-sidecars.mjs`、`node scripts/fetch-sidecars.mjs` 下载/解压并执行版本检查均通过（yt-dlp 2026.12.06、Deno 2.9.8）。本轮只改 staging 前的二进制自检，因此未重跑 Rust/前端/Tauri 全量检查；上一轮全量检查通过记录见上文。Windows staging/NSIS runner 与远端 Actions 结果仍无法验证（无 `gh`/授权渠道）。
 - 本轮在线流超时改动：`cargo fmt --check`、`cargo clippy --all-targets -- -D warnings`、`cargo test`（18 tests）、`pnpm build`、`pnpm test`（2 tests）、`pnpm tauri build`（Linux deb/rpm）均通过；Cargo 仍提示锁定但暂未接入的 `opus-decoder` unused dependency，Vitest 有既存 jsdom canvas 提示。未见 `openssl-sys`（cargo tree 检查）。连接/DNS超时、Windows runner 和实时音频仍未验证。
 - 本轮线程隔离改动验证：`cargo fmt --manifest-path src-tauri/Cargo.toml`、`cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets -- -D warnings`、`cargo test --manifest-path src-tauri/Cargo.toml`（17 tests）、`pnpm build`、`pnpm test`（2 tests）均通过；`cargo tree` 无 `openssl-sys`。Clippy/test 仍打印 `opus-decoder` unused manifest 提示；Vitest 仍有 jsdom canvas 提示。未做声卡、实时网络源、Windows runner/安装验证。
@@ -92,6 +98,6 @@ Status: IN PROGRESS — P0 in progress. Repository started empty (only TASK.md a
 - P0.3 尚未完成；P0.4 仅已铺设基础 CI/release 工作流，仍未完成验收。所有 P1/P2 项均未开始/未验收。未引入音频测试素材或第三方专有素材，无密钥、Cookie、token，也未添加 LICENSE。
 
 ## 下一轮
-1. 在可授权的 GitHub 环境检查本轮推送提交对应 Actions，确认 Linux clippy/test、Windows sidecar staging 与 NSIS artifact；若失败，按 runner 新日志修复并 rerun。cargo-xwin 的 Windows MSVC `cargo check` 已在本地通过，但不能替代原生 Windows NSIS artifact / 安装验收。
-2. P0.4 远端验证确认后继续 P0.3：评估在线整轨缓冲与 PCM 内存占用，推进可控分块/渐进解码；真实 YTM/B站与声卡播放标待主人实机验证。
+1. 在可授权的 GitHub 环境检查最新推送提交对应 Actions，确认 Linux clippy/test、Windows sidecar staging 与 NSIS artifact；若失败，按新 runner 日志修复并 rerun。cargo-xwin 的 Windows MSVC `cargo check` 已本地通过，但不能替代原生 Windows NSIS artifact / 安装验收。
+2. 继续 P0.3，评估分块/渐进式解码（避免在线流整轨缓冲与 PCM 双份内存）；优先补可注入的解码超限/格式样本测试，再决定架构改造。真实 YTM/B站与声卡播放标待主人实机验证。
 3. P0.2 无边框拖拽、玻璃交互、Playwright 截图仍待验；P0.3 时钟精度、队列欠载/实际设备发声未验证。所有 P1/P2 均未开始。

@@ -17,12 +17,16 @@ pub struct DecodedAudio {
     pub samples: Vec<f32>,
 }
 
+const MAX_DECODED_PCM_BYTES: usize = 512 * 1024 * 1024;
+
 #[derive(Debug, thiserror::Error)]
 pub enum DecodeError {
     #[error("audio contains no decodable track")]
     NoTrack,
     #[error("audio track has no sample rate or channel layout")]
     InvalidFormat,
+    #[error("decoded audio exceeds the {limit_bytes}-byte PCM memory limit")]
+    PcmLimitExceeded { limit_bytes: usize },
     #[error("audio decode failed: {0}")]
     Symphonia(#[from] SymphoniaError),
 }
@@ -30,6 +34,13 @@ pub enum DecodeError {
 /// Decode one supported media stream into interleaved f32 PCM.
 /// Callers should run this on the player worker, never an IPC async task.
 pub fn decode<R: MediaSource + 'static>(reader: R) -> Result<DecodedAudio, DecodeError> {
+    decode_with_limit(reader, MAX_DECODED_PCM_BYTES)
+}
+
+fn decode_with_limit<R: MediaSource + 'static>(
+    reader: R,
+    max_pcm_bytes: usize,
+) -> Result<DecodedAudio, DecodeError> {
     let source = MediaSourceStream::new(Box::new(reader), MediaSourceStreamOptions::default());
     let probed = get_probe().probe(
         &Hint::new(),
@@ -62,6 +73,18 @@ pub fn decode<R: MediaSource + 'static>(reader: R) -> Result<DecodedAudio, Decod
             continue;
         }
         let decoded = decoder.decode(&packet)?;
+        let new_sample_count = output
+            .samples
+            .len()
+            .checked_add(decoded.frames().saturating_mul(output.channels as usize))
+            .ok_or(DecodeError::PcmLimitExceeded {
+                limit_bytes: max_pcm_bytes,
+            })?;
+        if new_sample_count > max_pcm_bytes / std::mem::size_of::<f32>() {
+            return Err(DecodeError::PcmLimitExceeded {
+                limit_bytes: max_pcm_bytes,
+            });
+        }
         decoded.copy_to_vec_interleaved::<f32>(&mut output.samples);
     }
 
@@ -105,6 +128,22 @@ mod tests {
         assert!(decoded.samples[1] < 0.0);
         assert!(decoded.samples[2] > 0.0);
         assert!(decoded.samples[3] > 0.99);
+    }
+
+    #[test]
+    fn rejects_pcm_growth_past_configured_memory_limit() {
+        let error = decode_with_limit(Cursor::new(tiny_pcm_wav()), 8)
+            .expect_err("four float samples exceed the eight-byte limit");
+        assert!(matches!(
+            error,
+            DecodeError::PcmLimitExceeded { limit_bytes: 8 }
+        ));
+    }
+
+    #[test]
+    fn accepts_pcm_within_configured_memory_limit() {
+        let decoded = decode_with_limit(Cursor::new(tiny_pcm_wav()), 16).expect("decode WAV");
+        assert_eq!(decoded.samples.len() * std::mem::size_of::<f32>(), 16);
     }
 
     #[test]

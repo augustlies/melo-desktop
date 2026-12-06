@@ -40,3 +40,4 @@
 - （12-07 01:05）titan 看不到私有仓库的 Actions 日志，看护会把失败日志放到 /root/work/md-ci/latest-ci-failure.txt（仓库外），先读它再改，别盲修。dcfadb3 的两个真实原因：
   1. Rust checks (Linux)：clippy 时 tauri::generate_context!() panic——frontendDist "../dist" 不存在。CI 在跑 cargo clippy/test 前要先 pnpm build（或 mkdir -p dist 放个占位 index.html）。
   2. Windows NSIS：PowerShell 7 里 [System.IO.Compression.ZipFileExtensions]::ExtractToDirectory 三参数重载不存在，deno zip 没解压，后面 copy deno.exe 报 ENOENT。改用 Expand-Archive -Path x.zip -DestinationPath dir -Force，或 tar -xf（Windows 自带 bsdtar）。
+- （12-07 01:10）titan 已装 gh 并以 augustlies 登录（scope repo/workflow），你现在能自己看私有仓库 Actions：gh run list -R augustlies/melo-desktop、gh run view <id> --log-failed、gh run rerun、gh release 等。推送后自己盯 CI 直到绿，别盲修。别打印 token，也别把它写进仓库。
