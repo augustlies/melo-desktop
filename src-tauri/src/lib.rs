@@ -1,3 +1,4 @@
+pub mod audio;
 mod db;
 
 use tauri::Manager;

@@ -22,6 +22,7 @@ cpal = { version = "=0.18.0", features = ["pipewire", "pulseaudio"] }
 stream-download = { version = "=0.16.1", default-features = false, features = ["reqwest-rustls", "temp-storage"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
+thiserror = "2"
 
 [dev-dependencies]
 tempfile = "3"

@@ -5,9 +5,11 @@ const MIGRATION_1: &str = include_str!("migrations/001_init.sql");
 
 pub fn initialize(path: &Path) -> Result<(), String> {
     if let Some(parent) = path.parent() {
-        fs::create_dir_all(parent).map_err(|error| format!("create database directory: {error}"))?;
+        fs::create_dir_all(parent)
+            .map_err(|error| format!("create database directory: {error}"))?;
     }
-    let mut connection = Connection::open(path).map_err(|error| format!("open database: {error}"))?;
+    let mut connection =
+        Connection::open(path).map_err(|error| format!("open database: {error}"))?;
     connection
         .pragma_update(None, "journal_mode", "WAL")
         .map_err(|error| format!("enable WAL: {error}"))?;
@@ -55,7 +57,11 @@ mod tests {
         assert_eq!(journal.to_lowercase(), "wal");
         assert_eq!(version, 1);
         assert!(connection
-            .query_row("SELECT name FROM sqlite_master WHERE name = 'tracks'", [], |row| row.get::<_, String>(0))
+            .query_row(
+                "SELECT name FROM sqlite_master WHERE name = 'tracks'",
+                [],
+                |row| row.get::<_, String>(0)
+            )
             .is_ok());
     }
 }
