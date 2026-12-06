@@ -4,7 +4,7 @@ Status: IN PROGRESS — P0 in progress. Repository started empty (only TASK.md a
 
 ## 本轮完成（2026-12-07）
 - 继续 P0.3 音频解码安全性：整曲解码原先没有 PCM 输出上限，512 MiB 的在线压缩音频可能膨胀成远大于输入的内存占用。本轮为 Symphonia 解码增加 512 MiB f32 PCM 上限，在追加每个 packet 解码结果前以 checked arithmetic 预检并返回明确的 `PcmLimitExceeded` 错误；限制同时覆盖本地文件与在线流，未触及 Tauri IPC/引擎锁行为。新增低额度上限拒绝与边界额度成功测试。
-- 按 TASK.md 新增的 01:10 交接使用已配置的 `gh` 查询私有 Actions 并读取 job 日志：旧 run `47676968833` 和 PCM 改动 run `47677423518` 的 Windows NSIS 均在 sidecar staging 失败，真实日志确认 PowerShell 7 的 `Expand-Archive` 内部仍调用不可用的 .NET `ExtractToDirectory` 三参数重载。已依据日志将 Windows 解压改为系统内置 `tar -xf <zip> -C <dir>`，Linux 分支保持 `unzip`；本地验证 Windows 分支因运行环境为 Linux不能执行，Linux sidecar 脚本实测通过。P0.4 不勾选，待新 Actions Windows job 验证。P0 验收项仍均未勾选；PCM 上限只限制峰值内存，在线链路仍为有界整轨下载和整轨解码，不是渐进播放。
+- 按 TASK.md 新增的 01:10 交接使用已配置的 `gh` 查询私有 Actions 并读取 job 日志：旧 run `47676968833`、`47677423518` 的 Windows NSIS 均在 sidecar staging 失败，日志确认 PowerShell 7 的 `Expand-Archive` 内部仍调用不可用的 .NET `ExtractToDirectory` 三参数重载。改用系统内置 `tar -xf <zip> -C <dir>` 后，最新 run `47677782468` 全绿：Frontend checks、Linux Rust checks、Windows NSIS build 均成功；Windows 构建已上传 artifact，下载核对 `Melo_0.1.0_x64-setup.exe`（58,840,605 bytes）。P0.4 仍不勾选：CI/安装包工作流已确认，但 Windows 10/11 实机安装启动与 WASAPI 发声需主人验证。Linux 本地 `pnpm tauri build` 也已通过；PCM 上限只限制峰值内存，在线链路仍为有界整轨下载和整轨解码，不是渐进播放。
 
 ## 本轮完成（2026-12-07）
 - 按 TASK.md 新增的 01:05 交接读取仓库外 `/root/work/md-ci/latest-ci-failure.txt`，基于真实 GitHub Actions 错误修复 P0.4：Windows PowerShell 改用 `Expand-Archive -Path ... -DestinationPath ... -Force`，不再调用不存在的 ZipFileExtensions 三参数重载；Linux Rust job 在 clippy/test 之前安装 pnpm 依赖并 `pnpm build`，保证 Tauri `generate_context!()` 所需 `dist/` 存在。
@@ -64,7 +64,7 @@ Status: IN PROGRESS — P0 in progress. Repository started empty (only TASK.md a
 
 ## 验证与环境情况
 - 本轮 PCM 内存上限改动：`cargo fmt --manifest-path src-tauri/Cargo.toml --check`、`cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets -- -D warnings`、`cargo test --manifest-path src-tauri/Cargo.toml`（20 tests）、`pnpm build`、`pnpm test`（2 tests）、`pnpm tauri build`（Linux deb/rpm）均通过。Cargo 仍提示验收预锁定但未集成的 `opus-decoder` unused manifest dependency；Vitest 仍有既存 jsdom canvas 提示。没有物理音频设备/Windows 实机验证。
-- 新获取 Windows Sidecar staging 日志：确认 PowerShell 7 的 `Expand-Archive` 兼容性错误及后续 `deno.exe` 缺失。已改用 Windows runner 自带 `tar` 解压；`node --check scripts/fetch-sidecars.mjs` 与 Linux x64 实际 sidecar 下载/版本检查通过（yt-dlp 2026.12.06、Deno 2.9.8）。修改后的 Windows 分支等待新 Actions 确认。
+- 新获取 Windows Sidecar staging 日志：确认 PowerShell 7 的 `Expand-Archive` 兼容性错误及后续 `deno.exe` 缺失。已改用 Windows runner 自带 `tar` 解压；`node --check scripts/fetch-sidecars.mjs` 与 Linux x64 实际 sidecar 下载/版本检查通过（yt-dlp 2026.12.06、Deno 2.9.8）。修改后的 run `47677782468` 全绿，Windows NSIS 构建与 artifact 上传通过；下载并核对 58.8 MB 安装程序。真实 Windows 安装运行与 WASAPI 仍需主人实机验证。
 - 本轮 Sidecar staging 验证：`node --check scripts/fetch-sidecars.mjs`、`node scripts/fetch-sidecars.mjs` 下载/解压并执行版本检查均通过（yt-dlp 2026.12.06、Deno 2.9.8）。本轮只改 staging 前的二进制自检，因此未重跑 Rust/前端/Tauri 全量检查；上一轮全量检查通过记录见上文。Windows staging/NSIS runner 与远端 Actions 结果仍无法验证（无 `gh`/授权渠道）。
 - 本轮在线流超时改动：`cargo fmt --check`、`cargo clippy --all-targets -- -D warnings`、`cargo test`（18 tests）、`pnpm build`、`pnpm test`（2 tests）、`pnpm tauri build`（Linux deb/rpm）均通过；Cargo 仍提示锁定但暂未接入的 `opus-decoder` unused dependency，Vitest 有既存 jsdom canvas 提示。未见 `openssl-sys`（cargo tree 检查）。连接/DNS超时、Windows runner 和实时音频仍未验证。
 - 本轮线程隔离改动验证：`cargo fmt --manifest-path src-tauri/Cargo.toml`、`cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets -- -D warnings`、`cargo test --manifest-path src-tauri/Cargo.toml`（17 tests）、`pnpm build`、`pnpm test`（2 tests）均通过；`cargo tree` 无 `openssl-sys`。Clippy/test 仍打印 `opus-decoder` unused manifest 提示；Vitest 仍有 jsdom canvas 提示。未做声卡、实时网络源、Windows runner/安装验证。
@@ -98,6 +98,6 @@ Status: IN PROGRESS — P0 in progress. Repository started empty (only TASK.md a
 - P0.3 尚未完成；P0.4 仅已铺设基础 CI/release 工作流，仍未完成验收。所有 P1/P2 项均未开始/未验收。未引入音频测试素材或第三方专有素材，无密钥、Cookie、token，也未添加 LICENSE。
 
 ## 下一轮
-1. 在可授权的 GitHub 环境检查最新推送提交对应 Actions，确认 Linux clippy/test、Windows sidecar staging 与 NSIS artifact；若失败，按新 runner 日志修复并 rerun。cargo-xwin 的 Windows MSVC `cargo check` 已本地通过，但不能替代原生 Windows NSIS artifact / 安装验收。
+1. CI run `47677782468` 已全绿，继续在每个推送后用 `gh run list -R augustlies/melo-desktop` 检查；Windows installer artifact 已下载核对，Windows 实机安装/WASAPI 验证待主人进行。cargo-xwin 的 Windows MSVC `cargo check` 已通过，不替代实机验收。
 2. 继续 P0.3，评估分块/渐进式解码（避免在线流整轨缓冲与 PCM 双份内存）；优先补可注入的解码超限/格式样本测试，再决定架构改造。真实 YTM/B站与声卡播放标待主人实机验证。
 3. P0.2 无边框拖拽、玻璃交互、Playwright 截图仍待验；P0.3 时钟精度、队列欠载/实际设备发声未验证。所有 P1/P2 均未开始。
