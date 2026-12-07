@@ -32,6 +32,10 @@ Open **Audio settings → Sleep timer** to pause after 15/30/45/60 minutes or a 
 
 Click the playback cover to expand Now Playing. The existing transport, word clock and queue keep running. Collapse or press `Esc` to return; dialogs take Escape first. Lyrics remain offline until you explicitly request an online lookup. Missing covers use original Melo illustrations. Light/dark, solid and reduced motion are supported.
 
+播放队列 / Play queue（0.1.15）：在「接下来播放」中上移/下移、移除或清空其余曲目；聚焦曲目后可用 `Alt + ↑ / ↓` 排序。当前曲目保留，编辑不打断播放或重置进度，只修改队列、不删除曲库。长队列虚拟化；开启播放记忆时保存新顺序，重开后暂停恢复。
+
+In **Up next**, reorder with arrow buttons or `Alt + ↑ / ↓`, remove tracks, or clear the rest. The current track keeps playing. Edits affect only the queue, which remains virtualized for large libraries. Playback memory saves the order and restores it paused on reopen.
+
 迷你播放器 / Mini player（0.1.14）：点击顶栏小窗图标，把当前窗口收成420×260的小播放器；可置顶、拖动、调整大小、切歌、暂停、调音量和进度。按 `Esc`、点击展开或封面恢复原窗口/页面，队列和音频设置会先展开再打开。播放会话与队列继续保留，退出小窗恢复原来的窗口尺寸、位置、最大化与置顶状态。小窗状态仅在本次运行中有效。
 
 Use the top-bar mini-player button for a compact 420×260 window with optional always-on-top, transport, volume and seeking. Press `Esc`, expand or click the cover to restore your window and page. Queue/audio dialogs expand first. The same playback session and queue continue; original geometry, maximization and pinning return on exit. Compact mode lasts for this session only.

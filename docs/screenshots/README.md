@@ -93,3 +93,9 @@ Run `pnpm build && pnpm test:e2e` to refresh browser evidence and `pnpm test:des
 
 - `v2-mini-player.png` / `v2-mini-player-light-solid.png`: Chromium browser preview, 420×260, Chinese dark glass and English light/solid/reduced motion with original long metadata. The same mounted transport retains paused progress, queue and likes; browser pinning is disabled. Separate simulated Windows-clearance and IPC tests do not establish Windows native behavior.
 - `v2-mini-player-native.png` / `.json`: the real Linux Tauri main window in the driver's private Xvfb/Openbox/D-Bus/PulseAudio. Native 420×260 geometry, actual always-on-top then reset, pointer dragging/Play/Pause, Escape and maximized/normal-bound restoration are checked against real MPRIS and temporary SQLite history identity. Linux uses the frost fallback. Windows pinning, Snap/mixed DPI, fullscreen and physical listening remain owner verification.
+
+### v0.1.15 Queue editing
+
+- `v2-queue-editor.png`: Chromium, Chinese dark/glass, reordered/removed queue while the same transport remains paused at 12,345 ms. Preview metadata, no live provider acceptance.
+- `v2-queue-editor-light-solid.png`: Chromium 900×600, English light/solid/reduced motion, virtualized 2,000-track original fixture after keyboard reorder/removal; 1,999 tracks remain and no horizontal overflow.
+- `v2-queue-editor-native.png` / `.json`: isolated real X11/WebKitGTK keyboard reorder and reverse, persisted queue order, unchanged paused MPRIS metadata/position and SQLite history-session count. Native run result is recorded in PROGRESS.md; Windows remains owner verification.

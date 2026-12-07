@@ -104,5 +104,5 @@ test('English compact light solid drop UI respects native dialogs and blocks bro
     element.dispatchEvent(new DragEvent('drop', { dataTransfer, bubbles: true, cancelable: true }))
   })
   expect(await page.evaluate(() => (globalThis as unknown as DropFixture).__meloDrop.imports)).toEqual([])
-  expect(page.url()).toBe('http://127.0.0.1:4173/')
+  expect(page.url()).toBe(new URL('/', test.info().project.use.baseURL).href)
 })

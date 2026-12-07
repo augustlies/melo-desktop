@@ -2,6 +2,18 @@
 
 Status: IN PROGRESS — 按TASK第二阶段持续打磨至2026-12-20，不写DONE。P0.1/P0.2、P1.5、P2.1 与 P2.2 已完成 Linux/浏览器自动化验收；P1.1–P1.4/P2.3 的 Windows/真实账号/硬件仍待主人。P2.4 DSP/rubato/本地 gapless、OpenSubsonic/HTTP 与原创 Rust YTM 匿名搜索/player + yt-dlp/Deno fallback 已实现；独立 BotGuard/PO-token、可选插件及轻量同步仍待做。0.1.11/0.1.12自动保存的本地导入由0.1.13修复目录选择验收并新增原生拖入（实际交付结果见最新节）。v0.1.10本机搜索历史/请求隔离已交付，Frontend/Linux/Windows CI与公开签名Release全绿，真实匿名0.1.1→0.1.10发现/下载/生产验签通过；v0.1.9沉浸式正在播放已交付；补强后的Frontend/Linux/Windows CI与公开签名Release全绿，匿名0.1.1→0.1.9发现/下载/生产验签通过；v0.1.8焦点快捷键的旧Linux CI失败已修复，具体证据见下文；v0.1.7睡眠定时已交付，本机及远端Frontend/Linux/Windows CI与公开签名发行全绿，真实匿名0.1.1→0.1.7发现/下载/生产验签成功；v0.1.6播放记忆已交付，本地/远端Frontend、Linux、Windows CI与公开签名发行全绿；真实匿名0.1.1→0.1.6发现/下载/生产验签成功。Windows真正安装/重启仍待主人。
 
+## 本轮完成（2026-12-07：第二阶段 0.1.15 播放队列编辑）
+- 先读 TASK / PROGRESS / AGENTS / RESEARCH 第5章。上轮最新 CI **47915784675** / **47911981979** 与0.1.14签名发行 **47908019211**均已成功。按17:25播放易用性优先级做完整队列编辑；使用Glisse skill与现有封装，不使用子代理、不碰真实凭据/其他服务，保留Windows/live/物理与BotGuard等pending，不写DONE。
+- 新增 `QueueEditor`：上移/下移、Alt+↑/↓键盘排序、移除非当前曲目、清空其余曲目、当前标记、歌曲数、操作播报与删除/边界焦点修复。编辑仅变更内存播放队列，不删曲库/歌单，不重载当前曲目/Seek/Stop，不增加历史会话。清空/移除保留当前曲目；点当前行仅关闭面板，不从头播放。开启记忆时沿用local-only allowlist保存新顺序，关闭记忆不写快照。
+- 编辑入口同步clear下一首预解码并更新queue ref，随后effect仅准备新顺序的下一首；自动/媒体/按钮skip读最新队列，保留load ID/延迟ack与transition隔离、暂停意图和原rAF时钟。新增专项验证旧预解码迟到拒绝不能取消新候选或改变当前暂停位置。>50首采用72px虚拟行、overscan4与CSS containment，滚动内容无backdrop。中英、900×600浅色solid/reduced-motion均覆盖。
+- `pnpm build`、最初102项Vitest、fmt/Clippy -D warnings与 **156 Rust（另7 helper ignored）**通过；新增hook测试后的最终总数及browser/native/build/CI/公开签名发行结果下方补录。2项Chromium专项已通过：2,000首仅挂载有界行，末行键盘排序/移除、清空后重启恢复和暂停12,345ms/transport DOM保留。已目视 `docs/screenshots/v2-queue-editor.png` / `v2-queue-editor-light-solid.png`，文字/按钮完整、纯净底色、无水平溢出。重启测试首次失败来自addInitScript每次覆盖快照，已修夹具只初始化一次，未放宽产品断言。
+- 原生首轮整套至睡眠/恢复/本地chooser/drop均通过，但新增队列排序断言失败；失败截图显示原先第一首连续移动两次，原因是driver按0.4秒磁盘快照轮询并重复发键，赶在WebKit延迟flush之前又移了一次。现改为从modal Close依次Tab到首行，只发一次Alt+Down，再等待存储结果，仍要求恰好相邻两首交换并反向恢复；不放宽应用断言。浏览器全量首轮143不计完成；下一轮44/45通过，唯一失败是既有drop测试写死4173，与隔离端口4175不符，改用配置baseURL断言没有跳站，最终全量重跑中。
+- 现有4173预览属于先前进程，本轮未停止它，临时Playwright配置使用4175与Vite --bypass-lock隔离验收；提交前删除临时配置。package/Cargo/lock/Tauri统一 **0.1.15**。下一步继续播放体验（有界渐进加载/WebM尾部修整）或曲库多选，Windows/真实账号/硬件仍待主人验证。
+
+- **最终本地全通过**：103 Vitest / **45 Chromium全量（退出0，2.2分钟）** / 2 Node / 156 Rust，fmt/Clippy -D warnings、依赖边界均通过。最终 `pnpm tauri build`退出0，deb **97,106,560 bytes** / rpm **97,108,979 bytes**（各92.61MiB），dpkg版本0.1.15；未新增Rust依赖。
+- **最终完整 `pnpm test:desktop`退出0**：专用Xvfb/Openbox/D-Bus/PulseAudio，真实Q/Tab/Alt+Down将30首队列第1/2首恰好交换一次，Alt+Up逐项恢复原顺序并持久化；MPRIS metadata/暂停 **22,852,000µs**完全一致、历史会话保持9条。已目视 `v2-queue-editor-native.png` 与核对JSON，按钮/当前行/排序焦点完整。整套同时通过 **3,108ms manual_skip / 45,731ms自然completed**、实际PNG/MPRIS/歌词/mini、删除SQLite后schema4的11表逐字段恢复、30首/12秒恢复、真实一分钟timer **60.205秒 / 22,722,000µs**、2,000首滚动与真实GTK目录/拖放。没有把首次失败当完成；只保留本轮新增v2-queue截图/JSON，旧验收归档已还原。
+- 本轮产品/验收/文档准备提交推送；Windows CI、不可移动v0.1.15签名tag、实际公开安装包下载/生产验签将在后续补录。Windows实际安装/重启、物理听感/SMTC/Snap/混合DPI和live账号仍待主人验证。
+
 ## 本轮完成（2026-12-07：第二阶段 0.1.14 迷你播放器与置顶小窗）
 - 开工先读 TASK / PROGRESS / AGENTS / RESEARCH 5.1–5.4。HEAD **8cb7bd4** 是0.1.13收尾自动保存；0.1.13 CI **47880001901** / Windows签名Release **47880001611**均成功。本轮实际匿名下载0.1.13公开61271345字节安装包，生产验证 **0.1.1→0.1.13**、篡改/版本伪造拒绝通过，SHA256 `8a2417f4de2ba633ae41bf5aaefd255855f5d3b510c902a4161bf1f222763b4a`；未执行安装，不移动旧tag。
 - 按17:25第二阶段优先级实现迷你播放器：同一个main窗口压缩到 **420×260逻辑像素**，复用同一 mounted transport / usePlayer / volume / rAF锚点；保留切歌、喜欢、seek、音量、暂停/播放，队列/音频设置/快捷键导航先恢复完整窗口再打开。Escape/顶部展开/封面返回原页面并还原入口焦点；不新增WebView/引擎/播放时钟，不保存小窗/置顶偏好，不碰凭据、schema4/JSON v1或其他服务。

@@ -1,0 +1,13 @@
+{
+  "host": "isolated Xvfb/Openbox/WebKitGTK/private PulseAudio",
+  "queueCount": 30,
+  "adjacentPositions": [
+    1,
+    2
+  ],
+  "originalOrderRestored": true,
+  "unchangedMprisMetadata": true,
+  "pausedPosition": "(<int64 22852000>,)",
+  "unchangedHistorySessions": 9,
+  "input": "real X11 Q / Tab / Alt+Down / Alt+Up / Escape"
+}

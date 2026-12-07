@@ -1,7 +1,7 @@
 import { useLanguage } from './lib/useLanguage'
 import { useEffect, useRef, useState, type CSSProperties } from 'react'
 import {
-  AudioLines, Disc3, Heart, Home, Library, ListMusic, MoreHorizontal,
+  Disc3, Heart, Home, Library, ListMusic, MoreHorizontal,
   Pause, Play, Plus, Search, SkipBack, SkipForward, SlidersHorizontal,
   Waves, Sparkles, FolderOpen, Check, Settings, Mic2, Keyboard, ChevronDown, ChevronUp,
   PictureInPicture2, Maximize2, Pin,
@@ -18,6 +18,7 @@ import { useArtworkPalette } from './lib/useArtworkPalette'
 import { SpeedDial } from './components/SpeedDial'
 import { GlassAction, GlassModal, GlassNavItem, GlassSurface } from './components/glass/GlassSurface'
 import { TrackList } from './components/TrackList'
+import { QueueEditor } from './components/QueueEditor'
 import { LyricsPage } from './components/lyrics/LyricsPage'
 import { PlaybackTimeline } from './components/PlaybackTimeline'
 import { useAppUpdates, UpdateNotice, UpdateSettings } from './components/AppUpdates'
@@ -75,11 +76,19 @@ export default function App() {
   useScrollingEffects(shell)
 
   function skip(direction: number, automatic = false) {
-    if (!tracks.length) return;
-    const index = tracks.findIndex(track => track.key === current.key)
+    const queue = queueRef.current
+    const active = currentRef.current
+    if (!queue.length) return;
+    const index = queue.findIndex(track => track.key === active.key)
     const next = index + direction
-    if (automatic && next >= tracks.length && current.origin?.startsWith('rec_')) return
-    void player.select(tracks[(next + tracks.length) % tracks.length])
+    if (automatic && next >= queue.length && active.origin?.startsWith('rec_')) return
+    void player.select(queue[(next + queue.length) % queue.length])
+  }
+  function editQueue(queue: PlayableTrack[]) {
+    // Fence a pending transition before React commits the new visible order.
+    player.queueNext(null)
+    queueRef.current = queue
+    setTracks(queue)
   }
   function removeBanned(track: PlayableTrack) {
     const queue = queueRef.current
@@ -274,7 +283,7 @@ export default function App() {
       <GlassModal solid={solid} open={queueOpen} onOpenChange={setQueueOpen} title={t("接下来播放")}>
         <p className="modal-intro">{t("让喜欢的旋律，陪你多停留一会儿。")}</p>
         <label className="playback-memory-setting"><input type="checkbox" checked={memory.enabled} onChange={event => memory.change(event.target.checked)} /><span>{t('记住播放进度与队列')}<small>{t('重开后暂停等你，点击播放接着听。')}</small></span></label>
-        <div className="queue-list">{tracks.length > 50 ? <TrackList tracks={tracks} currentKey={current.key} liked={liked} onLike={() => setLiked(!liked)} onSelect={track => { void player.select(track); setQueueOpen(false) }} /> : tracks.map(track => <button className="queue-track" key={track.key} onClick={() => { void player.select(track); setQueueOpen(false) }}><span className={`cover ${track.art}`} /><span><strong>{track.title}</strong><small>{track.artist}</small></span>{track.key === current.key ? <AudioLines size={18} /> : <Play size={17} />}</button>)}</div>
+        {queueOpen && <QueueEditor tracks={tracks} currentKey={current.key} onChange={editQueue} onSelect={track => { if (track.key !== player.current?.key) void player.select(track); setQueueOpen(false) }} />}
       </GlassModal>
       <GlassModal solid={solid} open={appearanceOpen} onOpenChange={setAppearanceOpen} title={t("光影，随音乐流动")}>
         <p className="modal-intro">{t("干净的底色，鲜明的封面。只留一角微光，让音乐透过玻璃。")}</p>

@@ -90,7 +90,7 @@ test('cover selection changes artwork atmosphere and the preview playback queue'
   await expect(page.locator('.now-copy strong')).toHaveText('Plastic Love')
   await expect.poll(() => page.locator('.app-shell').evaluate(element => element.style.getPropertyValue('--current-artwork'))).toContain('/artwork/bloom.svg')
   await page.getByRole('button', { name: '播放队列' }).click()
-  await page.getByRole('dialog').getByRole('button', { name: /A Walk/ }).click()
+  await page.getByRole('dialog').getByRole('button', { name: '播放 A Walk', exact: true }).click()
   await expect(page.locator('.now-copy strong')).toHaveText('A Walk')
   await page.getByRole('button', { name: '下一首' }).click()
   await expect(page.locator('.now-copy strong')).toHaveText('Plastic Love')

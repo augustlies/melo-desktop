@@ -196,6 +196,32 @@ it('cleared queue and a newer selection reject delayed automatic transitions', a
   expect(result.current.current?.key).toBe('one')
 })
 
+it('editing the queue fences delayed preparation and transitions without replacing paused playback', async () => {
+  let oldPreparation!: (value: ipc.PlayerAck) => void
+  vi.mocked(ipc.beginQueueNext).mockReturnValueOnce({ requestId: 25, result: new Promise(resolve => { oldPreparation = resolve }) })
+    .mockReturnValueOnce({ requestId: 35, result: Promise.resolve(ack) })
+  const { result } = renderHook(usePlayer)
+  await act(async () => result.current.select(track))
+  await act(async () => listener({ requestId: 20, type: 'ready', payload: { durationMs: 10000 } }))
+  act(() => listener({ requestId: 20, type: 'positionMs', payload: 3000 }))
+  const loads = vi.mocked(ipc.beginLoad).mock.calls.length
+  const stops = vi.mocked(ipc.stop).mock.calls.length
+  const plays = vi.mocked(ipc.play).mock.calls.length
+  act(() => result.current.queueNext({ ...track, key: 'removed' }))
+  act(() => result.current.queueNext(null))
+  act(() => result.current.queueNext({ ...track, key: 'replacement' }))
+  await act(async () => oldPreparation({ ...ack, accepted: false }))
+  act(() => listener({ requestId: 25, type: 'transition', payload: { fromRequestId: 20, trackId: null, origin: 'playlist', path: track.path! } }))
+  expect(result.current.current?.key).toBe('one')
+  expect(result.current.clock.current.positionMs).toBe(3000)
+  expect(result.current.playing).toBe(false)
+  expect(ipc.beginLoad).toHaveBeenCalledTimes(loads)
+  expect(ipc.stop).toHaveBeenCalledTimes(stops)
+  expect(ipc.play).toHaveBeenCalledTimes(plays)
+  act(() => listener({ requestId: 35, type: 'transition', payload: { fromRequestId: 20, trackId: null, origin: 'playlist', path: track.path! } }))
+  expect(result.current.current?.key).toBe('replacement')
+})
+
 it('rearms predecode when a one-track queue loops to the same music identity', async () => {
   vi.mocked(ipc.beginQueueNext).mockReturnValueOnce({ requestId: 25, result: Promise.resolve(ack) })
     .mockReturnValueOnce({ requestId: 35, result: Promise.resolve(ack) })

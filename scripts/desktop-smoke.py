@@ -180,6 +180,50 @@ def drag_titlebar(window):
     raise AssertionError('Dragging the custom titlebar did not move the window')
 
 
+def queue_editor_acceptance(database, window, scratch):
+    # Real focused-window keyboard input, private WebKit storage and MPRIS.
+    # Alt+arrows never activate a row; restoring the order leaves later tests intact.
+    mpris_call('org.mpris.MediaPlayer2.Player.Pause')
+    eventually(lambda: 'Paused' in mpris_property('PlaybackStatus'), 'Queue test did not pause native playback')
+    before = saved_preference(scratch, 'melo-playback-memory')
+    assert before and len(before['queue']) > 2
+    keys = [track['key'] for track in before['queue']]
+    metadata, position = mpris_property('Metadata'), mpris_property('Position')
+    with sqlite3.connect(database) as connection:
+        sessions = connection.execute('SELECT COUNT(*) FROM play_events').fetchone()[0]
+    box = geometry(window)
+    command('xdotool', 'mousemove', str(box['X'] + 650), str(box['Y'] + 80), 'click', '1', 'key', 'q')
+    time.sleep(0.8)
+    # Glisse focuses Close on open; tab through memory, clear and scroller
+    # to the first Play row. Submit exactly ONE move, then wait for WebKit's
+    # delayed disk flush rather than repeating a command against stale storage.
+    command('xdotool', 'key', 'Tab', 'Tab', 'Tab', 'Tab', 'alt+Down')
+    def reordered():
+        snapshot = saved_preference(scratch, 'melo-playback-memory')
+        return snapshot if snapshot and [track['key'] for track in snapshot['queue']] != keys else None
+    changed = eventually(reordered, 'Native queue Alt+Down did not persist an adjacent reorder')
+    changed_keys = [track['key'] for track in changed['queue']]
+    differences = [index for index, key in enumerate(keys) if key != changed_keys[index]]
+    assert len(differences) == 2 and differences[1] == differences[0] + 1
+    assert changed_keys[differences[0]] == keys[differences[1]] and changed_keys[differences[1]] == keys[differences[0]]
+    command('scrot', '--overwrite', '--focused', 'docs/screenshots/v2-queue-editor-native.png')
+    command('xdotool', 'key', 'alt+Up')
+    eventually(lambda: [track['key'] for track in (saved_preference(scratch, 'melo-playback-memory') or {}).get('queue', [])] == keys,
+               'Native queue reverse reorder did not restore the exact order')
+    assert mpris_property('Metadata') == metadata and mpris_property('Position') == position
+    assert 'Paused' in mpris_property('PlaybackStatus')
+    with sqlite3.connect(database) as connection:
+        assert connection.execute('SELECT COUNT(*) FROM play_events').fetchone()[0] == sessions
+    command('xdotool', 'key', 'Escape')
+    Path('docs/screenshots/v2-queue-editor-native.json').write_text(json.dumps({
+        'host': 'isolated Xvfb/Openbox/WebKitGTK/private PulseAudio', 'queueCount': len(keys),
+        'adjacentPositions': [index + 1 for index in differences], 'originalOrderRestored': True,
+        'unchangedMprisMetadata': True, 'pausedPosition': position, 'unchangedHistorySessions': sessions,
+        'input': 'real X11 Q / Tab / Alt+Down / Alt+Up / Escape',
+    }, indent=2) + '\n')
+    print('PASS: real native queue adjacent keyboard reorder/persistence/reverse keeps paused MPRIS load/position and history sessions', flush=True)
+
+
 def mini_player_acceptance(database, window, scratch):
     original = geometry(window)
     metadata = mpris_property('Metadata')
@@ -974,6 +1018,7 @@ def main():
                 print('PASS: real native 2000-track CSV import/virtual scrolling and restored Speed Dial order', flush=True)
                 local_folder_acceptance(database, window, box, scratch)
                 local_drop_acceptance(database, window, box, scratch, env)
+                queue_editor_acceptance(database, window, scratch)
                 close_native_window(window)
                 assert json.loads(update_preference.read_text()) == {'enabled': False}
                 print('PASS: deleted SQLite, restarted real Tauri, restored all 11 tables exactly including likes/bans/history/cooldowns/negative affinity and checkpoint', flush=True)
