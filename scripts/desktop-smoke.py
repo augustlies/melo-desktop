@@ -180,7 +180,7 @@ def drag_titlebar(window):
     raise AssertionError('Dragging the custom titlebar did not move the window')
 
 
-def mini_player_acceptance(database, window):
+def mini_player_acceptance(database, window, scratch):
     original = geometry(window)
     metadata = mpris_property('Metadata')
     paused = mpris_property('Position')
@@ -213,10 +213,18 @@ def mini_player_acceptance(database, window):
     eventually(lambda: 'Paused' in mpris_property('PlaybackStatus'), 'Mini Pause did not pause native playback')
     time.sleep(0.4)
     mini_paused = mpris_property('Position')
+    # Keep this interactive transport probe isolated from the following
+    # playback-memory restart check: its fixture intentionally expects the
+    # original exact paused seek, while Play/Pause above advanced real audio.
+    mpris_call('org.mpris.MediaPlayer2.Player.SetPosition', '/', str(old_us))
+    eventually(lambda: int(re.search(r'int64 (\d+)', mpris_property('Position')).group(1)) == old_us,
+               'Mini player did not restore the fixture position after Play/Pause')
+    eventually(lambda: (saved_preference(scratch, 'melo-playback-memory') or {}).get('positionMs') == old_us // 1000,
+               'Mini player did not persist the restored fixture position')
     command('xdotool', 'key', 'Escape')
     eventually(lambda: geometry(window) == original, 'Leaving mini did not restore original native geometry')
     assert '_NET_WM_STATE_ABOVE' not in command('xprop', '-id', window, '_NET_WM_STATE')
-    assert mpris_property('Metadata') == metadata and mpris_property('Position') == mini_paused
+    assert mpris_property('Metadata') == metadata and int(re.search(r'int64 (\d+)', mpris_property('Position')).group(1)) == old_us
     # A maximized entry must restore both maximization and the original normal bounds.
     set_maximized(window, True)
     enter()
@@ -224,13 +232,13 @@ def mini_player_acceptance(database, window):
     eventually(lambda: maximized(window), 'Leaving mini did not restore maximized mode')
     set_maximized(window, False)
     eventually(lambda: geometry(window) == original, 'Mini overwrote normal bounds of the maximized window')
-    assert mpris_property('Metadata') == metadata and mpris_property('Position') == mini_paused
+    assert mpris_property('Metadata') == metadata and int(re.search(r'int64 (\d+)', mpris_property('Position')).group(1)) == old_us
     with sqlite3.connect(database) as connection:
         assert connection.execute('SELECT COUNT(*) FROM play_events').fetchone()[0] == sessions
     Path('docs/screenshots/v2-mini-player-native.json').write_text(json.dumps({
         'source': 'real Linux Tauri / dedicated Xvfb, Openbox, D-Bus and private PulseAudio',
         'original': original, 'compact': compact, 'restored': geometry(window),
-        'pausedBefore': paused, 'pausedAfterPlayPause': mini_paused,
+        'pausedBefore': paused, 'pausedAfterPlayPause': mini_paused, 'positionRestoredForFollowingTestsUs': old_us,
         'sameMprisMetadata': True, 'sameHistorySessionCount': sessions,
         'passed': ['420x260 native resize', 'always-on-top then reset', 'pointer drag', 'pointer Play/Pause', 'Escape restores geometry', 'maximized then normal bounds restored'],
     }, indent=2) + '\n')
@@ -708,7 +716,7 @@ def main():
                 time.sleep(0.5)
                 assert mpris_property('Position') == immersive_position, 'Collapsing Now Playing sought the engine'
                 print('PASS: real native Now Playing expand/Escape preserves paused MPRIS session/position; screenshot recorded', flush=True)
-                mini_player_acceptance(database, window)
+                mini_player_acceptance(database, window, scratch)
                 with sqlite3.connect(database) as connection:
                     first = connection.execute("SELECT track_id FROM play_events ORDER BY id LIMIT 1").fetchone()[0]
                     connection.execute("INSERT INTO track_tags VALUES (?, 'native-test-tag')", (first,))
