@@ -27,7 +27,7 @@ pnpm test
 
 For desktop changes also run `pnpm tauri dev` / `pnpm tauri build` where the host dependencies permit. Add tests for behavior, not merely snapshots. Keep Linux screenshot evidence under `docs/screenshots/`; mark tests requiring Windows, audio hardware, or live credentials as pending owner verification rather than claiming them complete.
 
-Browser acceptance: run `pnpm build && pnpm test:e2e` after installing Playwright Chromium. Native Linux acceptance: `pnpm test:desktop` launches `pnpm tauri dev` on its own Xvfb/Openbox/D-Bus session with temporary app data; it needs xvfb, openbox, xdotool, x11-utils, and scrot. Never run this driver on an existing desktop display. Keep Rust build output out of the Vite file watcher.
+Browser acceptance: run `pnpm build && pnpm test:e2e` after installing Playwright Chromium. Native Linux acceptance: `pnpm test:desktop` launches `pnpm tauri dev` on its own Xvfb/Openbox/D-Bus session with temporary app data; it needs xvfb, openbox, xdotool, x11-utils, scrot, and python3-pil. Never run this driver on an existing desktop display. Keep Rust build output out of the Vite file watcher.
 
 ## Acceptance checklist (research chapter 5.4)
 

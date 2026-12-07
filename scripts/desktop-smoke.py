@@ -14,6 +14,7 @@ import sqlite3
 import subprocess
 import tempfile
 import time
+from PIL import Image, ImageStat
 
 
 def command(*args):
@@ -478,11 +479,24 @@ def main():
                 # must leave the existing paused engine session/clock untouched.
                 immersive_position = mpris_property('Position')
                 immersive_metadata = mpris_property('Metadata')
-                command('xdotool', 'mousemove', str(box['X'] + 345), str(box['Y'] + box['HEIGHT'] - 63))
-                time.sleep(0.2)
-                command('xdotool', 'click', '1')
-                time.sleep(1)
-                command('scrot', '--overwrite', '--focused', 'docs/screenshots/v2-now-playing-native.png')
+                immersive_screenshot = 'docs/screenshots/v2-now-playing-native.png'
+                def expanded_with_visible_lyrics():
+                    command('scrot', '--overwrite', '--focused', immersive_screenshot)
+                    with Image.open(immersive_screenshot).convert('RGB') as image:
+                        # Fixed 1280x820 native fixture: ordinary navigation has a
+                        # bright original Melo mark here; expanded mode has only
+                        # the clean canvas. A missed click must never pass merely
+                        # because the paused media session stayed unchanged.
+                        sidebar_hidden = max(ImageStat.Stat(image.crop((30, 40, 38, 48))).mean) < 50
+                        lyric_pixels = sum(min(pixel) > 140 for pixel in image.crop((650, 100, 1200, 650)).getdata())
+                    if sidebar_hidden:
+                        return lyric_pixels > 1000
+                    command('xdotool', 'mousemove', str(box['X'] + 345), str(box['Y'] + box['HEIGHT'] - 63))
+                    time.sleep(0.2)
+                    command('xdotool', 'click', '1')
+                    time.sleep(0.7)
+                    return False
+                eventually(expanded_with_visible_lyrics, 'Native Now Playing did not expand with visible lyrics')
                 assert mpris_property('Position') == immersive_position, 'Expanding Now Playing moved the paused engine clock'
                 assert mpris_property('Metadata') == immersive_metadata, 'Expanding Now Playing replaced the native media session'
                 assert 'Paused' in mpris_property('PlaybackStatus')

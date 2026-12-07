@@ -75,7 +75,7 @@ pnpm exec playwright install --with-deps chromium
 pnpm test:e2e   # Production preview, keyboard/fallback tests and screenshots
 pnpm test:audio # Private PulseAudio null sink + recorded PCM; needs pulseaudio/pulseaudio-utils
 pnpm test:vault # Linux: private D-Bus + GNOME keyring; needs gnome-keyring and dbus
-pnpm test:desktop # Linux: Xvfb, D-Bus, Openbox, xdotool, xprop, xwininfo, scrot, gdbus, PulseAudio
+pnpm test:desktop # Linux: Xvfb, D-Bus, Openbox, xdotool, xprop, xwininfo, scrot, python3-pil, gdbus, PulseAudio
 ```
 
 `test:desktop` launches `pnpm tauri dev` in a dedicated display and D-Bus session, uses a temporary app data directory, checks drag/maximize/minimize/close with real pointer events, and inspects the initialized SQLite schema/WAL. It also generates a real 21/9 recommendation queue from synthetic temporary metadata and checks playback/skip history through a private PulseAudio null sink. Physical audio output is not verified. Browser and Linux native screenshots are stored under [docs/screenshots](docs/screenshots/).
