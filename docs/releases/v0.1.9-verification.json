@@ -1,0 +1,82 @@
+{
+  "source": "Real public GitHub Release; anonymous Node HTTPS download and actual Rust Tauri updater helper",
+  "verifiedAtUtc": "2026-12-07T13:45:14.627967+00:00",
+  "fromVersion": "0.1.1",
+  "version": "0.1.9",
+  "installerBytes": 61219093,
+  "sha256": "76aaf20e8ae6877cb1de81dacd2259150a6fb3389785cdfe7b5f56d955dc9ed0",
+  "anonymous": true,
+  "installed": false,
+  "tagCommit": "1ee8974d1834173586b59e7a808ff4cf690b605c",
+  "manifestUrl": "https://github.com/augustlies/melo-desktop/releases/latest/download/latest.json",
+  "installerUrl": "https://github.com/augustlies/melo-desktop/releases/download/v0.1.9/Melo_0.1.9_x64-setup.exe",
+  "checksPassed": [
+    "manifest version and both platform aliases match tag/filename",
+    "standalone sig equals manifest signature",
+    "real updater discovers 0.1.1 -> 0.1.9 anonymously",
+    "production public key verifies installer and signed version",
+    "one-byte installer tamper rejected",
+    "forged manifest version rejected",
+    "SHA-256 equals GitHub asset digest",
+    "temporary downloads removed"
+  ],
+  "pendingOwnerVerification": [
+    "Windows 10/11 passive NSIS installation, UAC and restart",
+    "physical WASAPI playback and Windows media controls",
+    "Windows Now Playing appearance, focus, Snap and mixed DPI",
+    "live provider/account coverage and system suspend/hibernate sleep timer"
+  ],
+  "verifiedOn": [
+    "Linux development host",
+    "Windows GitHub Actions release runner"
+  ],
+  "releaseWorkflow": "https://github.com/augustlies/melo-desktop/actions/runs/47829786674",
+  "releaseWorkflowResult": "success",
+  "ciWorkflow": "https://github.com/augustlies/melo-desktop/actions/runs/47832867219",
+  "ciWorkflowResult": "success",
+  "ciCommit": "cc228f791242c55134a2c78bc24260bd295adfe8",
+  "ciCommitProductSourceMatchesTag": true,
+  "ciTests": {
+    "rustLinux": 148,
+    "rustWindows": 143,
+    "vitest": 71,
+    "chromium": 31,
+    "node": 2
+  },
+  "linuxNativeResume": {
+    "source": "real Tauri/WebKitGTK, private Xvfb/D-Bus/PulseAudio, synthetic local tracks",
+    "restoredTitle": "Native Radio 02",
+    "queueCount": 30,
+    "savedPositionMs": 12000,
+    "resumedPositionUs": 12988000,
+    "freshPlayingMs": 966,
+    "pausedReopenWithoutNewHistory": true,
+    "metadataRestoreTablesComparedBeforePlayback": 11
+  },
+  "linuxNativeSleepTimer": {
+    "source": "real Tauri/WebKitGTK, private Xvfb/D-Bus/PulseAudio, synthetic local tracks",
+    "timerMinutes": 1,
+    "elapsedSeconds": 60.205,
+    "pausedForFirstSeconds": 35,
+    "minimizedAtExpiry": true,
+    "pausedPositionUs": 22871000,
+    "historyPlayedMs": 25548,
+    "historyEndReason": "playing",
+    "trackAndPositionRetained": true,
+    "explicitMediaPlayResumed": true
+  },
+  "linuxNativeNowPlaying": {
+    "source": "real Linux Tauri/WebKitGTK, private Xvfb/D-Bus/PulseAudio, original local ELRC",
+    "image": "docs/screenshots/v2-now-playing-native-ci.png",
+    "imageInspected": true,
+    "viewport": [
+      1280,
+      820
+    ],
+    "sidebarSampleMaxMean": 10.0,
+    "lyricBrightPixels": 18878,
+    "sidebarHiddenAndLyricsVisible": true,
+    "pausedMediaSessionAndPositionRetained": true,
+    "missedPointerInputRetried": true
+  }
+}
