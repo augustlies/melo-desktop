@@ -1,9 +1,10 @@
 [package]
 name = "melo-desktop"
-version = "0.1.1"
+version = "0.1.2"
 description = "Melo desktop music player"
 authors = ["augustlies"]
 edition = "2021"
+license = "MIT"
 
 [lib]
 name = "melo_desktop_lib"

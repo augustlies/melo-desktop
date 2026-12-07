@@ -1,6 +1,6 @@
 {
   "name": "melo-desktop",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "private": true,
   "type": "module",
   "scripts": {
@@ -16,7 +16,7 @@
   },
   "keywords": [],
   "author": "",
-  "license": "UNLICENSED",
+  "license": "MIT",
   "dependencies": {
     "@material/material-color-utilities": "^0.4.0",
     "@tanstack/react-virtual": "^3.14.32",

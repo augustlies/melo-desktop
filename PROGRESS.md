@@ -1,6 +1,6 @@
 # 施工进度 / Handoff
 
-Status: IN PROGRESS — P0.1/P0.2、P1.5、P2.1 与 P2.2 已完成 Linux/浏览器自动化验收；P1.1–P1.4/P2.3 的 Windows/真实账号/硬件仍待主人。P2.4 DSP/rubato/本地 gapless 与 OpenSubsonic/HTTP 自建源实现已完成，原生 YTM/BotGuard、可选插件及轻量同步仍待做。14:24 插队的签名自动更新已实现，0.1.1 Release/远端 CI 推送后核实；私有 GitHub endpoint 的匿名分发地址待主人确定，不能声称 live 更新已交付。
+Status: IN PROGRESS — P0.1/P0.2、P1.5、P2.1 与 P2.2 已完成 Linux/浏览器自动化验收；P1.1–P1.4/P2.3 的 Windows/真实账号/硬件仍待主人。P2.4 DSP/rubato/本地 gapless 与 OpenSubsonic/HTTP 自建源实现已完成，原生 YTM/BotGuard、可选插件及轻量同步仍待做。签名自动更新已实现，公开 v0.1.1 的匿名安装包已用生产公钥验签；本轮修 Windows fixture 换行问题，补 MIT/安装截图并准备 0.1.2 公开发行和真实更新链路验收。
 
 
 
@@ -8,7 +8,16 @@ Status: IN PROGRESS — P0.1/P0.2、P1.5、P2.1 与 P2.2 已完成 Linux/浏览�
 - 先读 TASK、完整 PROGRESS、AGENTS 与 RESEARCH 5.1–5.4，执行主人 16:40 看护要求先查失败 CI。`47767941021` 的 Frontend / Linux 均已成功（含 settings modal 后完整 native 验收），实际剩余为 Windows 两个 updater 测试 `Minisign(InvalidSignature)`，不是继续猜测 modal 时序。
 - 本机用独立临时 Git index 和 `core.autocrlf=true checkout-index` 复现：已签名的原创 payload 从 **39 字节 LF → 40 字节 CRLF**。新增 `.gitattributes` 将 updater fixture 全部标为 `-text`，相同 checkout 复跑保持 **39 字节完全一致**；现有生产 verifier 回归测试追加断言 CRLF 改写必定拒签，没有归一化签名内容、关闭验签或跳过 Windows 测试。
 - 修复本地检查已通过：`pnpm build`、**45 Vitest**、release-version Node 测试、fmt、Clippy **-D warnings**、**129 Rust tests**；4 个原生 helper 和1个真实 Release helper 仍显式 ignored（真实 Release helper 随后单独执行）。仅测试/Git 属性修复不变更应用版本，先提交推送让 Windows runner 验证，继续处理主人 **15:31 公开源码 + LICENSE/安装截图**要求。
-- `gh repo view` 确认已经是 **PUBLIC**，未操作仓库可见性。无 Authorization/PAT 的 curl 已实际下载公开 latest.json 和 **61,160,770-byte v0.1.1 NSIS**；SHA-256 **37c00b5192d420f6227f22824c2b99f4fa969960a6d1b6768b559e0fe1753154** 与 GitHub asset digest 相等。生产公钥/版本绑定验签结果及新公开版本的最终 CI/Release 结果待本节补录。后续原生 YTM/BotGuard、可选 JS 插件、GitHub/WebDAV 同步仍未实现，整项 P2.4 与 STATUS: DONE 不勾选。
+- `gh repo view` 确认已经是 **PUBLIC**，未操作仓库可见性。无 Authorization/PAT 的 curl 已实际下载公开 latest.json 和 **61,160,770-byte v0.1.1 NSIS**；SHA-256 **37c00b5192d420f6227f22824c2b99f4fa969960a6d1b6768b559e0fe1753154** 与 GitHub asset digest 相等。生产公钥及签名版本绑定验签 **通过**（专用 Rust helper 单独实际执行，未安装）；新公开版本的最终 CI/Release 结果待本节补录。后续原生 YTM/BotGuard、可选 JS 插件、GitHub/WebDAV 同步仍未实现，整项 P2.4 与 STATUS: DONE 不勾选。
+
+- 按主人 TASK **15:31** 的明确选择授权补根目录 **MIT LICENSE**（版权 augustlies / 2026），同步 npm/Cargo/Tauri SPDX 元数据并将全文加入安装包资源。既有第三方 notices/许可仍单独保留；没有移植 Kyant 算法或复制 GPL 播放器源码，因此不虚构 Kyant NOTICE。README 新增中英 Windows 安装、0.1.0 首次升级/自动更新说明和深色/浅色/原创歌词三图，逐张已目视核对并说明 Chromium/模拟 IPC 与实机证据区别。更新 AGENTS 和当前文档中的“许可证未定/私有占位地址”陈述，保留历史交接原文。
+- 版本统一为 **0.1.2**（含 Cargo.lock），发布流程补 `verify-release.mjs`：无账号下载真实 latest.json/NSIS/独立 sig，要求两个平台别名、版本、不可移动 tag 和 URL 一致，HTTPS 禁降级且有字节/时间上限；真实 updater 模拟 **0.1.1 老客户端**发现新版本，再用生产公钥验证下载字节，另外拒绝单字节篡改和伪造版本。只验证、不运行安装器、不读取凭据；下载临时目录最终删除。发布后 CI 与本机都将执行此路径，不以 fixture 代替线上分发验收。
+- 新版本本地 fmt、Clippy **-D warnings**、**129 Rust / 45 Vitest / 19 Chromium / 2 Node 行为测试**通过，依赖树再次确认无 openssl-sys / FFmpeg / deno_core / rustypipe。`pnpm tauri build` 成功产出 **0.1.2 deb 92.47 MiB / rpm 92.48 MiB**，实查 deb 内根目录 MIT LICENSE 及全部既有 notices/许可全文齐全；完整原生驱动随后补录。Windows 10/11 UAC/passive 安装重启、WASAPI/SMTC/Snap 与 live 音源继续待主人实机验证。
+
+
+- 完整 **pnpm test:desktop 通过**：真实窗口控件/拖动、settings→`enabled:false`、YTM 独立 WebView 开关重试、GTK CSV/固定排序；21/9 推荐、**3,102ms manual_skip**；MPRIS PNG/暂停 **760,000µs**/Seek/Stop→Play；45秒本地自然衔接以 **45,859ms / completed** 结束旧会话，新曲独立 Playing 身份/checkpoint；原始本地 ELRC、GTK JSON 保存/确认、删 SQLite→实际重启全 **11 表逐字段完全一致**，2,000首真实导入/滚动及更新 opt-out 跨重启/恢复持久化均成功。独占 Xvfb/D-Bus/PulseAudio，无现有服务/账号/用户音乐操作。保留本轮 README 三图与对应设置/恢复/衔接原生证据，丢弃未变化 UI 的偶然截图刷新。
+- **下一步（本轮提交后）**：盯 `4ec16f2` 的 Windows 验签回归和0.1.2新 CI/Release，下载真实公开新包并执行线上发现/验签脚本；修到绿后补精确 run/tag/sha256。之后回到 P2.4 原创 Rust Innertube + 独立 Deno/yt-dlp BotGuard 边界，再做可选 JS 插件和 GitHub/WebDAV 轻量元数据同步；不要把这些仍未实现的扩展或 Windows 实机勾选完成。
+
 
 ## 本轮完成（2026-12-07，北京时间：14:24 自动更新优先 + P2.4 自建源）
 - 开工先读 TASK、PROGRESS、AGENTS 与 RESEARCH 第五章，确认上一音频提交 CI **47753231082** 全绿，随后 autosave CI **47762810134** 也全绿。按交接先做独立的 OpenSubsonic/HTTP，施工中检测到 TASK 新增 **14:24 自动更新**最高优先级要求，立即并入本轮。已读并沿用 Glisse skill/现有 wrapper；没有子代理、GPL 播放器源码、付费接口、真实用户音乐或其他服务操作。版本统一递增为 **0.1.1**，P2.4 整项和 STATUS: DONE 继续不勾选。

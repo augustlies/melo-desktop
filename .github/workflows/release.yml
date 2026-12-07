@@ -29,7 +29,7 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-      - run: node --test scripts/release-version.test.mjs
+      - run: node --test scripts/release-version.test.mjs scripts/verify-release.test.mjs
       - id: version
         name: Check package versions and create release tag when version increases
         env:
@@ -57,7 +57,7 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - name: Download yt-dlp and Deno sidecars
         run: node scripts/fetch-sidecars.mjs
-      - name: Build signed NSIS and publish latest.json to the private release
+      - name: Build signed NSIS and publish the public update manifest
         uses: tauri-apps/tauri-action@v0
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -66,11 +66,13 @@ jobs:
         with:
           tagName: ${{ needs.version.outputs.tag }}
           releaseName: 'Melo ${{ needs.version.outputs.tag }}'
-          releaseBody: 'Signed Windows NSIS installer and automatic update manifest. Repository visibility remains private.'
+          releaseBody: 'Windows 10/11 x64 installer with bundled yt-dlp and Deno. Signed automatic updates from 0.1.1 and later: restart when the app reports the update is ready. Original Melo code and artwork are MIT licensed. Windows hardware installation/audio verification is pending; see README and PROGRESS.md.'
           releaseDraft: false
           prerelease: false
           includeUpdaterJson: true
           args: --bundles nsis
+      - name: Verify anonymous discovery and production signature without installing
+        run: node scripts/verify-release.mjs --release
       - uses: actions/upload-artifact@v4
         with:
           name: melo-windows-signed-update

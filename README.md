@@ -1,10 +1,30 @@
 # Melo Desktop
 
-A private, local-first desktop music player inspired by Melo. The application is being built with Tauri 2, React, TypeScript, Vite, Tailwind CSS 4, and a modular Rust backend.
+An open-source, local-first desktop music player inspired by Melo, built with Tauri 2, React, TypeScript, Vite, Tailwind CSS 4, and a modular Rust backend. Original code and artwork: [MIT](LICENSE); dependencies retain their own licenses.
 
 桌面音乐播放器，基于 Tauri 2、React 和 Rust 构建。已打通本地文件选择、yt-dlp 搜索/链接解析与原生播放、暂停、Seek、切歌；浏览器仅为界面预览。新增液态玻璃播放胶囊、封面氛围、队列和外观弹窗，支持纯色与系统减少动态效果降级。首页推荐已接入本地冷却/反馈和 ListenBrainz 召回，Speed Dial 已支持固定与排序真实歌单，顶栏支持简中/英文切换；歌单和本地文件路径保存到 SQLite 曲库。真实 YTM/B 站访问可能要求登录或触发风控，尚未验收。
 
 > Early development: native local playback and provider search/resolve are connected to the UI; browser playback is only a visual preview. Glisse supplies optical refraction on Chromium and a frosted fallback on WebKitGTK. Home recommendations use local feedback/cooldowns with optional ListenBrainz recall; Speed Dial pins and orders real playlists, with a persistent Chinese/English UI switch. Playlists and imported local paths persist in SQLite. Live providers, Windows installation/audio and physical output still need verification. See [PROGRESS.md](PROGRESS.md).
+
+## Install / 安装
+
+从 [最新 Release](https://github.com/augustlies/melo-desktop/releases/latest) 下载 `Melo_<版本>_x64-setup.exe`，运行安装并启动 Melo。目标平台为 Windows 10/11 x64，需要 WebView2 Runtime。安装包已包含 yt-dlp 与 Deno，不必单独安装。当前为早期版本，Windows 实机安装、WASAPI 声音与系统媒体控件仍待验证；更新包有 Melo updater 签名，这不等同于 Windows Authenticode/SmartScreen 信誉认证。
+
+Download `Melo_<version>_x64-setup.exe` from the [latest release](https://github.com/augustlies/melo-desktop/releases/latest), run it, then launch Melo. Targets Windows 10/11 x64 with WebView2 Runtime; yt-dlp and Deno are bundled. Windows installation, physical audio and OS media controls remain pending owner verification. Updater signatures do not establish Windows Authenticode/SmartScreen reputation.
+
+0.1.1 及以上版本启动时和每六小时检查更新，下载并验签后点击「重启更新」安装；可在外观设置关闭。0.1.0 需要先手动安装一次新版。Linux 可按下方命令构建 deb/rpm；当前自动 Release 仅发布 Windows NSIS。
+
+Versions 0.1.1 and later check for updates at startup and every six hours. Click **Restart to update** after the download is verified; Appearance settings can disable updates. Version 0.1.0 needs one manual upgrade. Build Linux deb/rpm locally using the commands below; automated releases currently publish Windows NSIS only.
+
+## Screenshots / 截图
+
+![深色首页 / Dark home](docs/screenshots/clean-home.png)
+![浅色首页 / Light home](docs/screenshots/clean-home-light.png)
+![逐词歌词 / Word lyrics](docs/screenshots/p2-lyrics-word-fixture.png)
+
+首页为 Chromium 浏览器预览，使用原创插画与演示元数据；歌词图使用明确模拟的 IPC 和原创合成歌词。截图展示界面，真实 Linux 窗口、音频与恢复证据分别记录在 [PROGRESS.md](PROGRESS.md) 和[截图说明](docs/screenshots/README.md)。
+
+Home images show the Chromium preview with original artwork and demo metadata. Lyrics use simulated IPC and original synthetic text. See [PROGRESS.md](PROGRESS.md) and [evidence notes](docs/screenshots/README.md) for separately recorded native Linux, audio and restore acceptance.
 
 ## Development / 开发
 
@@ -42,7 +62,7 @@ pnpm test:desktop # Linux: Xvfb, D-Bus, Openbox, xdotool, xprop, xwininfo, scrot
 
 `test:desktop` 在独立显示与 D-Bus 会话中启动桌面程序，使用临时数据目录，实际点击验证窗口控制与拖拽、数据库初始化、合成曲库的 21/9 推荐队列，以及私有 PulseAudio 空输出上的播放/切歌记录；不验证物理声音。玻璃/纯色切换在标题栏，跟随系统减少动态效果设置自动降级。数据库会将旧版两表骨架升级到完整曲库结构（schema 4），保留已有曲目与音源路径。
 
-This repository does not include any provider credentials or copyrighted audio. Configure your own accounts/keys only in the application when those integrations are implemented. No project license has been selected yet.
+This repository does not include provider credentials or copyrighted audio. Configure your own accounts/keys in the application. Melo's original code and artwork use the [MIT license](LICENSE); [third-party notices](docs/THIRD_PARTY_NOTICES.md) retain the applicable dependency terms. No GPL reference-player source or Kyant backdrop implementation has been copied into this project.
 
 凭据仓库 / Credential vault（P1.1）:
 
@@ -177,13 +197,13 @@ Real server accounts and Windows listening remain pending owner verification.
 自动更新 / Automatic updates：启动时和每 6 小时自动检查，后台下载并验证签名；
 准备完成后点击“重启更新”安装。外观设置中可关闭自动更新。Windows 使用 passive NSIS，
 无需重新手动下载安装包。签名密钥不进仓库；main 的版本变化会触发签名 Release 和 latest.json。
-当前 endpoint 为私有 GitHub Release 占位，匿名客户端不能下载；主人确定可匿名读取的分发地址后，
-修改 `plugins.updater.endpoints` 即可，不应把 PAT 放进客户端或把仓库改公开。
+公开 Release 的更新地址为 `https://github.com/augustlies/melo-desktop/releases/latest/download/latest.json`，
+客户端匿名读取，无需 GitHub 账号或 PAT。原生 Windows 更新/重启仍待实机验证。
 
 The app checks at startup and every six hours, downloads a signed update in the
 background, and waits for **Restart to update** before installing. Appearance
 settings can disable updates. Windows uses the passive NSIS installer and restarts
 after installation. Version changes on main publish signed releases with latest.json.
-The current private GitHub endpoint is a placeholder and is inaccessible to anonymous
-clients. Configure a distributable endpoint before claiming live automatic delivery.
+The public GitHub Release endpoint is readable anonymously; no GitHub account or PAT
+is required. Native Windows installation/restart still needs hardware verification.
 See [docs/UPDATES.md](docs/UPDATES.md) for release/key rotation and verification notes.

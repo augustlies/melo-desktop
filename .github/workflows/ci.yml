@@ -26,7 +26,7 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - run: pnpm build
       - run: pnpm test
-      - run: node --test scripts/release-version.test.mjs
+      - run: node --test scripts/release-version.test.mjs scripts/verify-release.test.mjs
       - name: Install Chromium for browser acceptance tests
         run: pnpm exec playwright install --with-deps chromium
       - run: pnpm test:e2e

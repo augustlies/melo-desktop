@@ -35,12 +35,12 @@ starting another workflow (GITHUB_TOKEN pushes do not do that). The ordinary CI
 Windows job also signs and uploads its installer/signature. Rerunning a release is
 safe only at the tagged commit; it refuses to move an existing tag to new code.
 
-The repository stays private. Its placeholder GitHub endpoint returns no anonymous
-release data; distributing the endpoint is an explicit remaining owner decision.
-Do not embed a GitHub PAT in the app or change repository visibility. Before enabling
-real delivery, host the release metadata and signed binaries where the client can
-read them, and update endpoints for a release users install. The signing key must
-remain the same. Key rotation requires an intermediate app signed by the old key
+The owner made the repository public on 2026-12-07. The configured endpoint is
+`https://github.com/augustlies/melo-desktop/releases/latest/download/latest.json`;
+both metadata and signed installers are available anonymously. The app needs no
+GitHub token. The signing key remains the same, so installed 0.1.1 clients can
+discover subsequent releases at the endpoint they already trust. Key rotation
+requires an intermediate app signed by the old key
 that trusts the new key; simply replacing the configured key strands existing apps.
 
 `cargo test` exercises the real updater against a loopback manifest/package server:
@@ -49,6 +49,16 @@ signatures and mismatched signed versions fail, and older versions are ignored.
 The committed fixtures include only an original payload/public key/signature; their
 throwaway private key was deleted and is unrelated to the production key. React
 timer/opt-out/action tests and explicitly simulated IPC Chromium screenshots cover
-the UI. These establish protocol/UI behavior, not live private-release access or
+the UI. These establish protocol/UI behavior, not
 Windows installation acceptance. Existing 0.1.0 builds lack updater support and
 need one initial 0.1.1 installation to enter this update path.
+
+After publishing, the release workflow runs `node scripts/verify-release.mjs --release`.
+It anonymously downloads the live endpoint, NSIS installer and `.sig`, requires
+matching platform aliases/version/tag URLs, bounds response sizes and permits only
+HTTPS redirects. The Rust helper simulates a 0.1.1 client using the real updater
+to discover the live release, verifies the actual NSIS bytes with the production
+public key, and rejects altered bytes and a forged version. It never runs the
+installer. You can run the same command locally (omit `--release` to use debug tests).
+Temporary downloads are deleted afterward. This establishes public delivery and
+signature compatibility; passive NSIS/UAC/restart still needs a Windows device.

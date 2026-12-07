@@ -12,7 +12,11 @@ fn manifest(origin: &str, signature: &str) -> serde_json::Value {
     json!({"version":"9.9.9","notes":"Original synthetic fixture","platforms":{"windows-x86_64":{"url":format!("{origin}/update.exe"),"signature":signature.trim()}}})
 }
 fn app() -> tauri::App<tauri::test::MockRuntime> {
+    app_for_version("0.1.0")
+}
+fn app_for_version(version: &str) -> tauri::App<tauri::test::MockRuntime> {
     let mut context = tauri::test::mock_context(tauri::test::noop_assets());
+    context.package_info_mut().version = version.parse().unwrap();
     context.config_mut().plugins.0.insert(
         "updater".into(),
         json!({"pubkey":PUBLIC.trim(), "requireSignedVersion":true,"dangerousInsecureTransportProtocol":true,"endpoints":["https://example.invalid/latest.json"]}),
@@ -155,7 +159,9 @@ fn verify_downloaded_release_without_installing() {
     } else {
         "windows-x86_64"
     };
-    let app = app();
+    let app = app_for_version(
+        &std::env::var("MELO_UPDATE_FROM_VERSION").unwrap_or_else(|_| "0.1.0".into()),
+    );
     let updater = app
         .updater_builder()
         .pubkey(public)
@@ -163,9 +169,9 @@ fn verify_downloaded_release_without_installing() {
         .build()
         .unwrap();
     let update = updater
-        .restore_update(manifest)
+        .restore_update(manifest.clone())
         .unwrap()
-        .expect("a newer release than the 0.1.0 test client");
+        .expect("a newer release than the simulated older client");
     assert_eq!(update.version, config["version"].as_str().unwrap());
     let bytes = std::fs::read(&installer_path).unwrap();
     assert!(bytes.len() > 1024 * 1024 && bytes.len() <= MAX_INSTALLER);
@@ -176,13 +182,48 @@ fn verify_downloaded_release_without_installing() {
     update
         .verify(&bytes)
         .expect("production public key, signed version and installer must agree");
+    let mut tampered = bytes.clone();
+    *tampered.last_mut().unwrap() ^= 1;
+    assert!(update.verify(&tampered).is_err());
+    let mut forged = manifest;
+    forged["version"] = json!("99.99.99");
+    assert!(updater
+        .restore_update(forged)
+        .unwrap()
+        .unwrap()
+        .verify(&bytes)
+        .is_err());
+    if let Ok(endpoint) = std::env::var("MELO_UPDATE_ENDPOINT") {
+        assert!(endpoint.starts_with("https://"));
+        assert!(config["plugins"]["updater"]["endpoints"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|configured| configured.as_str() == Some(&endpoint)));
+        let live = app
+            .updater_builder()
+            .pubkey(public)
+            .target(target)
+            .timeout(Duration::from_secs(30))
+            .endpoints(vec![endpoint.parse().unwrap()])
+            .unwrap()
+            .build()
+            .unwrap();
+        let discovered = tauri::async_runtime::block_on(live.check())
+            .expect("anonymous production endpoint must be readable")
+            .expect("older client must discover the published update");
+        assert_eq!(discovered.version, update.version);
+        assert_eq!(discovered.download_url, update.download_url);
+        discovered.verify(&bytes).unwrap();
+    }
     let filename = Path::new(&installer_path)
         .file_name()
         .unwrap()
         .to_string_lossy();
     assert!(update.download_url.path().ends_with(filename.as_ref()));
     println!(
-        "Verified production updater version {}, {} installer bytes; no install executed",
+        "Verified production updater {} -> {}, {} installer bytes; tamper/version forgery rejected; no install executed",
+        update.current_version,
         update.version,
         bytes.len()
     );

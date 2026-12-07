@@ -1,8 +1,8 @@
 # Third-party notices
 
-The project's own license is undecided. This file records notices for the
-third-party dependencies; it does
-not license Melo itself.
+Melo's original code and artwork are licensed under MIT; see the root `LICENSE`.
+Third-party dependencies retain their own licenses. This file records notices
+for selected bundled dependencies and data; it does not relicense them.
 
 - **ferrous-opencc 0.4.0** — apoint123, Apache License 2.0.
   <https://github.com/apoint123/ferrous-opencc>
