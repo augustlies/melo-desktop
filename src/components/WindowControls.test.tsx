@@ -1,12 +1,12 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { controlWindow } from '../lib/ipc'
+import { controlWindow, prepareWindowDecoration } from '../lib/ipc'
 import { WindowControls } from './WindowControls'
 
-vi.mock('../lib/ipc', () => ({ isDesktop: () => true, controlWindow: vi.fn() }))
+vi.mock('../lib/ipc', () => ({ isDesktop: () => true, controlWindow: vi.fn(), prepareWindowDecoration: vi.fn() }))
 
 describe('native window controls', () => {
-  beforeEach(() => vi.mocked(controlWindow).mockReset())
+  beforeEach(() => { vi.mocked(controlWindow).mockReset(); vi.mocked(prepareWindowDecoration).mockResolvedValue('existing') })
 
   it('dispatches minimize, maximize and close through the IPC boundary', () => {
     render(<WindowControls />)
@@ -35,4 +35,11 @@ describe('native window controls', () => {
     await waitFor(() => expect(controlWindow).toHaveBeenCalledTimes(2))
     expect(screen.queryByRole('status')).not.toBeInTheDocument()
   })
+})
+
+it('replaces duplicate React buttons with measured native controls after successful Windows activation', async () => {
+  vi.mocked(prepareWindowDecoration).mockResolvedValue('custom')
+  const { container } = render(<WindowControls />)
+  await waitFor(() => expect(screen.queryByRole('button', { name: '切换窗口最大化' })).not.toBeInTheDocument())
+  expect(container.querySelector('.native-window-clearance')).toBeInTheDocument()
 })

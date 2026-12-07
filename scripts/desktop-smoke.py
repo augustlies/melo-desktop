@@ -4,6 +4,8 @@
 import os
 import json
 import math
+import re
+from urllib.parse import urlparse, unquote
 import struct
 import wave
 from pathlib import Path
@@ -29,6 +31,79 @@ def eventually(check, description, seconds=15):
             pass
         time.sleep(0.1)
     raise AssertionError(description)
+
+
+def mpris_call(method, *args):
+    return command('gdbus', 'call', '--session', '--dest', 'org.mpris.MediaPlayer2.Melo',
+                   '--object-path', '/org/mpris/MediaPlayer2', '--method', method, '--', *args)
+
+
+def mpris_property(name):
+    return mpris_call('org.freedesktop.DBus.Properties.Get', 'org.mpris.MediaPlayer2.Player', name)
+
+
+def media_acceptance(database, window):
+    def position():
+        return int(re.search(r'int64 (\d+)', mpris_property('Position')).group(1))
+    def key(action, *args):
+        mpris_call('org.mpris.MediaPlayer2.Player.' + action, *args)
+    def status(expected):
+        return expected in mpris_property('PlaybackStatus')
+    def converted_metadata():
+        metadata = mpris_property('Metadata')
+        if 'Native Radio' not in metadata or '.png' not in metadata:
+            return None
+        uri = re.search(r"mpris:artUrl.*?<'([^']+)'", metadata).group(1)
+        picture = Path(unquote(urlparse(uri).path)).read_bytes()
+        return metadata if picture[:8] == b'\x89PNG\r\n\x1a\n' and struct.unpack('>II', picture[16:24]) == (128, 128) else None
+    metadata = eventually(converted_metadata, 'MPRIS did not publish track metadata and converted local PNG')
+    assert 'Native Artist' in metadata and 'Synthetic acceptance' in metadata
+    assert '45000000' in metadata
+    art_uri = re.search(r"mpris:artUrl.*?<'([^']+)'", metadata).group(1)
+    art = Path(unquote(urlparse(art_uri).path))
+    picture = art.read_bytes()
+    assert picture[:8] == b'\x89PNG\r\n\x1a\n'
+    assert struct.unpack('>II', picture[16:24]) == (128, 128)
+    assert art.parent == database.parent / 'artwork/media'
+    with sqlite3.connect(database) as connection:
+        assert connection.execute('SELECT COUNT(*) FROM tracks WHERE cover_local_png=?', (str(art),)).fetchone()[0] >= 1
+    eventually(lambda: position() > 500000 and status('Playing'), 'MPRIS position did not advance before Pause')
+    key('Pause')
+    eventually(lambda: status('Paused'), 'OS Pause did not pause CPAL')
+    time.sleep(0.4)
+    paused = position()
+    assert paused >= 500000, 'Pause rewound a previously advanced clock'
+    time.sleep(0.5)
+    assert position() == paused, 'MPRIS position moved while paused'
+    key('SetPosition', '/', '12000000')
+    eventually(lambda: position() == 12000000, 'MPRIS absolute seek did not reach engine')
+    key('Seek', '-5000000')
+    eventually(lambda: position() == 7000000, 'MPRIS backwards seek did not reach engine')
+    key('PlayPause')
+    eventually(lambda: status('Playing'), 'OS PlayPause did not resume')
+    eventually(lambda: position() > 7200000, 'OS position did not advance with actual CPAL output')
+    previous_title = re.search(r"xesam:title.*?<'([^']+)'", mpris_property('Metadata')).group(1)
+    key('Next')
+    def switched():
+        value = mpris_property('Metadata')
+        return value if 'Native Radio' in value and previous_title not in value and status('Playing') else None
+    eventually(switched, 'OS Next did not switch the real queue')
+    key('Previous')
+    eventually(lambda: previous_title in mpris_property('Metadata') and status('Playing'), 'OS Previous did not restore the prior queue item')
+    key('Stop')
+    eventually(lambda: status('Stopped'), 'OS Stop did not stop engine')
+    key('Play')
+    eventually(lambda: status('Playing'), 'OS Play could not restart stopped selection')
+    eventually(lambda: position() > 500000, 'Restarted output did not advance')
+    evidence = {'source': 'real Linux Tauri + souvlaki use_zbus + private D-Bus/PulseAudio',
+                'metadata': {'title': previous_title, 'album': 'Synthetic acceptance', 'durationUs': 45000000},
+                'artwork': {'input': 'original synthetic lossless WebP', 'output': 'local PNG', 'size': [128,128]},
+                'pausedPositionUs': paused,
+                'passed': ['metadata', 'PNG magic/dimensions', 'pause freezes position', 'absolute seek', 'backwards seek',
+                           'PlayPause', 'actual position advances', 'Next', 'Previous', 'Stop', 'Play after Stop']}
+    Path('docs/screenshots/p2-media-mpris.json').write_text(json.dumps(evidence, indent=2) + '\n')
+    command('scrot', '--overwrite', '--focused', 'docs/screenshots/p2-media-playing-native.png')
+    print('PASS: real MPRIS metadata/local WebP-to-PNG, pause/position, absolute/relative seek, toggle, next/previous, stop/restart', flush=True)
 
 
 def geometry(window):
@@ -263,6 +338,7 @@ def main():
                     audio.setsampwidth(2)
                     audio.setframerate(48000)
                     audio.writeframes(b''.join(struct.pack('<h', int(4000 * math.sin(2 * math.pi * 440 * frame / 48000))) for frame in range(48000 * 45)))
+                tone.with_suffix('.webp').write_bytes(Path('src-tauri/tests/fixtures/media-cover.webp').read_bytes())
                 tone.with_suffix('.elrc').write_text('[00:00.00]<00:00.00>把光<00:01.00>留在<00:02.00>此刻<00:04.00>\n[00:05.00]<00:05.00>让旋律<00:06.50>慢慢经过<00:09.00>\n[00:10.00]<00:10.00>窗外的风<00:12.00>轻轻说<00:14.00>\n[00:15.00]<00:15.00>下一首<00:17.00>也陪着我<00:19.00>\n', encoding='utf-8')
                 with sqlite3.connect(database) as connection:
                     # Exclude the earlier metadata-only CSV rows: this phase must stay offline.
@@ -300,6 +376,7 @@ def main():
                         return connection.execute("SELECT COUNT(*) FROM play_events WHERE end_reason='playing' AND played_ms>=500").fetchone()[0] >= 1
                 eventually(next_track_is_playing, 'Next local recommendation did not publish a durable playing checkpoint')
                 command('scrot', '--overwrite', '--focused', 'docs/screenshots/p1-recommendations-playing-native.png')
+                media_acceptance(database, window)
                 # Full metadata portability through actual GTK save/open and restart.
                 # Keep the recorder paused so the exported checkpoint is a stable fixture.
                 command('xdotool', 'mousemove', '--sync', str(box['X'] + 795), str(box['Y'] + box['HEIGHT'] - 75), 'click', '1')

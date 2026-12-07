@@ -3,6 +3,7 @@ use super::{
     output::{AudioOutput, OutputError},
 };
 use std::{
+    cell::Cell,
     path::PathBuf,
     sync::{
         atomic::{AtomicU64, Ordering},
@@ -273,6 +274,7 @@ struct Engine<O, F> {
     start_frame: usize,
     submitted_frames: u64,
     last_position_report: Instant,
+    position_floor: Cell<u64>,
 }
 impl<O: PlaybackOutput, F: Fn() -> Result<O, OutputError>> Engine<O, F> {
     fn new(factory: F, events: Sender<PlayerNotification>) -> Self {
@@ -286,6 +288,7 @@ impl<O: PlaybackOutput, F: Fn() -> Result<O, OutputError>> Engine<O, F> {
             start_frame: 0,
             submitted_frames: 0,
             last_position_report: Instant::now(),
+            position_floor: Cell::new(0),
         }
     }
     fn emit(&self, event: PlayerEvent) {
@@ -317,6 +320,7 @@ impl<O: PlaybackOutput, F: Fn() -> Result<O, OutputError>> Engine<O, F> {
         self.request_id = request_id;
         self.decoded = None;
         self.start_frame = 0;
+        self.position_floor.set(0);
         if let Err(error) = result {
             self.fail(error.to_string());
         }
@@ -349,6 +353,8 @@ impl<O: PlaybackOutput, F: Fn() -> Result<O, OutputError>> Engine<O, F> {
                     self.start_frame = (position as u128 * audio.sample_rate as u128 / 1000)
                         .min((audio.samples.len() / audio.channels as usize) as u128)
                         as usize;
+                    self.position_floor
+                        .set(self.start_frame as u64 * 1000 / audio.sample_rate as u64);
                     self.flush()?;
                     // Drop backend buffers too, so pre-seek audio cannot replay.
                     self.output = None;
@@ -364,6 +370,7 @@ impl<O: PlaybackOutput, F: Fn() -> Result<O, OutputError>> Engine<O, F> {
                 self.flush()?;
                 self.output = None;
                 self.start_frame = 0;
+                self.position_floor.set(0);
                 self.decoded = None;
                 self.emit(PlayerEvent::PositionMs(0));
                 self.emit(PlayerEvent::Playing(false));
@@ -381,7 +388,15 @@ impl<O: PlaybackOutput, F: Fn() -> Result<O, OutputError>> Engine<O, F> {
             } else {
                 0
             };
-            self.emit(PlayerEvent::PositionMs(base + played_ms));
+            // Backend latency predictions may increase around Pause/device callbacks.
+            // A consumed-frame clock can only move backward on explicit Seek/Load.
+            let duration = audio.samples.len() as u64 * 1000
+                / (audio.sample_rate as u64 * audio.channels as u64);
+            let position = (base + played_ms)
+                .max(self.position_floor.get())
+                .min(duration);
+            self.position_floor.set(position);
+            self.emit(PlayerEvent::PositionMs(position));
         }
         Ok(())
     }
@@ -552,6 +567,36 @@ mod tests {
         engine.reset(12);
         assert_eq!(output.queued_samples().unwrap(), 0);
         assert!(engine.decoded.is_none());
+    }
+    #[test]
+    fn latency_reestimate_cannot_rewind_pause_but_explicit_backward_seek_can() {
+        let output = TestOutput(Arc::default());
+        let (events, receiver) = mpsc::channel();
+        let mut engine = Engine::new(|| Ok(output.clone()), events);
+        engine.reset(10);
+        engine.decoded = Some(audio());
+        engine.control(PlayerCommand::Play);
+        engine.pump();
+        output.consume();
+        engine.report_position().unwrap();
+        let first = engine.position_floor.get();
+        assert!(first > 0);
+        // Model a backend revising its still-pending tail upward at Pause.
+        output.0.lock().unwrap().queue.extend(vec![0.0; 4096]);
+        engine.control(PlayerCommand::Pause);
+        assert_eq!(engine.position_floor.get(), first);
+        engine.control(PlayerCommand::SeekMs(0));
+        assert_eq!(engine.position_floor.get(), 0);
+        let positions: Vec<_> = receiver
+            .try_iter()
+            .filter_map(|n| match n.event {
+                PlayerEvent::PositionMs(p) => Some(p),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(positions, [first, first, 0]);
+        engine.reset(11);
+        assert_eq!(engine.position_floor.get(), 0);
     }
     #[test]
     fn rational_resampling_drains_last_frame_without_looping() {

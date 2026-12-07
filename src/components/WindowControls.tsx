@@ -1,13 +1,21 @@
 import { useLanguage } from '../lib/useLanguage'
-import { useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Maximize, Minus, X } from 'lucide-react'
 import { GlassAction } from './glass/GlassSurface'
-import { controlWindow, isDesktop, type WindowAction } from '../lib/ipc'
+import { controlWindow, isDesktop, prepareWindowDecoration, type WindowAction } from '../lib/ipc'
 
 export function WindowControls({ solid = false }: { solid?: boolean }) {
   const { t } = useLanguage()
   const [error, setError] = useState(false)
   const operation = useRef(0)
+  const [nativeControls, setNativeControls] = useState(false)
+  useEffect(() => {
+    let disposed = false
+    void prepareWindowDecoration().then(mode => {
+      if (!disposed) setNativeControls(mode === 'custom' || mode === 'native')
+    }).catch(() => { if (!disposed) setError(true) })
+    return () => { disposed = true }
+  }, [])
 
   async function run(action: WindowAction) {
     const current = ++operation.current
@@ -19,6 +27,7 @@ export function WindowControls({ solid = false }: { solid?: boolean }) {
     }
   }
 
+  if (nativeControls) return <span className="native-window-clearance" aria-hidden="true" />
   return <div className="window-controls" aria-label={t("窗口控制")}>
     {error && <span className="window-error" role="status">{t("窗口操作失败，请重试")}</span>}
     <GlassAction solid={solid} aria-label={t("最小化窗口")} disabled={!isDesktop()} onClick={() => void run('minimize')}><Minus size={15} /></GlassAction>

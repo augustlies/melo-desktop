@@ -35,7 +35,7 @@ pnpm exec playwright install --with-deps chromium
 pnpm test:e2e   # Production preview, keyboard/fallback tests and screenshots
 pnpm test:audio # Private PulseAudio null sink + recorded PCM; needs pulseaudio/pulseaudio-utils
 pnpm test:vault # Linux: private D-Bus + GNOME keyring; needs gnome-keyring and dbus
-pnpm test:desktop # Linux: Xvfb, D-Bus, Openbox, xdotool, xprop, xwininfo, scrot, PulseAudio
+pnpm test:desktop # Linux: Xvfb, D-Bus, Openbox, xdotool, xprop, xwininfo, scrot, gdbus, PulseAudio
 ```
 
 `test:desktop` launches `pnpm tauri dev` in a dedicated display and D-Bus session, uses a temporary app data directory, checks drag/maximize/minimize/close with real pointer events, and inspects the initialized SQLite schema/WAL. It also generates a real 21/9 recommendation queue from synthetic temporary metadata and checks playback/skip history through a private PulseAudio null sink. Physical audio output is not verified. Browser and Linux native screenshots are stored under [docs/screenshots](docs/screenshots/).
@@ -145,3 +145,13 @@ Click a timed line to seek. Translation remains separate; plain lyrics receive n
 联网查询为单槽，查询间隔至少 3 秒，未命中暂存 10 分钟；HTTP 超时 6 秒、响应上限 1 MiB、禁跳转。只有 YTM 末级读取 YTM Cookie，按域、路径与过期时间筛选后仅发往固定 YouTube HTTPS API；其余来源与离线读取不依赖密钥环。歌词缓存仍随原有完整 JSON 备份保存，不改变 schema 4。
 
 Online lookups use a single slot, a three-second interval and a ten-minute negative cache. HTTP requests time out after six seconds, cap responses at 1 MiB and reject redirects. Only the final YTM tier reads YTM credentials; cookies retain domain/path/expiry scope and go only to fixed YouTube HTTPS API endpoints. Other providers and offline reading do not depend on the vault. Lyrics cache remains part of the existing schema-4 JSON backup.
+
+系统媒体控制 / System media integration（P2.3）:
+
+原生应用通过 souvlaki 0.9.3 接入 Linux MPRIS2 / Windows SMTC，展示歌名、艺人、专辑、实际解码时长和低频播放进度；支持系统播放/暂停/切歌/停止/Seek，以及 Linux Raise/Quit。事件带当前 load ID，沿用前端队列与原生播放线程，暂停期间不推进时钟。封面工作线程优先同名 PNG/JPEG/WebP，再读本地内嵌图片、已有安全缓存或受限 HTTPS 平台封面；统一生成不超过 512px 的本地 PNG。没有封面时使用应用图标，不冒充真实专辑图。转换/下载有大小和超时限制，不读账号凭据；系统媒体只获得本地文件。
+
+The native app uses souvlaki 0.9.3 for Linux MPRIS2 and Windows SMTC metadata, actual duration/position and tagged transport/queue events. An independent worker converts local sidecars, embedded raster artwork or bounded platform HTTPS thumbnails into local PNGs (up to 512px); missing covers use the app icon. No credential access or signed audio URLs are involved. `pnpm test:desktop` calls real MPRIS over its private D-Bus, checks pause/seek/queue/stop/restart against real CPAL output, and verifies the converted WebP fixture's PNG bytes and dimensions.
+
+Windows-only tauri-plugin-decoration 3.0.5 owns measured Snap Layout controls, starts hidden with native decorations, activates after frontend mount, and restores/reveals a native frame on failure. A ten-second startup watchdog also reveals the window if hydration fails. Linux retains its verified custom controls. A vendored MIT package changes only its incompatible Linux GTK manifest pin; see `src-tauri/vendor/PATCHES.md`. Windows 10/11 lock screen/SMTC artwork, Snap hover and 100/125/150/200% mixed-DPI monitor moves remain **pending owner verification**; cross-compilation and CI builds do not establish those hardware checks.
+
+Windows 装饰插件只在主窗口获得能力；YTM 远端登录窗口不使用该能力。真实锁屏/媒体浮窗、Snap Layout 和多 DPI 尚待主人实机验证。

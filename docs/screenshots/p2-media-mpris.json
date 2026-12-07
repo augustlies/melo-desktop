@@ -1,0 +1,30 @@
+{
+  "source": "real Linux Tauri + souvlaki use_zbus + private D-Bus/PulseAudio",
+  "metadata": {
+    "title": "Native Radio 42",
+    "album": "Synthetic acceptance",
+    "durationUs": 45000000
+  },
+  "artwork": {
+    "input": "original synthetic lossless WebP",
+    "output": "local PNG",
+    "size": [
+      128,
+      128
+    ]
+  },
+  "pausedPositionUs": 533000,
+  "passed": [
+    "metadata",
+    "PNG magic/dimensions",
+    "pause freezes position",
+    "absolute seek",
+    "backwards seek",
+    "PlayPause",
+    "actual position advances",
+    "Next",
+    "Previous",
+    "Stop",
+    "Play after Stop"
+  ]
+}

@@ -262,3 +262,14 @@ export interface LyricsResult { lyrics: Lyrics | null; diagnostics: string[] }
 export function lookupLyrics(id: string, online = false): Promise<LibraryResponse<LyricsResult>> {
   return invoke('lyrics_lookup', { requestId: ++requestSequence, id, online })
 }
+
+export interface MediaControl { loadId: number; action: 'play' | 'pause' | 'toggle' | 'next' | 'previous' | 'stop' | 'seek'; positionMs: number | null }
+export async function onMediaControl(callback: (event: MediaControl) => void): Promise<UnlistenFn | null> {
+  if (!isDesktop()) return null
+  return listen<MediaControl>('media:control', ({ payload }) => callback(payload))
+}
+/** Windows plugin owns native hit testing, measured DPI geometry and fallback controls. */
+export async function prepareWindowDecoration(): Promise<'custom' | 'native' | 'existing'> {
+  if (!isDesktop()) return 'existing'
+  return invoke('window_decoration_ready')
+}

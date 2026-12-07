@@ -27,8 +27,11 @@ export function usePlayer() {
   const loadId = useRef(0)
   const autoPlay = useRef(true)
   const ready = useRef(false)
+  const stopped = useRef(false)
   const eventsReady = useRef<Promise<unknown>>(Promise.resolve())
   const onFinished = useRef<() => void>(() => {})
+  const onSkip = useRef<(direction: number) => void>(() => {})
+  const mediaControl = useRef<(event: ipc.MediaControl) => void>(() => {})
   const mounted = useRef(false)
   const transport = useRef(0)
   const activeTrack = useRef<PlayableTrack | null>(null)
@@ -60,8 +63,11 @@ export function usePlayer() {
     mounted.current = true
     let disposed = false
     let unlisten: (() => void) | null = null
-    eventsReady.current = ipc.onPlayerEvent(event => {
-      if (disposed || event.requestId !== loadId.current) return
+    let unlistenMedia: (() => void) | null = null
+    const mediaReady = ipc.onMediaControl(event => { if (!disposed) mediaControl.current(event) })
+      .then(dispose => { if (disposed) dispose?.(); else unlistenMedia = dispose })
+    const playerReady = ipc.onPlayerEvent(event => {
+      if (disposed || event.requestId !== loadId.current || stopped.current) return
       if (event.type === 'ready') {
         ready.current = true
         clock.current.durationMs = event.payload.durationMs
@@ -80,14 +86,16 @@ export function usePlayer() {
       }
     }).then(dispose => { if (disposed) dispose?.(); else unlisten = dispose })
       .catch(cause => { if (!disposed) setError(String(cause)); throw cause })
+    eventsReady.current = Promise.all([playerReady, mediaReady])
     // Attach a rejection handler immediately, even before the first selection.
     void eventsReady.current.catch(() => {})
-    return () => { disposed = true; mounted.current = false; unlisten?.(); intent.current++ }
+    return () => { disposed = true; mounted.current = false; unlisten?.(); unlistenMedia?.(); intent.current++ }
     // The listener reads refs and never captures the selected track.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 
   async function select(track: PlayableTrack, fallback = false) {
+    stopped.current = false
     activeTrack.current = track
     if (!fallback) excluded.current = []
     sourceId.current = null
@@ -153,5 +161,20 @@ export function usePlayer() {
     anchor(positionMs)
     if (ipc.isDesktop()) void command(() => ipc.seek(positionMs))
   }
-  return { current, playing, loading, error, clock, select, toggle, seek, onFinished }
+  mediaControl.current = event => {
+    if (event.loadId !== loadId.current || !activeTrack.current) return
+    if (event.action === 'next' || event.action === 'previous') { onSkip.current(event.action === 'next' ? 1 : -1); return }
+    if (event.action === 'seek') { if (ready.current && event.positionMs !== null) seek(event.positionMs); return }
+    if (event.action === 'stop') {
+      stopped.current = true
+      autoPlay.current = false; ready.current = false
+      anchor(0, false); setPlaying(false); setLoading(false)
+      void command(ipc.stop); return
+    }
+    const desired = event.action === 'toggle' ? (loading ? !autoPlay.current : !clock.current.playing) : event.action === 'play'
+    if (loading) { autoPlay.current = desired; return }
+    if (!ready.current) { if (desired) void select(activeTrack.current); return }
+    if (desired !== clock.current.playing) void command(desired ? ipc.play : ipc.pause)
+  }
+  return { current, playing, loading, error, clock, select, toggle, seek, onFinished, onSkip }
 }

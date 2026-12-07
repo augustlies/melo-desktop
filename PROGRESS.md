@@ -1,8 +1,20 @@
 # 施工进度 / Handoff
 
-Status: IN PROGRESS — P0.1/P0.2、P1.5、P2.1 与 P2.2 已完成 Linux/浏览器自动化验收。P1.1–P1.4 实现和隔离自动化已完成；物理音频、Windows 安装/硬件与真实账号/远端覆盖继续待主人验证。下一项 P2.3 系统媒体会话、PNG 封面与 Windows 窗口集成。
+Status: IN PROGRESS — P0.1/P0.2、P1.5、P2.1 与 P2.2 已完成 Linux/浏览器自动化验收。P1.1–P1.4 实现和隔离自动化已完成；物理音频、Windows 安装/硬件与真实账号/远端覆盖继续待主人验证。P2.3 系统媒体会话、PNG 封面与 Windows 窗口集成已实现并通过 Linux 自动化；Windows 实机仍待验证。下一项 P2.4 音频 DSP/无缝与扩展。
 
 
+
+## 本轮完成（2026-12-07，北京时间：P2.3 系统媒体会话、PNG 封面与 Windows Snap）
+- 开工读取 TASK、PROGRESS、AGENTS 和 RESEARCH 5.1–5.4，确认上一代码 CI 47743751702 三项全绿，按交接推进 P2.3。沿用已安装 Glisse skill 的导入/浮动效果/无障碍边界；没有子代理、付费接口、真实凭据/音乐、其他 /root/work 服务、GPL 播放器源码或仓库公开操作。
+- 锁定 `souvlaki 0.9.3`，关闭默认 D-Bus feature、启用纯 Rust `use_zbus`。`media/mod.rs` 独立 channel/线程发布 SMTC/MPRIS 歌名、艺人、专辑、实际 Ready 解码时长、低频 Position 与真实 Playing 状态。Windows 从 main 原生 HWND 初始化，在独立 COM apartment 使用媒体对象；主窗口不可用则降级，不阻塞音频。系统媒体键带当前 load ID，经 `ipc.ts` 单一边界使用同一播放/暂停/队列/Seek 逻辑，支持 Raise/Quit；不接受 OS OpenUri 任意地址。前后切换/异步元数据拒绝旧 ID；Stop 后忽略迟到 Ready，保留 OS Play 重播能力。没有新增 React 高频时钟。
+- `media/artwork.rs` 单独工作线程串行转换并合并等待中的快速选择：同名 PNG/JPEG/WebP → Lofty 内嵌图片 → 安全本地缓存 → 有限平台 HTTPS 缩略图（YouTube canonical video ID 可派生公开缩略图）。网络禁跳转、不读 vault/不带 Cookie，连接 3 秒/总时限 6 秒/8 MiB，只有固定平台域后缀。只解码 PNG/JPEG/WebP、限制 8192px/64MiB，最长边 512px 且不放大小图，像素哈希文件名、临时文件原子写 PNG。SMTC/MPRIS 只接本地文件，缺图用应用图标；Windows 适配 souvlaki 直接剥 file:// 的路径语义，Linux 使用转义 URI。`cover_local_png` 使用已有字段，不迁移 DB，不改 JSON v1/schema 4；备份仍无音频/图片字节。缓存路径拒绝越界/符号链接，缺失可从源重建。
+- Windows-only `tauri-plugin-decoration 3.0.5` 按官方生命周期接入：平台配置启用原生框体但隐藏启动，main 前端挂载后激活原生 Snap 控件，成功后替换 React 重复按钮并使用插件测量的 DPI clearance；失败恢复原生装饰并始终 show，10 秒 startup watchdog 防前端失败后永久隐藏。仅 main 获得 `decoration:default`，YTM 登录无此能力。Linux 保留已验证的自绘控件，不强启尚未认证的插件 Linux 路径。顶栏保留触控 app-region，按钮/表单排除拖拽。
+- 上游 decoration 3.0.5 的 Linux GTK **=0.18.2** 与当前 Tauri 2.13/rfd 0.18 的 GTK **0.19** 有 links 冲突，即使 Windows 条件依赖也不能解析。以 MIT 合法 vendoring 保留原始 Rust/JS/CSS，实现未修改；仅 manifest 改 GTK pin → 0.19 以通过解析，实际只编译 Windows 插件，详见 `src-tauri/vendor/PATCHES.md`。仍为单个应用包、无 workspace。新增 image 0.25.9 只开 PNG/JPEG/WebP，没有 FFmpeg/C++ 或 openssl-sys；两项 MIT 许可与 Apache 选项已记录并打包。
+- `pnpm build`、**39 Vitest / 17 Chromium tests**、fmt、Clippy -D warnings、**108 Rust tests** 全通过；3 个既有音频/keyring helper 按规矩 ignored。新增测试验证旧 ID、未 Ready 不假播放、相对/绝对 Seek 饱和与溢出、未知 OS URI 拒绝、暂停 loading 意图、队列键、Stop 后迟到事件/重播；图片测试包含真正 WebP→PNG、像素哈希缓存幂等、尺寸/格式/字节限制、真实 MP3 内嵌 PNG、sidecar 优先和删缓存重建。Windows MSVC `PATH=/root/.local/bin:$PATH cargo xwin check --all-targets` 通过；upstream 插件有两处新 Rust 的 Atomic::fetch_update deprecated 警告，未修改其源代码，Linux Clippy 无警告。Vite 既有 >500kB chunk 提示仍在。
+- `pnpm test:desktop` 已完整通过：独占 Xvfb/Openbox/D-Bus/PulseAudio，真实推荐 **21/9**、**2,994 ms / manual_skip / rec_safe**、实际 CPAL 管线；通过 gdbus 访问真实 `org.mpris.MediaPlayer2.Melo`，逐项断言元数据/45秒时长、MPRIS 本地 PNG magic/128×128/SQLite 缓存路径、暂停冻结、12秒绝对 Seek、-5秒相对 Seek、PlayPause 和进度推进、Next/Previous、Stop/Play 重启。证据 `docs/screenshots/p2-media-mpris.json` 和 `p2-media-playing-native.png`；截图已目视检查，显示实际应用播放态，不伪称 OS 浮窗截图。驱动原始合成 WebP 放临时 WAV 旁，不使用真实专辑。之后真实歌词 ELRC、GTK JSON 导出/确认→删除 SQLite→重启逐字段恢复 **11 表**，2,000 首真实导入/虚拟滚动仍全通过。
+- 最终复核在真实 MPRIS 中发现 CPAL 暂停时后端延迟重估可能让已推进的位置退回 0；在引擎增加每个 load 的消费位置下界，仅显式 Seek/Load/Stop 重置，保留向后 Seek。新增确定性延迟重估回归，且原生驱动要求暂停前已推进 >500ms、暂停后不得回退，最终暂停位置 **533,000μs**，随后稳定不变。`pnpm test:audio` 已实际复跑四格式播放/暂停/Seek/结束录音通过：**57,606 non-silent samples / RMS 0.1380**。
+- 验收开发中发现并修正：缩略图 API 会放大小图（改为仅缩小）、测试误读异步占位图（等待原始转换尺寸）、gdbus 负数参数需 `--`。没有降低断言来跳过真实 OS/引擎路径。Linux portal 缺 PipeWire/远端登录窗口销毁的既有 WebKit session 诊断仍可见，测试音频始终使用私有 PulseAudio。Linux `pnpm tauri build` 成功生成 deb **91.62 MiB** / rpm **91.63 MiB**。本轮 Chromium 2,000 首仍为 **20 DOM 行 / 126,000px / 440px**，p50 17.5ms、p95 36.6ms、120帧3次>50ms、滚动0帧提前恢复光学；只是本机本次负载采样，不是 Windows FPS 证据。
+- **P2.3 保持未勾选**：实现/隔离 Linux 自动化已完成，真实 Windows 10/11 锁屏与 SMTC PNG、Snap 悬停最大化/异常恢复、100/125/150/200% 与混合 DPI 显示器移动、物理媒体键仍 **待主人实机验证**。远程构建不替代硬件验收。**下一块按 P2.4 先做 ReplayGain/EBU R128、rubato 和有界预解码 gapless**，再接 rustypipe/BotGuard/yt-dlp 回退、OpenSubsonic/HTTP/plugin 和元数据同步；维持 schema/备份显式升级规则。提交/推送与本轮 CI 结果在下方补录。
 
 ## 本轮完成（2026-12-07，北京时间：P2.2 歌词级联与独立逐词时钟）
 - 开工先读 TASK、PROGRESS、AGENTS、RESEARCH 5.1–5.4 / 2.2，并确认上一轮 [CI 47740693456](https://github.com/augustlies/melo-desktop/actions/runs/47740693456) Frontend/Linux/Windows 全绿。按交接完成下一整项 P2.2；遵守已安装 Glisse skill 的组件/无障碍边界及 owner 的干净近黑/白底要求。没有使用子代理、真实凭据/用户音乐、付费接口、其他 /root/work 服务或 GPL/AGPL 播放器/歌词组件源码。
@@ -238,6 +250,6 @@ Status: IN PROGRESS — P0.1/P0.2、P1.5、P2.1 与 P2.2 已完成 Linux/浏览�
 
 ## 下一轮
 1. 最高优先级 02:24 液态玻璃与 10:28「去灰雾」反馈已经处理，见 clean-*.png。保持近黑/白底、鲜艳无遮挡封面、小范围角落 HCT 光晕和清透浮动玻璃，不要恢复整屏 blur/渐变罩层或半透明内容面板。P0.3 剩余 live YTM/哔哩哔哩验证需要账号/上游允许，物理声卡与 Windows 实机需主人验证，按 AGENTS.md 不阻塞后续代码建设。
-2. P1.1–P1.4 实现和隔离自动化已完成（见最新轮记录），真实账号/Windows/远端延迟待主人验证。**P1.5 已完成并勾选**：完整 JSON/CSV/M3U8、原生 GTK 保存/读取确认、删除 SQLite 后重启逐字段恢复 schema 4 全 11 表，详见最新轮。**P2.1 已完成**：持久化固定/排序、HCT worker、2,000 首原生导入与浏览器虚拟滚动、三层隔离/滚动降级及简中/英文。**P2.2 已完成**：歌词四级级联实现、独立词时钟、Rust/Profiler/Chromium/native 证据详见最新轮；真实上游覆盖与 Windows 待主人验证。下一块按顺序推进 **P2.3** 系统媒体会话、PNG 封面与 Windows 窗口集成。
+2. P1.1–P1.4 实现和隔离自动化已完成（见最新轮记录），真实账号/Windows/远端延迟待主人验证。**P1.5 已完成并勾选**：完整 JSON/CSV/M3U8、原生 GTK 保存/读取确认、删除 SQLite 后重启逐字段恢复 schema 4 全 11 表，详见最新轮。**P2.1 已完成**：持久化固定/排序、HCT worker、2,000 首原生导入与浏览器虚拟滚动、三层隔离/滚动降级及简中/英文。**P2.2 已完成**：歌词四级级联实现、独立词时钟、Rust/Profiler/Chromium/native 证据详见最新轮；真实上游覆盖与 Windows 待主人验证。**P2.3 实现/自动化已完成**，Windows SMTC/Snap/多 DPI 待主人验证；下一块按顺序推进 **P2.4** 音频 DSP/rubato/gapless，再做 provider/sync 扩展。
 3. P0.3 后续专项：做真实 Tauri UI 文件选择→点播的端到端验收（本轮已有 frontend session 测试 + 独立生产 CPAL 录音）；逐步替换整轨下载/解码为渐进有界管线，持续维护 load ID 和取消语义。WebM DiscardPadding、rubato 和更精确设备时钟属于 P2 音频打磨，勿把当前基础帧映射当作完成。
 4. P2.1 的实现、Linux 与浏览器证据见最新轮；Windows 硬件帧率/观感待验证，不能把 headless p50/p95 当作稳定 60 FPS。P2.2 已有独立歌词页及标注来源的 browser/native 截图，不能把合成歌词证据当作真实上游覆盖验收。Windows Snap Layout/多 DPI、WASAPI 继续待主人实机验证。

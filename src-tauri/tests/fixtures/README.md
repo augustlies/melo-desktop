@@ -8,3 +8,9 @@ Tests check sample rate, channel separation, signal energy, decoding bounds,
 and FLAC/MP3/Ogg Opus/WebM Opus durations. Symphonia MKV 0.6.1 does not propagate
 DiscardPadding into its packets, so WebM currently retains up to one packet
 of trailing padding; precise WebM gapless trimming remains P2 work.
+
+`media-cover.webp` is an original 128×128 geometric blue/orange/teal illustration,
+created with Pillow's raster drawing primitives and lossless WebP encoder. No
+third-party album art is included. Rust tests verify WebP-to-PNG dimensions,
+local sidecar/embedded precedence and bounded decoding; native acceptance places
+it next to a disposable synthetic WAV and checks the real MPRIS PNG file.

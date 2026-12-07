@@ -72,6 +72,7 @@ export default function App() {
     else void stop().catch(cause => setLocalError(String(cause)))
   }
   player.onFinished.current = () => skip(1, true)
+  player.onSkip.current = direction => skip(direction)
   useEffect(() => () => { searchOperation.current++; importOperation.current++ }, [])
 
   async function importLocal() {

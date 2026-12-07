@@ -116,3 +116,11 @@ html[data-perf='low'] .artwork-atmosphere {display:none;}
 @property --palette-accent { syntax:'<color>';inherits:true;initial-value:#bdcbbd; }
 .app-shell { transition:--palette-dark 800ms ease,--palette-light 800ms ease,--palette-surface 800ms ease,--palette-accent 800ms ease; }
 html[data-perf='low'] .app-shell { transition:none; }
+
+/* Windows decoration plugin measures the actual native Snap hit area at each DPI. */
+:root { --tauri-plugin-decoration-titlebar-height: 70px; --tauri-plugin-decoration-z-index: 60; }
+.native-window-clearance { width: var(--tauri-plugin-decoration-right-clearance, 174px); flex-shrink: 0; }
+[data-tauri-plugin-decoration-root] [data-tauri-decoration-control] { color: #fafcfb; }
+:root:has(.app-shell[data-theme="light"]) [data-tauri-plugin-decoration-root] [data-tauri-decoration-control] { color: #101813; }
+*[data-tauri-drag-region] { app-region: drag; }
+.top-actions, button, input { app-region: no-drag; }

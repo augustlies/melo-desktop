@@ -42,6 +42,12 @@ ferrous-opencc = { version = "=0.4.0", default-features = false, features = ["t2
 keyring = { version = "=3.6.3", default-features = false, features = ["sync-secret-service", "crypto-rust", "windows-native", "apple-native"] }
 roxmltree = "=0.21.2"
 lofty = "=0.25.5"
+souvlaki = { version = "=0.9.3", default-features = false, features = ["use_zbus"] }
+image = { version = "=0.25.9", default-features = false, features = ["png", "jpeg", "webp"] }
+
+[target.'cfg(windows)'.dependencies]
+tauri-plugin-decoration = "=3.0.5"
+windows-sys = { version = "0.61", features = ["Win32_System_Com"] }
 
 [features]
 default = ["custom-protocol"]
@@ -55,3 +61,8 @@ overflow-checks = false
 
 [profile.test.package.opus-decoder]
 overflow-checks = false
+
+# Upstream 3.0.5 pins GTK 0.18, conflicting with Tauri 2.13 / rfd 0.18.
+# Only its Windows implementation is built; see vendor/PATCHES.md.
+[patch.crates-io]
+tauri-plugin-decoration = { path = "vendor/tauri-plugin-decoration" }

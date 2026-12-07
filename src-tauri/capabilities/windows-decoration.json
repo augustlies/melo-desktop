@@ -1,0 +1,13 @@
+{
+  "identifier": "windows-decoration",
+  "description": "Main window only native Windows Snap Layout controls",
+  "windows": [
+    "main"
+  ],
+  "platforms": [
+    "windows"
+  ],
+  "permissions": [
+    "decoration:default"
+  ]
+}

@@ -1,7 +1,7 @@
 # Third-party notices
 
 The project's own license is undecided. This file records notices for the
-Chinese normalization dictionaries and lyrics parsing dependencies; it does
+third-party dependencies; it does
 not license Melo itself.
 
 - **ferrous-opencc 0.4.0** — apoint123, Apache License 2.0.
@@ -23,3 +23,14 @@ The Apache License 2.0 text is included in
 Lyrics timeline parsers and the DOM renderer are original Melo code. AMLL is
 accessed only as a user-triggered remote data source; no AGPL/GPL lyric-renderer
 or reference-player source, and no provider lyrics archive, is bundled.
+
+- **souvlaki 0.9.3** — Aldo Acevedo and contributors, MIT.
+  <https://github.com/Sinono3/souvlaki>; license: [souvlaki-MIT.txt](licenses/souvlaki-MIT.txt).
+- **image 0.25.9** — image-rs contributors, MIT OR Apache-2.0 (Apache-2.0 option used).
+  <https://github.com/image-rs/image>; PNG/JPEG/WebP features only, no native codec/FFmpeg dependency.
+- **tauri-plugin-decoration 3.0.5** — Siddharth / oovz, MIT.
+  <https://github.com/oovz/tauri-plugin-decoration>; license: [tauri-plugin-decoration-MIT.txt](licenses/tauri-plugin-decoration-MIT.txt).
+  Vendored upstream implementation is enabled only on Windows. The sole local manifest
+  patch updates its Linux GTK dependency pin to resolve the Tauri 2.13 dependency graph;
+  details: `src-tauri/vendor/PATCHES.md`. It is a dependency of the single Tauri package,
+  not a workspace or an additional application crate.

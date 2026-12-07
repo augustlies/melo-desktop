@@ -5,16 +5,18 @@ import { usePlayer, type PlayableTrack } from './usePlayer'
 
 vi.mock('./ipc', () => ({
   isDesktop: () => true,
-  onPlayerEvent: vi.fn(), beginLoad: vi.fn(), stop: vi.fn(), play: vi.fn(), pause: vi.fn(), seek: vi.fn(),
+  onPlayerEvent: vi.fn(), onMediaControl: vi.fn(), beginLoad: vi.fn(), stop: vi.fn(), play: vi.fn(), pause: vi.fn(), seek: vi.fn(),
   searchYtDlp: vi.fn(), resolveYtDlpAudio: vi.fn(), registerPlaybackTrack: vi.fn(), resolveLibraryTrack: vi.fn(),
 }))
 let listener: Parameters<typeof ipc.onPlayerEvent>[0]
+let mediaListener: Parameters<typeof ipc.onMediaControl>[0]
 const ack = { requestId: 1, accepted: true, error: null }
 const track: PlayableTrack = { key: 'one', path: '/music/one.flac', title: 'One', artist: 'Artist', art: 'art-sunset' }
 const stream = { url: 'https://cdn.example/audio', headers: { Referer: 'https://www.bilibili.com/' }, formatId: '251', extension: 'webm', audioCodec: 'opus', durationMs: 10000 }
 
 beforeEach(() => {
   vi.resetAllMocks()
+  vi.mocked(ipc.onMediaControl).mockImplementation(async callback => { mediaListener = callback; return vi.fn<() => void>() })
   vi.mocked(ipc.onPlayerEvent).mockImplementation(async callback => { listener = callback; return vi.fn<() => void>() })
   vi.mocked(ipc.registerPlaybackTrack).mockResolvedValue({ requestId: 1, data: { id: 'adopted', title: 'One', artist: 'Artist', album: null, isrc: null, loved: false, durationMs: 10000, matchStatus: 'matched' } })
   vi.mocked(ipc.beginLoad).mockReturnValue({ requestId: 20, result: Promise.resolve(ack) })
@@ -118,4 +120,36 @@ it('keeps a pause request during source fallback and does not retry output-devic
   act(() => listener({ requestId: 30, type: 'error', payload: 'no default output device' }))
   expect(result.current.error).toContain('no default output device')
   expect(ipc.resolveLibraryTrack).toHaveBeenCalledTimes(2)
+})
+
+it('routes tagged OS transport/queue keys, rejects stale keys, and preserves pause during loading', async () => {
+  const { result } = renderHook(usePlayer)
+  const skip = vi.fn<(direction: number) => void>()
+  result.current.onSkip.current = skip
+  await act(async () => result.current.select(track))
+  act(() => mediaListener({ loadId: 19, action: 'next', positionMs: null }))
+  expect(skip).not.toHaveBeenCalled()
+  act(() => mediaListener({ loadId: 20, action: 'pause', positionMs: null }))
+  act(() => listener({ requestId: 20, type: 'ready', payload: { durationMs: 10000 } }))
+  expect(ipc.play).not.toHaveBeenCalled()
+  act(() => mediaListener({ loadId: 20, action: 'play', positionMs: null }))
+  await waitFor(() => expect(ipc.play).toHaveBeenCalledOnce())
+  act(() => listener({ requestId: 20, type: 'playing', payload: true }))
+  act(() => mediaListener({ loadId: 20, action: 'play', positionMs: null }))
+  expect(ipc.play).toHaveBeenCalledOnce()
+  act(() => mediaListener({ loadId: 20, action: 'toggle', positionMs: null }))
+  await waitFor(() => expect(ipc.pause).toHaveBeenCalledOnce())
+  act(() => mediaListener({ loadId: 20, action: 'seek', positionMs: 7000 }))
+  await waitFor(() => expect(ipc.seek).toHaveBeenCalledWith(7000))
+  act(() => mediaListener({ loadId: 20, action: 'next', positionMs: null }))
+  act(() => mediaListener({ loadId: 20, action: 'previous', positionMs: null }))
+  expect(skip.mock.calls).toEqual([[1], [-1]])
+  act(() => mediaListener({ loadId: 20, action: 'stop', positionMs: null }))
+  expect(result.current.playing).toBe(false)
+  expect(result.current.clock.current.positionMs).toBe(0)
+  act(() => listener({ requestId: 20, type: 'ready', payload: { durationMs: 10000 } }))
+  act(() => listener({ requestId: 20, type: 'playing', payload: true }))
+  expect(result.current.playing).toBe(false)
+  act(() => mediaListener({ loadId: 20, action: 'play', positionMs: null }))
+  await waitFor(() => expect(ipc.beginLoad).toHaveBeenCalledTimes(2))
 })

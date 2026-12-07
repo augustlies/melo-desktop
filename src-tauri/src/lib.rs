@@ -3,6 +3,7 @@ pub mod auth;
 mod commands;
 mod db;
 mod lyrics;
+mod media;
 mod recs;
 mod sources;
 
@@ -23,6 +24,7 @@ struct DatabaseLease {
 struct AppState {
     player: Mutex<PlayerHandle>,
     history: recs::history::HistoryHandle,
+    media: media::Handle,
 }
 
 #[tauri::command]
@@ -164,6 +166,11 @@ fn player_load(
     path: String,
     context: Option<recs::history::Context>,
 ) -> PlayerAck {
+    state.media.send(media::Message::Begin {
+        id: request_id,
+        track: context.as_ref().map(|c| c.track_id.clone()),
+        audio: Some(PathBuf::from(&path)),
+    });
     if let Some(context) = context {
         state
             .history
@@ -208,6 +215,11 @@ fn player_load_url(
     headers: Option<std::collections::BTreeMap<String, String>>,
     context: Option<recs::history::Context>,
 ) -> PlayerAck {
+    state.media.send(media::Message::Begin {
+        id: request_id,
+        track: context.as_ref().map(|c| c.track_id.clone()),
+        audio: None,
+    });
     if let Some(context) = context {
         state
             .history
@@ -242,6 +254,7 @@ fn player_seek(
 
 #[tauri::command]
 fn player_stop(state: tauri::State<'_, Arc<AppState>>, request_id: u64) -> PlayerAck {
+    state.media.send(media::Message::Clear);
     state
         .history
         .send(recs::history::Message::End("manual_skip"));
@@ -258,6 +271,9 @@ fn forward_player_events(app: tauri::AppHandle, state: Arc<AppState>) {
                 .ok()
                 .and_then(|player| player.try_event().ok());
             if let Some(event) = event {
+                state
+                    .media
+                    .send(media::Message::Event(event.request_id, event.event.clone()));
                 state.history.send(recs::history::Message::Event(
                     event.request_id,
                     event.event.clone(),
@@ -270,7 +286,10 @@ fn forward_player_events(app: tauri::AppHandle, state: Arc<AppState>) {
 }
 
 pub fn run() {
-    tauri::Builder::default()
+    let builder = tauri::Builder::default();
+    #[cfg(windows)]
+    let builder = builder.plugin(tauri_plugin_decoration::init());
+    builder
         .plugin(tauri_plugin_shell::init())
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
@@ -306,10 +325,22 @@ pub fn run() {
 
             let state = Arc::new(AppState {
                 player: Mutex::new(PlayerHandle::spawn()),
+                media: media::Handle::spawn(app.handle().clone(), database_path.clone()),
                 history: recs::history::HistoryHandle::spawn(database_path),
             });
             app.manage(Arc::clone(&state));
             forward_player_events(app.handle().clone(), state);
+            #[cfg(windows)]
+            if let Some(window) = app.get_webview_window("main") {
+                tauri::async_runtime::spawn(async move {
+                    tokio::time::sleep(Duration::from_secs(10)).await;
+                    if !window.is_visible().unwrap_or(true) {
+                        use tauri_plugin_decoration::WebviewWindowExt;
+                        let _ = window.restore_decoration().await;
+                        let _ = window.show();
+                    }
+                });
+            }
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
@@ -335,6 +366,7 @@ pub fn run() {
             commands::recs::recommendations_dj,
             commands::recs::recommendations_dj_context,
             app_status,
+            window_decoration_ready,
             player_load,
             player_load_url,
             player_play,
@@ -356,7 +388,38 @@ pub fn run() {
         .expect("error while building Melo")
         .run(|app, event| {
             if matches!(event, tauri::RunEvent::Exit) {
+                app.state::<Arc<AppState>>()
+                    .media
+                    .send(media::Message::Shutdown);
                 app.state::<Arc<AppState>>().history.shutdown();
             }
         });
+}
+
+/// Main-window-only decoration activation; failed activation restores a usable native frame.
+#[tauri::command]
+async fn window_decoration_ready(window: tauri::WebviewWindow) -> Result<&'static str, String> {
+    if window.label() != "main" {
+        return Err("Unsupported decoration window".into());
+    }
+    #[cfg(windows)]
+    {
+        use tauri_plugin_decoration::WebviewWindowExt;
+        let mode = if window.activate_decoration().await.is_ok() {
+            Ok("custom")
+        } else {
+            window
+                .restore_decoration()
+                .await
+                .map(|_| "native")
+                .map_err(|_| "Native window restoration failed".to_string())
+        };
+        // Even failed restoration must reveal the window; React keeps its own controls on error.
+        window.show().map_err(|_| "Window reveal failed")?;
+        mode
+    }
+    #[cfg(not(windows))]
+    {
+        Ok("existing")
+    }
 }
