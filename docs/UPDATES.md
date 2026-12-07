@@ -34,6 +34,10 @@ immutable matching `v*` tag, then builds/signs NSIS and publishes the installer,
 starting another workflow (GITHUB_TOKEN pushes do not do that). The ordinary CI
 Windows job also signs and uploads its installer/signature. Rerunning a release is
 safe only at the tagged commit; it refuses to move an existing tag to new code.
+The version job pins the tag before building. Release creation uses the default
+branch as `releaseCommitish`; GitHub ignores that hint for an existing tag. This
+avoids submitting a stale SHA target after main advances during a long build,
+which can require a workflow-write permission unavailable to GITHUB_TOKEN.
 
 The owner made the repository public on 2026-12-07. The configured endpoint is
 `https://github.com/augustlies/melo-desktop/releases/latest/download/latest.json`;

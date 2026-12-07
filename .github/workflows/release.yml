@@ -65,6 +65,11 @@ jobs:
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
         with:
           tagName: ${{ needs.version.outputs.tag }}
+          # The version job already pinned this immutable tag to github.sha.
+          # Use the default-branch hint for release creation: newer CI-only
+          # pushes during the build can make a SHA target require workflows:write.
+          # GitHub ignores this hint for the existing tag; it never moves the tag.
+          releaseCommitish: main
           releaseName: 'Melo ${{ needs.version.outputs.tag }}'
           releaseBody: 'Windows 10/11 x64 installer with bundled yt-dlp and Deno. Signed automatic updates from 0.1.1 and later: restart when the app reports the update is ready. Original Melo code and artwork are MIT licensed. Windows hardware installation/audio verification is pending; see README and PROGRESS.md.'
           releaseDraft: false

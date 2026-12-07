@@ -22,6 +22,12 @@ Status: IN PROGRESS — P0.1/P0.2、P1.5、P2.1 与 P2.2 已完成 Linux/浏览�
 - `4ec16f2` 的远端 CI **47783266151**：Frontend/Linux 全绿，Windows **四个 updater 单测全部通过**，证明固定 fixture 字节修复有效。Windows 全量剩余两项是旧曲库 `<3s` 计时断言（千曲 **3.4377s**；同轮 SQLite 恢复/大量迁移等并发运行，总单测34.4s），不是验签回归。把 Windows 单元套件改为 `--test-threads=1`，让原有冷初始化/导入计时不和整套重I/O/DSP测试争用共享 runner；**不改3秒门槛、不删或忽略任何测试、不动生产导入逻辑**。本地按同样单线程命令复验，随后追加测试专用提交；05b0444 已创建的 v0.1.2 tag 保持不可移动。
 
 
+- 0.1.2 Release run **47784727592** 在 Windows 构建/签名均成功后，GitHub `createRelease` 返回 **403 Resource not accessible by integration**，不是编译或密钥错误；两 job 日志均显示 `Contents: write`。核对官方 tauri-action 的 MIT 源码/API契约：它默认向 createRelease 传 `target_commitish=context.sha`；此时 main 已从打包提交05b0444前进到测试专用47c80d0。修正为 **releaseCommitish: main**，前置 version job 仍先把不可移动tag钉在待发布提交，GitHub对已存在tag忽略该hint；避免旧SHA目标触发额外 workflow-write 权限，不添加PAT、不放宽仓库全局权限、不移动v0.1.2。为发布流程修复统一再增补丁到 **0.1.3**；v0.1.2保留原tag但未创建Release，不假称成功。新发布结果待补录。
+
+
+- 0.1.2 代码的 CI **47784727550 已三项全绿**（Frontend / Linux / Windows NSIS），验证 Git 属性/原生modal/生产模块均正常；单线程47c80d0的CI仍待Windows收尾。0.1.3发布修复本地再次通过 **129 Rust / 45 Vitest / 2 Node tests、Clippy -D warnings、pnpm build**，`pnpm tauri build` 成功产出 **deb 92.48 MiB / rpm 92.49 MiB**。真实 .1.2→.1.3 的变更只有版本/发布hint和文档，应用运行代码不变；19 Chromium/完整native证据见前条，后续 .1.3 CI还会完整执行浏览器/音频/vault/native。Windows MSVC all-targets xwin检查通过，只有既有 vendored decoration 的两条fetch_update弃用warning。
+
+
 ## 本轮完成（2026-12-07，北京时间：14:24 自动更新优先 + P2.4 自建源）
 - 开工先读 TASK、PROGRESS、AGENTS 与 RESEARCH 第五章，确认上一音频提交 CI **47753231082** 全绿，随后 autosave CI **47762810134** 也全绿。按交接先做独立的 OpenSubsonic/HTTP，施工中检测到 TASK 新增 **14:24 自动更新**最高优先级要求，立即并入本轮。已读并沿用 Glisse skill/现有 wrapper；没有子代理、GPL 播放器源码、付费接口、真实用户音乐或其他服务操作。版本统一递增为 **0.1.1**，P2.4 整项和 STATUS: DONE 继续不勾选。
 - 自动更新锁定 **tauri-plugin-updater 2.14.1**（只开 rustls，不开默认 TLS/zip）与 **process 2.4.0**。`updates.rs` 保存独立 `updates.json` 偏好，原子写入；一个后台操作槽和 revision fence 阻止重复检查/下载与关闭后迟到的 Ready。App 级 hook 启动与每 **6 小时**检查；外观设置里可关闭或立即检查。准备完成只显示小提示“新版本已准备好，重启更新”，显式点击才安装；不在下载完成时中断音乐。所有 invoke 仍只在 ipc.ts。
