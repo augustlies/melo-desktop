@@ -3,6 +3,8 @@ import { act, renderHook, waitFor } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import * as ipc from './ipc'
 import { usePlayer, type PlayableTrack } from './usePlayer'
+import { usePlaybackMemory } from './usePlaybackMemory'
+import { playbackMemoryKey } from './playbackMemory'
 
 vi.mock('./ipc', () => ({
   isDesktop: () => true,
@@ -209,4 +211,131 @@ it('rearms predecode when a one-track queue loops to the same music identity', a
   expect(ipc.beginQueueNext).toHaveBeenCalledTimes(2)
   expect(ipc.beginQueueNext).toHaveBeenLastCalledWith(25, track)
   expect(ipc.beginLoad).toHaveBeenCalledTimes(1)
+})
+
+it('restores paused without loading, lets offline seek change the resume target, then seeks before playing', async () => {
+  const { result } = renderHook(() => usePlayer({ version: 1, current: { ...track, durationMs: 10000 }, queue: [track], positionMs: 3000 }))
+  expect(result.current.restored).toBe(true)
+  expect(result.current.playing).toBe(false)
+  expect(result.current.clock.current.positionMs).toBe(3000)
+  expect(ipc.stop).not.toHaveBeenCalled()
+  expect(ipc.beginLoad).not.toHaveBeenCalled()
+  act(() => result.current.seek(4500))
+  expect(ipc.seek).not.toHaveBeenCalled()
+  act(() => result.current.toggle())
+  await waitFor(() => expect(ipc.beginLoad).toHaveBeenCalledOnce())
+  expect(ipc.seek).not.toHaveBeenCalled()
+  await act(async () => listener({ requestId: 20, type: 'ready', payload: { durationMs: 10000 } }))
+  expect(ipc.seek).toHaveBeenCalledWith(4500)
+  expect(ipc.play).toHaveBeenCalledOnce()
+  expect(vi.mocked(ipc.seek).mock.invocationCallOrder[0]).toBeLessThan(vi.mocked(ipc.play).mock.invocationCallOrder[0])
+  expect(result.current.restored).toBe(false)
+})
+
+it('fences delayed resume seek acknowledgement after a newer selection and keeps pause intent during seek', async () => {
+  let finishSeek!: (value: ipc.PlayerAck) => void
+  vi.mocked(ipc.seek).mockImplementationOnce(() => new Promise(resolve => { finishSeek = resolve }))
+  const { result } = renderHook(() => usePlayer({ version: 1, current: { ...track, durationMs: 10000 }, queue: [], positionMs: 3000 }))
+  act(() => result.current.toggle())
+  await waitFor(() => expect(ipc.beginLoad).toHaveBeenCalledOnce())
+  act(() => listener({ requestId: 20, type: 'ready', payload: { durationMs: 10000 } }))
+  act(() => result.current.toggle())
+  await act(async () => finishSeek(ack))
+  expect(ipc.play).not.toHaveBeenCalled()
+  act(() => result.current.toggle())
+  await waitFor(() => expect(ipc.play).toHaveBeenCalledOnce())
+
+  vi.mocked(ipc.play).mockClear()
+  vi.mocked(ipc.seek).mockImplementationOnce(() => new Promise(resolve => { finishSeek = resolve }))
+  await act(async () => result.current.select(track, false, 2000))
+  act(() => listener({ requestId: 20, type: 'ready', payload: { durationMs: 10000 } }))
+  vi.mocked(ipc.beginLoad).mockReturnValue({ requestId: 30, result: Promise.resolve(ack) })
+  await act(async () => result.current.select({ ...track, key: 'new' }))
+  await act(async () => finishSeek(ack))
+  expect(ipc.play).not.toHaveBeenCalled()
+  expect(result.current.current?.key).toBe('new')
+  expect(result.current.loading).toBe(true)
+})
+
+it('keeps resume position across decode fallback and retries failed restore without automatic network loops', async () => {
+  vi.mocked(ipc.resolveLibraryTrack).mockResolvedValueOnce({ requestId: 1, data: { sourceId: 7, path: '/old.flac', stream: null } })
+    .mockResolvedValue({ requestId: 2, data: { sourceId: 8, path: '/new.flac', stream: null } })
+  const saved = { ...track, libraryId: 'logical', durationMs: 10000 }
+  const { result } = renderHook(() => usePlayer({ version: 1, current: saved, queue: [], positionMs: 3000 }))
+  act(() => result.current.toggle())
+  await waitFor(() => expect(ipc.beginLoad).toHaveBeenCalledOnce())
+  act(() => listener({ requestId: 20, type: 'error', payload: 'missing old file' }))
+  await waitFor(() => expect(ipc.beginLoad).toHaveBeenCalledTimes(2))
+  await act(async () => listener({ requestId: 20, type: 'ready', payload: { durationMs: 10000 } }))
+  expect(ipc.seek).toHaveBeenLastCalledWith(3000)
+  act(() => listener({ requestId: 20, type: 'error', payload: 'output device' }))
+  expect(ipc.resolveLibraryTrack).toHaveBeenCalledTimes(2)
+  act(() => result.current.retrySelection())
+  await waitFor(() => expect(ipc.resolveLibraryTrack).toHaveBeenCalledTimes(3))
+  await act(async () => listener({ requestId: 20, type: 'ready', payload: { durationMs: 2000 } }))
+  expect(result.current.clock.current.positionMs).toBe(0)
+  expect(ipc.seek).toHaveBeenCalledTimes(1)
+})
+
+it('checkpoints explicit seeks, pauses and pagehide without rendering the playback clock, and clears memory on opt-out', async () => {
+  const queue = [{ ...track, durationMs: 10000 }]
+  const { result, unmount } = renderHook(() => {
+    const player = usePlayer()
+    const memory = usePlaybackMemory(player, queue)
+    return { player, memory }
+  })
+  await act(async () => result.current.player.select(queue[0]))
+  await act(async () => listener({ requestId: 20, type: 'ready', payload: { durationMs: 10000 } }))
+  act(() => result.current.player.seek(3210))
+  expect(JSON.parse(localStorage.getItem(playbackMemoryKey)!).positionMs).toBe(3210)
+  act(() => listener({ requestId: 20, type: 'positionMs', payload: 4567 }))
+  act(() => window.dispatchEvent(new Event('pagehide')))
+  expect(JSON.parse(localStorage.getItem(playbackMemoryKey)!).positionMs).toBe(4567)
+  act(() => result.current.memory.change(false))
+  expect(localStorage.getItem(playbackMemoryKey)).toBeNull()
+  act(() => window.dispatchEvent(new Event('pagehide')))
+  unmount()
+  expect(localStorage.getItem(playbackMemoryKey)).toBeNull()
+})
+
+it('refuses Play after a failed resume seek and keeps the target for an explicit retry', async () => {
+  vi.mocked(ipc.seek).mockResolvedValueOnce({ ...ack, accepted: false, error: 'seek rejected' })
+  const { result, unmount } = renderHook(() => usePlayer({ version: 1, current: { ...track, durationMs: 10000 }, queue: [], positionMs: 3000 }))
+  act(() => result.current.toggle())
+  await waitFor(() => expect(ipc.beginLoad).toHaveBeenCalledOnce())
+  await act(async () => listener({ requestId: 20, type: 'ready', payload: { durationMs: 10000 } }))
+  expect(result.current.error).toContain('seek rejected')
+  expect(result.current.playing).toBe(false)
+  expect(ipc.play).not.toHaveBeenCalled()
+  let finishSeek!: (value: ipc.PlayerAck) => void
+  vi.mocked(ipc.seek).mockImplementationOnce(() => new Promise(resolve => { finishSeek = resolve }))
+  act(() => result.current.retrySelection())
+  await waitFor(() => expect(ipc.beginLoad).toHaveBeenCalledTimes(2))
+  act(() => listener({ requestId: 20, type: 'ready', payload: { durationMs: 10000 } }))
+  expect(ipc.seek).toHaveBeenLastCalledWith(3000)
+  unmount()
+  await act(async () => finishSeek(ack))
+  expect(ipc.play).not.toHaveBeenCalled()
+})
+
+it('saves low-frequency clock checkpoints without any React updates', async () => {
+  const queue = [{ ...track, durationMs: 10000 }]
+  let renders = 0
+  vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] })
+  try {
+    const { result, unmount } = renderHook(() => {
+      renders++
+      const player = usePlayer({ version: 1, current: queue[0], queue, positionMs: 2000 })
+      usePlaybackMemory(player, queue)
+      return player
+    })
+    await act(async () => {})
+    const initialRenders = renders
+    result.current.clock.current.positionMs = 5678
+    act(() => vi.advanceTimersByTime(5000))
+    expect(JSON.parse(localStorage.getItem(playbackMemoryKey)!).positionMs).toBe(5678)
+    expect(renders).toBe(initialRenders)
+    unmount()
+    expect(vi.getTimerCount()).toBe(0)
+  } finally { vi.useRealTimers() }
 })

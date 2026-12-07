@@ -138,6 +138,9 @@ html[data-perf='low'] .app-shell { transition:none; }
 .audio-volume-heading {display:flex;align-items:baseline;justify-content:space-between;gap:16px;margin:8px 0 12px;}
 .audio-volume-heading strong {font-size:14px;font-weight:500;}
 .audio-volume-heading span {font-size:11px;color:var(--muted);}
+.playback-memory-setting {display:flex;align-items:center;gap:12px;margin:18px 0 24px;font-size:14px;cursor:pointer;}
+.playback-memory-setting input {width:17px;height:17px;accent-color:var(--text);}
+.playback-memory-setting small {display:block;color:var(--muted);font-size:12px;margin-top:5px;}
 .volume-expanded {gap:14px;margin-bottom:26px;}
 .volume-expanded .volume-slider {width:auto;flex:1;}
 .volume-expanded output {min-width:54px;text-align:right;font-size:12px;font-variant-numeric:tabular-nums;}

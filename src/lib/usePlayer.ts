@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import * as ipc from './ipc'
+import { clampPosition, type PlaybackMemory } from './playbackMemory'
 
 export interface PlayableTrack {
   key: string
@@ -17,12 +18,13 @@ export interface PlayableTrack {
 }
 export interface PlaybackClock { positionMs: number; at: number; playing: boolean; durationMs: number }
 
-export function usePlayer() {
-  const [current, setCurrent] = useState<PlayableTrack | null>(null)
-  const [playing, setPlaying] = useState(!ipc.isDesktop())
+export function usePlayer(initial: PlaybackMemory | null = null) {
+  const [current, setCurrent] = useState<PlayableTrack | null>(initial?.current || null)
+  const [restored, setRestored] = useState(!!initial)
+  const [playing, setPlaying] = useState(!initial && !ipc.isDesktop())
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
-  const clock = useRef<PlaybackClock>({ positionMs: 0, at: performance.now(), playing: !ipc.isDesktop(), durationMs: 237_000 })
+  const clock = useRef<PlaybackClock>({ positionMs: initial?.positionMs || 0, at: performance.now(), playing: !initial && !ipc.isDesktop(), durationMs: initial?.current.durationMs ?? 237_000 })
   const intent = useRef(0)
   const loadId = useRef(0)
   const autoPlay = useRef(true)
@@ -31,10 +33,12 @@ export function usePlayer() {
   const eventsReady = useRef<Promise<unknown>>(Promise.resolve())
   const onFinished = useRef<() => void>(() => {})
   const onSkip = useRef<(direction: number) => void>(() => {})
+  const onCheckpoint = useRef<() => void>(() => {})
   const mediaControl = useRef<(event: ipc.MediaControl) => void>(() => {})
   const mounted = useRef(false)
   const transport = useRef(0)
-  const activeTrack = useRef<PlayableTrack | null>(null)
+  const activeTrack = useRef<PlayableTrack | null>(initial?.current || null)
+  const resumePosition = useRef(initial?.positionMs || 0)
   const excluded = useRef<number[]>([])
   const sourceId = useRef<number | null>(null)
   const queued = useRef<{ id: number; afterId: number; track: PlayableTrack } | null>(null)
@@ -85,13 +89,33 @@ export function usePlayer() {
         const transitioning = ready.current && clock.current.playing
         ready.current = true
         clock.current.durationMs = event.payload.durationMs
-        if (!transitioning) anchor(0, false)
-        setLoading(false)
-        if (autoPlay.current && !transitioning) void command(ipc.play)
+        if (transitioning) { setLoading(false); return }
+        const resume = clampPosition(resumePosition.current, event.payload.durationMs)
+        anchor(resume, false)
+        if (resume > 0) {
+          const operation = intent.current
+          const session = loadId.current
+          // Seek is enqueued before Play: no beginning-of-track PCM can leak.
+          void (async () => {
+            try {
+              const ack = await ipc.seek(resume)
+              if (!mounted.current || stopped.current || operation !== intent.current || session !== loadId.current) return
+              if (!ack.accepted) throw new Error(ack.error || '播放命令未能执行')
+              setLoading(false)
+              if (autoPlay.current) void command(ipc.play)
+            } catch (cause) {
+              if (mounted.current && operation === intent.current) { setLoading(false); setError(String(cause)); autoPlay.current = false }
+            }
+          })()
+        } else {
+          setLoading(false)
+          if (autoPlay.current) void command(ipc.play)
+        }
       } else if (event.type === 'positionMs') {
         anchor(event.payload)
       } else if (event.type === 'playing') {
         anchor(position(), event.payload); setPlaying(event.payload)
+        if (!event.payload) onCheckpoint.current()
       } else if (event.type === 'finished') {
         anchor(clock.current.durationMs, false); setPlaying(false); onFinished.current()
       } else if (event.type === 'error') {
@@ -109,18 +133,18 @@ export function usePlayer() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 
-  async function select(track: PlayableTrack, fallback = false) {
+  async function select(track: PlayableTrack, fallback = false, startMs = 0) {
     stopped.current = false
     queued.current = null
     activeTrack.current = track
     if (!fallback) excluded.current = []
     sourceId.current = null
     const operation = ++intent.current
-    if (!fallback) autoPlay.current = true
+    if (!fallback) { autoPlay.current = true; resumePosition.current = startMs }
     ready.current = false; loadId.current = 0
-    setCurrent(track); setError(null); setLoading(ipc.isDesktop()); setPlaying(false)
-    clock.current = { positionMs: 0, at: performance.now(), durationMs: track.durationMs || 0, playing: false }
-    if (!ipc.isDesktop()) { setPlaying(true); anchor(0, true); return }
+    setCurrent(track); setRestored(false); setError(null); setLoading(ipc.isDesktop()); setPlaying(false)
+    clock.current = { positionMs: resumePosition.current, at: performance.now(), durationMs: track.durationMs || 0, playing: false }
+    if (!ipc.isDesktop()) { setPlaying(true); anchor(resumePosition.current, true); return }
     try {
       await eventsReady.current
       if (operation !== intent.current) return
@@ -183,13 +207,17 @@ export function usePlayer() {
     if (!current) return
     setError(null)
     if (loading) { autoPlay.current = !autoPlay.current; return }
-    if (!ready.current) { void select(current); return }
+    if (!ready.current) { void select(current, false, position()); return }
     void command(playing ? ipc.pause : ipc.play)
   }
   function seek(positionMs: number) {
+    if (!Number.isFinite(positionMs)) return
+    positionMs = Math.round(Math.max(0, Math.min(clock.current.durationMs, positionMs)))
     queued.current = null
     anchor(positionMs)
-    if (ipc.isDesktop()) void command(() => ipc.seek(positionMs))
+    resumePosition.current = positionMs
+    if (ipc.isDesktop() && ready.current) void command(() => ipc.seek(positionMs))
+    onCheckpoint.current()
   }
   mediaControl.current = event => {
     if (event.loadId !== loadId.current || !activeTrack.current) return
@@ -204,8 +232,9 @@ export function usePlayer() {
     }
     const desired = event.action === 'toggle' ? (loading ? !autoPlay.current : !clock.current.playing) : event.action === 'play'
     if (loading) { autoPlay.current = desired; return }
-    if (!ready.current) { if (desired) void select(activeTrack.current); return }
+    if (!ready.current) { if (desired) void select(activeTrack.current, false, position()); return }
     if (desired !== clock.current.playing) void command(desired ? ipc.play : ipc.pause)
   }
-  return { current, playing, loading, error, clock, select, toggle, seek, onFinished, onSkip, queueNext }
+  return { current, playing, loading, restored, error, clock, select, toggle, seek, onFinished, onSkip, onCheckpoint, queueNext,
+    retrySelection: () => { if (activeTrack.current) void select(activeTrack.current, false, position()) } }
 }

@@ -217,20 +217,24 @@ def choose_native_file(title, file):
     time.sleep(0.5)
 
 
-def saved_volume(scratch):
+def saved_preference(scratch, key):
     # Read only this driver's temporary WebKit origin storage, never user data.
     for file in Path(scratch).rglob('*'):
         if file.name != 'localstorage.sqlite3' and file.suffix != '.localstorage':
             continue
         try:
             with sqlite3.connect(file) as connection:
-                row = connection.execute("SELECT value FROM ItemTable WHERE key='melo-volume'").fetchone()
+                row = connection.execute('SELECT value FROM ItemTable WHERE key=?', (key,)).fetchone()
             if row:
                 value = row[0].decode('utf-16-le') if isinstance(row[0], bytes) else row[0]
                 return json.loads(value)
         except (sqlite3.Error, ValueError, UnicodeError):
             continue
     return None
+
+
+def saved_volume(scratch):
+    return saved_preference(scratch, 'melo-volume')
 
 
 def main():
@@ -456,6 +460,11 @@ def main():
                 # Keep the recorder paused so the exported checkpoint is a stable fixture.
                 command('xdotool', 'mousemove', str(box['X'] + 795), str(box['Y'] + box['HEIGHT'] - 75), 'click', '1')
                 time.sleep(1)
+                mpris_call('org.mpris.MediaPlayer2.Player.Pause')
+                eventually(lambda: 'Paused' in mpris_property('PlaybackStatus'), 'Memory fixture did not pause')
+                mpris_call('org.mpris.MediaPlayer2.Player.SetPosition', '/', '12000000')
+                expected_memory = eventually(lambda: saved_preference(scratch, 'melo-playback-memory') if (saved_preference(scratch, 'melo-playback-memory') or {}).get('positionMs') == 12000 else None, 'Real paused seek was not checkpointed at 12 seconds')
+                assert len(expected_memory['queue']) == 30
                 # Real lyric button -> Rust sidecar lookup -> persistent cache, with native playback paused.
                 command('xdotool', 'mousemove', str(box['X'] + 978), str(box['Y'] + box['HEIGHT'] - 63), 'click', '1')
                 def lyrics_cached():
@@ -530,6 +539,32 @@ def main():
                 time.sleep(2)
                 box = geometry(window)
                 eventually(lambda: saved_volume(scratch) == expected_volume, 'Volume or mute was lost across real native restart and library restore')
+                assert saved_preference(scratch, 'melo-playback-memory') == expected_memory, 'Paused playback memory changed across native restart'
+                with sqlite3.connect(database) as connection:
+                    old_history_count = connection.execute('SELECT COUNT(*) FROM play_events').fetchone()[0]
+                time.sleep(1)
+                with sqlite3.connect(database) as connection:
+                    assert connection.execute('SELECT COUNT(*) FROM play_events').fetchone()[0] == old_history_count, 'Restoring memory started playback/history without an explicit Play'
+                command('scrot', '--overwrite', '--focused', 'docs/screenshots/v2-memory-native-restored.png')
+                command('xdotool', 'mousemove', str(box['X'] + 795), str(box['Y'] + box['HEIGHT'] - 75), 'click', '1')
+                eventually(lambda: 'Playing' in mpris_property('PlaybackStatus') and expected_memory['current']['title'] in mpris_property('Metadata'), 'Native remembered track did not resume on explicit Play')
+                eventually(lambda: int(re.search(r'int64 (\d+)', mpris_property('Position')).group(1)) >= 12000000, 'Native resume did not seek to remembered 12 seconds')
+                def fresh_resume_history():
+                    with sqlite3.connect(database) as connection:
+                        row = connection.execute("SELECT track_id,played_ms FROM play_events ORDER BY id DESC LIMIT 1").fetchone()
+                        return row if row and row[0] == expected_memory['current']['libraryId'] and 500 <= row[1] < 5000 else None
+                fresh_history = eventually(fresh_resume_history, 'Resumed playback counted saved position as listening time')
+                mpris_call('org.mpris.MediaPlayer2.Player.Pause')
+                eventually(lambda: 'Paused' in mpris_property('PlaybackStatus'), 'Native resumed playback did not pause')
+                resumed_position = int(re.search(r'int64 (\d+)', mpris_property('Position')).group(1))
+                command('scrot', '--overwrite', '--focused', 'docs/screenshots/v2-memory-native-resumed.png')
+                Path('docs/screenshots/v2-memory-native.json').write_text(json.dumps({
+                    'source': 'real Tauri/WebKitGTK, private Xvfb/D-Bus/PulseAudio, synthetic local tracks',
+                    'restoredTitle': expected_memory['current']['title'], 'queueCount': len(expected_memory['queue']),
+                    'savedPositionMs': 12000, 'resumedPositionUs': resumed_position, 'freshPlayingMs': fresh_history[1],
+                    'pausedReopenWithoutNewHistory': True, 'metadataRestoreTablesComparedBeforePlayback': 11,
+                }, indent=2) + '\n')
+                print(f'PASS: real native restart restores 30-track queue paused at 12000ms; explicit Play resumes at {resumed_position}us with only {fresh_history[1]}ms fresh listening history', flush=True)
                 command('xdotool', 'mousemove', str(box['X'] + 85), str(box['Y'] + 258), 'click', '1')
                 time.sleep(1)
                 command('scrot', '--overwrite', '--focused', 'docs/screenshots/p1-portability-restored-native.png')

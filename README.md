@@ -20,6 +20,10 @@ Versions 0.1.1 and later check for updates at startup and every six hours. Click
 
 Adjust volume or mute directly in the playback bar; Audio settings shows the percentage. Volume and mute persist independently of loudness normalization. Moving the slider unmutes; unmuting at zero restores your last audible level. Arrow keys, Home / End, solid mode and reduced motion are supported. The native engine smooths changes after its short existing audio queue drains.
 
+播放记忆 / Resume（0.1.6）：自动记住当前曲目、队列与进度；重开默认暂停，点击播放才重新查找音源并从上次位置继续。也可先调整进度，再点播放。在「播放队列」关闭「记住播放进度与队列」会立即清除快照。每 5 秒及暂停/拖动/页面退出时保存，异常退出可能丢失最后约 5 秒；最多 2,000 首 / 1 MiB。记忆仅在这台设备，不在曲库 JSON 备份中，不含临时流地址、请求头或凭据。
+
+The current track, queue and position are remembered locally. Reopening stays paused and offline until you press Play, which resolves a fresh source and seeks before audio starts. You can adjust the position first. Disable “Remember progress and queue” in Play queue to clear the snapshot immediately. Checkpoints run every five seconds and on pause, seek or page exit; a crash can lose roughly the last five seconds. Storage is bounded to 2,000 tracks / 1 MiB and excluded from library backups; temporary stream URLs, headers and credentials are never stored.
+
 ## Screenshots / 截图
 
 ![深色首页 / Dark home](docs/screenshots/clean-home.png)

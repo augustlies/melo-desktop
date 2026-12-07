@@ -242,5 +242,8 @@ export const translations: Record<string, string> = {
   "备份完整曲库": "Back up library",
   "导出当前列表": "Export selected list",
   "选择完整 JSON 备份": "Choose complete JSON backup",
-  "未知艺人": "Unknown artist"
+  "未知艺人": "Unknown artist",
+  "已恢复，点击播放继续": "Restored · press play to continue",
+  "记住播放进度与队列": "Remember progress and queue",
+  "重开后暂停等你，点击播放接着听。": "Paused on reopen. Press play to pick up where you left off."
 }

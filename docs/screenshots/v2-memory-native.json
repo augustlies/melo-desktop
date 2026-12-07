@@ -1,0 +1,10 @@
+{
+  "source": "real Tauri/WebKitGTK, private Xvfb/D-Bus/PulseAudio, synthetic local tracks",
+  "restoredTitle": "Native Radio 02",
+  "queueCount": 30,
+  "savedPositionMs": 12000,
+  "resumedPositionUs": 12311000,
+  "freshPlayingMs": 502,
+  "pausedReopenWithoutNewHistory": true,
+  "metadataRestoreTablesComparedBeforePlayback": 11
+}
