@@ -1,0 +1,17 @@
+{
+  "source": "real Tauri/WebKitGTK, dedicated Xvfb/D-Bus/PulseAudio, temporary synthetic WAV folder",
+  "playlist": "Originals",
+  "orderedTitles": [
+    "01 - Local Original",
+    "02 - Blue Hour"
+  ],
+  "durationsMs": [
+    100,
+    200
+  ],
+  "canonicalLocalSources": 2,
+  "corruptMp3Excluded": true,
+  "recursiveNestedWavImported": true,
+  "decodedDuringDiscovery": false,
+  "liveCredentialsUsed": false
+}

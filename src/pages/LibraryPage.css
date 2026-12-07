@@ -1,4 +1,8 @@
 .library-page { padding-top: 30px; }
+.library-drop-overlay { position:fixed; inset:88px 28px 130px 248px; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:16px; border:2px dashed var(--accent); border-radius:24px; background:var(--canvas); color:var(--accent); pointer-events:none; z-index:5; padding:24px; text-align:center; }
+.library-drop-overlay strong { color:var(--text); font-size:24px; }
+.library-drop-overlay span { color:var(--muted); font-size:13px; line-height:1.7; }
+@media(max-width:1100px) { .library-drop-overlay { left:220px; right:16px; } }
 .library-import-actions { display:flex; gap:10px; flex-wrap:wrap; align-items:center; }
 .library-heading { display:flex; align-items:center; justify-content:space-between; gap:24px; margin:14px 0 26px; }
 .library-heading h1 { margin:0 0 12px; font-size:clamp(28px,3.2vw,42px); font-weight:650; letter-spacing:-1.5px;color:var(--text); }

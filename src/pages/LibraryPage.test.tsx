@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import * as ipc from '../lib/ipc'
 import { LibraryPage } from './LibraryPage'
 vi.mock('../lib/ipc', () => ({
-  isDesktop: () => true, readLibrary: vi.fn(), loveTrack: vi.fn(), choosePlaylistFile: vi.fn(), chooseLocalImportFolder: vi.fn(), beginLocalLibraryImport: vi.fn(), cancelLocalImport: vi.fn(), onLocalImportProgress: vi.fn(),
+  isDesktop: () => true, readLibrary: vi.fn(), loveTrack: vi.fn(), choosePlaylistFile: vi.fn(), chooseLocalImportFolder: vi.fn(), beginLocalLibraryImport: vi.fn(), cancelLocalImport: vi.fn(), onLocalImportProgress: vi.fn(), onNativeFileDrop: vi.fn(),
   importPlaylistFile: vi.fn(), importPlaylistUrl: vi.fn(), onMatchProgress: vi.fn(),
   beginBackgroundMatch: vi.fn(), cancelBackgroundMatch: vi.fn(), pendingRestore: vi.fn(),
 }))
@@ -11,12 +11,14 @@ const track: ipc.LibraryTrack = { id: 'one', title: 'Song', artist: 'Artist', al
 const library: ipc.LibraryData = { playlists: [{ id: 'list', name: 'Imported', platform: 'csv', count: 1, pinned: false }], tracks: [track] }
 let progress: (event: ipc.MatchProgress) => void
 let localProgress: (event: ipc.LocalImportProgress) => void
+let nativeDrop: (event: ipc.NativeFileDrop) => void
 const props = { solid: true, currentKey: '', onSelect: vi.fn(), onQueue: vi.fn(), previewTracks: [] }
 beforeEach(() => {
   vi.resetAllMocks()
   vi.mocked(ipc.pendingRestore).mockResolvedValue({ requestId: 1, data: null })
   vi.mocked(ipc.readLibrary).mockResolvedValue({ requestId: 1, data: library })
   vi.mocked(ipc.onLocalImportProgress).mockImplementation(async callback => { localProgress = callback; return vi.fn<() => void>() })
+  vi.mocked(ipc.onNativeFileDrop).mockImplementation(async callback => { nativeDrop = callback; return vi.fn<() => void>() })
   vi.mocked(ipc.onMatchProgress).mockImplementation(async callback => { progress = callback; return vi.fn<() => void>() })
   vi.mocked(ipc.loveTrack).mockResolvedValue({ requestId: 2, data: null })
 })
@@ -132,5 +134,42 @@ it('does not start an import from a chooser that resolves after unmount', async 
   fireEvent.click(screen.getByRole('button', { name: '导入本地文件夹' }))
   view.unmount()
   await act(async () => choose('/music/Originals'))
+  expect(ipc.beginLocalLibraryImport).not.toHaveBeenCalled()
+})
+
+it('imports native dropped files and folders once, preserving playback and excluding overlapping work', async () => {
+  let finish!: (value: ipc.LibraryResponse<ipc.LocalImportSummary>) => void
+  vi.mocked(ipc.beginLocalLibraryImport).mockReturnValue({ requestId: 55, result: new Promise(resolve => { finish = resolve }) })
+  render(<LibraryPage {...props} />)
+  await screen.findByText('Song')
+  await act(async () => nativeDrop({ type: 'enter' }))
+  expect(screen.getByText('松开，带入你的音乐')).toBeVisible()
+  await act(async () => {
+    nativeDrop({ type: 'drop', paths: ['/music/蓝色 时刻', '/music/one.wav'] })
+    nativeDrop({ type: 'drop', paths: ['/music/another.wav'] })
+  })
+  expect(ipc.beginLocalLibraryImport).toHaveBeenCalledExactlyOnceWith(['/music/蓝色 时刻', '/music/one.wav'])
+  expect(ipc.chooseLocalImportFolder).not.toHaveBeenCalled()
+  expect(screen.queryByText('松开，带入你的音乐')).not.toBeInTheDocument()
+  expect(screen.getByRole('button', { name: '导入 CSV / M3U' })).toBeDisabled()
+  await act(async () => finish({ requestId: 55, data: { playlistId: 'dropped', tracks: 2, skipped: 0, warnings: [] } }))
+  expect(screen.getByText('已导入 2 首本地音乐。')).toBeVisible()
+  expect(ipc.readLibrary).toHaveBeenCalledWith('dropped')
+  expect(props.onSelect).not.toHaveBeenCalled()
+  expect(props.onQueue).not.toHaveBeenCalled()
+})
+
+it('ignores native drops while choosing a playlist and browser drops never start local imports', async () => {
+  let choose!: (file: string | null) => void
+  vi.mocked(ipc.choosePlaylistFile).mockReturnValue(new Promise(resolve => { choose = resolve }))
+  const view = render(<LibraryPage {...props} />)
+  await screen.findByText('Song')
+  fireEvent.click(screen.getByRole('button', { name: '导入 CSV / M3U' }))
+  await act(async () => nativeDrop({ type: 'drop', paths: ['/music/one.wav'] }))
+  expect(ipc.beginLocalLibraryImport).not.toHaveBeenCalled()
+  await act(async () => choose(null))
+  const drop = new Event('drop', { bubbles: true, cancelable: true })
+  fireEvent(view.container.querySelector('section')!, drop)
+  expect(drop.defaultPrevented).toBe(true)
   expect(ipc.beginLocalLibraryImport).not.toHaveBeenCalled()
 })

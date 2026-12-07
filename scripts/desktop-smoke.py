@@ -249,9 +249,9 @@ def local_folder_acceptance(database, window, box, scratch):
     command('xdotool', 'key', '--clearmodifiers', 'ctrl+a')
     command('xdotool', 'type', '--clearmodifiers', '--delay', '3', str(local_root))
     time.sleep(0.5)
-    command('xdotool', 'mousemove', str(folder_box['X'] + folder_box['WIDTH'] - 50), str(folder_box['Y'] + folder_box['HEIGHT'] - 25))
-    time.sleep(0.2)
-    command('xdotool', 'click', '1')
+    # Activate GTK's Open mnemonic while the explicit path entry has focus.
+    # This avoids window-manager frame offsets and unintentional child selection.
+    command('xdotool', 'key', '--clearmodifiers', 'alt+o')
     def local_folder_imported():
         with sqlite3.connect(database) as connection:
             return connection.execute("SELECT COUNT(*) FROM playlists p JOIN playlist_tracks pt ON pt.playlist_id=p.id JOIN tracks t ON t.id=pt.track_id WHERE p.name='Originals' AND p.origin_platform='local' AND t.title='01 - Local Original'").fetchone()[0] == 1
@@ -274,6 +274,69 @@ def local_folder_acceptance(database, window, box, scratch):
         'decodedDuringDiscovery': False, 'liveCredentialsUsed': False,
     }, ensure_ascii=False, indent=2) + '\n')
     print('PASS: native GTK folder chooser imports 2 ordered local tracks including nested WAV, canonical sources and skips corrupt MP3', flush=True)
+
+
+def local_drop_acceptance(database, window, box, scratch, env):
+    # Real Xdnd URI-list transfer from a GTK source; no JS/native-event injection.
+    root = Path(scratch) / 'Dragged 蓝色 时刻'
+    (root / 'nested').mkdir(parents=True)
+    single = Path(scratch) / 'Single Drop.wav'
+    paths = [root / 'Drop 01.wav', root / 'nested' / 'Drop 02.wav', single]
+    for index, path in enumerate(paths, 1):
+        with wave.open(str(path), 'wb') as audio:
+            audio.setnchannels(1); audio.setsampwidth(2); audio.setframerate(8000)
+            audio.writeframes(b'\0\0' * 800 * index)
+    (root / 'broken.mp3').write_bytes(b'not audio')
+    with sqlite3.connect(database) as connection:
+        history_before = connection.execute('SELECT COUNT(*) FROM play_events').fetchone()[0]
+    # Re-enter to test drops from a predictable visible Library viewport.
+    command('xdotool', 'mousemove', str(box['X'] + 85), str(box['Y'] + 166), 'click', '1')
+    time.sleep(0.5)
+    command('xdotool', 'mousemove', str(box['X'] + 85), str(box['Y'] + 258), 'click', '1')
+    time.sleep(1)
+    source = subprocess.Popen(['python3', 'scripts/native-drag-source.py', str(root), str(single), str(paths[0])], env=env, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True)
+    try:
+        def find_source():
+            if source.poll() is not None:
+                raise AssertionError('Synthetic GTK drag source failed: ' + source.stderr.read())
+            return command('xdotool', 'search', '--onlyvisible', '--name', 'Melo synthetic drag source').splitlines()[0]
+        source_window = eventually(find_source, 'Synthetic GTK drag source did not open')
+        source_box = geometry(source_window)
+        start_x, start_y = source_box['X'] + 80, source_box['Y'] + 45
+        target_x, target_y = box['X'] + 640, box['Y'] + 350
+        command('xdotool', 'mousemove', str(start_x), str(start_y), 'mousedown', '1')
+        for step in range(1, 21):
+            command('xdotool', 'mousemove', str(int(start_x + (target_x - start_x) * step / 20)), str(int(start_y + (target_y - start_y) * step / 20)))
+            time.sleep(0.04)
+        time.sleep(1)
+        command('scrot', '--overwrite', 'docs/screenshots/v2-local-drop-native-hover.png')
+        command('xdotool', 'mouseup', '1')
+
+        def dropped():
+            with sqlite3.connect(database) as connection:
+                return connection.execute("SELECT COUNT(*) FROM tracks WHERE title IN ('Drop 01','Drop 02','Single Drop')").fetchone()[0] == 3
+        eventually(dropped, 'Real native GTK file/folder drop did not import all metadata')
+        with sqlite3.connect(database) as connection:
+            rows = connection.execute("SELECT t.title,t.duration_ms FROM playlists p JOIN playlist_tracks pt ON pt.playlist_id=p.id JOIN tracks t ON t.id=pt.track_id WHERE p.origin_platform='local' AND p.name='本地音乐' ORDER BY p.created_at DESC,pt.position LIMIT 3").fetchall()
+            assert rows == [('Drop 01', 100), ('Drop 02', 200), ('Single Drop', 300)], rows
+            assert connection.execute('SELECT COUNT(*) FROM track_sources WHERE provider=\'local\' AND source_id IN (?,?,?)', tuple(str(path) for path in paths)).fetchone()[0] == 3
+            assert connection.execute('SELECT COUNT(*) FROM play_events').fetchone()[0] == history_before, 'A metadata drop started playback/history'
+            assert connection.execute("SELECT COUNT(*) FROM tracks WHERE title='broken'").fetchone()[0] == 0
+        command('xdotool', 'windowactivate', '--sync', window)
+        time.sleep(0.7)
+        command('scrot', '--overwrite', '--focused', 'docs/screenshots/v2-local-drop-native.png')
+        Path('docs/screenshots/v2-local-drop-native.json').write_text(json.dumps({
+            'source': 'real GTK Xdnd URI-list -> Tauri/WebKitGTK -> SQLite on private Xvfb/D-Bus/PulseAudio',
+            'orderedTitles': [row[0] for row in rows], 'durationsMs': [row[1] for row in rows],
+            'unicodeAndSpaceFolder': True, 'mixedFilesAndFolders': True, 'duplicatePathDeduplicated': True,
+            'canonicalLocalSources': 3, 'corruptMp3Excluded': True, 'noPlaybackOrHistoryStarted': True,
+            'liveCredentialsUsed': False,
+        }, ensure_ascii=False, indent=2) + '\n')
+        print('PASS: real GTK native drop imports mixed Unicode folder/files, deduplicates paths and preserves playback/history', flush=True)
+    finally:
+        subprocess.run(['xdotool', 'mouseup', '1'], check=False)
+        source.terminate()
+        source.wait(timeout=10)
 
 
 def saved_preference(scratch, key, parse_json=True):
@@ -355,6 +418,7 @@ def main():
                 box = geometry(window)
                 if '--local-folder-only' in sys.argv:
                     local_folder_acceptance(database, window, box, scratch)
+                    local_drop_acceptance(database, window, box, scratch, env)
                     close_native_window(window)
                     return
                 command('xdotool', 'mousemove', str(box['X'] + 1118), str(box['Y'] + 35), 'click', '1')
@@ -822,6 +886,7 @@ def main():
                 command('scrot', '--overwrite', '--focused', 'docs/screenshots/p2-library-2000-native.png')
                 print('PASS: real native 2000-track CSV import/virtual scrolling and restored Speed Dial order', flush=True)
                 local_folder_acceptance(database, window, box, scratch)
+                local_drop_acceptance(database, window, box, scratch, env)
                 close_native_window(window)
                 assert json.loads(update_preference.read_text()) == {'enabled': False}
                 print('PASS: deleted SQLite, restarted real Tauri, restored all 11 tables exactly including likes/bans/history/cooldowns/negative affinity and checkpoint', flush=True)

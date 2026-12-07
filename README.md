@@ -40,6 +40,10 @@ Open help from the top-bar keyboard button or `?`. Space plays/pauses; Left/Righ
 
 Use **Library → Import music folder** to scan local metadata recursively and create an ordered playlist. Corrupt audio is skipped; existing likes, bans and history are preserved. **Stop import** waits for the worker result, reporting success if the transaction already committed. Discovery never decodes audio or contacts online providers.
 
+拖入曲库 / Drag into Library（0.1.13）：打开曲库后，可直接从文件管理器拖入音乐文件、文件夹或二者混合；递归扫描、路径去重、进度与停止操作沿用同一导入流程。导入不会启动播放、替换队列或中断当前音乐；已有导入/文件选择器或应用弹窗打开时忽略新拖入。浏览器预览不能读取本机路径。
+
+Open **Library** and drop music files or folders from your file manager. Mixed selections, Unicode paths and nested folders use the same bounded metadata scanner, atomic import and cancellation flow. Imports preserve the current track and queue. New drops are ignored during another import, a chooser or an app dialog; browser preview cannot import native paths. Windows file-manager drag behavior remains owner verification.
+
 搜索 / Search（0.1.10）：最近 12 个成功搜索词只保存在本机，输入时筛选历史，点击记录或按 Enter 才搜索。可逐条删除、清空或关闭；关闭立即清空，链接不进入历史，搜索词也不进入曲库备份。失败保留上一组结果并支持重试；修改输入后，过时响应不会覆盖结果或写回历史。
 
 Keeps 12 successful search terms on this device. Typing filters recent searches locally; click a term or press Enter to search. Remove individual terms, clear history or turn remembering off to erase it. Links are excluded, and history stays out of library backups. Failed requests retain the previous results with retry; editing the input prevents abandoned responses from replacing results or repopulating history.
@@ -83,7 +87,7 @@ pnpm exec playwright install --with-deps chromium
 pnpm test:e2e   # Production preview, keyboard/fallback tests and screenshots
 pnpm test:audio # Private PulseAudio null sink + recorded PCM; needs pulseaudio/pulseaudio-utils
 pnpm test:vault # Linux: private D-Bus + GNOME keyring; needs gnome-keyring and dbus
-pnpm test:desktop # Linux: Xvfb, D-Bus, Openbox, xdotool, xprop, xwininfo, scrot, python3-pil, gdbus, PulseAudio
+pnpm test:desktop # Linux: Xvfb, D-Bus, Openbox, xdotool, xprop, xwininfo, scrot, python3-pil, python3-gi, GTK3, gdbus, PulseAudio
 ```
 
 `test:desktop` launches `pnpm tauri dev` in a dedicated display and D-Bus session, uses a temporary app data directory, checks drag/maximize/minimize/close with real pointer events, and inspects the initialized SQLite schema/WAL. It also generates a real 21/9 recommendation queue from synthetic temporary metadata and checks playback/skip history through a private PulseAudio null sink. Physical audio output is not verified. Browser and Linux native screenshots are stored under [docs/screenshots](docs/screenshots/).

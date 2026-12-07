@@ -1,11 +1,13 @@
 import { useLanguage } from '../lib/useLanguage'
 import { useEffect, useRef, useState } from 'react'
+import { createPortal } from 'react-dom'
 import { Download, FolderOpen, Link, Search, Upload } from 'lucide-react'
 import * as ipc from '../lib/ipc'
 import { LibraryPortability } from '../components/LibraryPortability'
 import { TrackList } from '../components/TrackList'
 import { GlassAction } from '../components/glass/GlassSurface'
 import type { PlayableTrack } from '../lib/usePlayer'
+import { useNativeFileDrop } from '../lib/useNativeFileDrop'
 import './LibraryPage.css'
 
 export function libraryPlayable(track: ipc.LibraryTrack, i = 0): PlayableTrack {
@@ -29,6 +31,7 @@ export function LibraryPage({ solid, currentKey, onSelect, onQueue, previewTrack
   const [localProgress, setLocalProgress] = useState<ipc.LocalImportProgress | null>(null)
   const [localBusy, setLocalBusy] = useState(false)
   const [localCancelling, setLocalCancelling] = useState(false)
+  const importBusy = useRef(false)
   const localOperation = useRef(0)
   const localImportId = useRef(0)
   const operation = useRef(0)
@@ -65,13 +68,17 @@ export function LibraryPage({ solid, currentKey, onSelect, onQueue, previewTrack
     const task = ipc.beginBackgroundMatch(); matchId.current = task.requestId
     try { await task.result } catch (cause) { if (mounted.current) setError(String(cause)) }
   }
-  async function importLocal() {
+  async function importLocal(paths?: string[]) {
+    if (importBusy.current) return
+    importBusy.current = true
     const id = ++localOperation.current
     setLocalProgress(null); setLocalBusy(true); setLocalCancelling(false); setError(''); setNotice('')
     try {
-      const folder = await ipc.chooseLocalImportFolder()
-      if (!folder || !mounted.current || id !== localOperation.current) return
-      const task = ipc.beginLocalLibraryImport([folder])
+      let files: string[]
+      if (paths) files = paths
+      else { const folder = await ipc.chooseLocalImportFolder(); files = folder ? [folder] : [] }
+      if (!files.length || !mounted.current || id !== localOperation.current) return
+      const task = ipc.beginLocalLibraryImport(files)
       localImportId.current = task.requestId
       const response = await task.result
       if (!mounted.current || id !== localOperation.current || task.requestId !== localImportId.current) return
@@ -84,7 +91,7 @@ export function LibraryPage({ solid, currentKey, onSelect, onQueue, previewTrack
       }
     } finally {
       if (mounted.current && id === localOperation.current) {
-        localImportId.current = 0; setLocalBusy(false); setLocalCancelling(false); setLocalProgress(null)
+        importBusy.current = false; localImportId.current = 0; setLocalBusy(false); setLocalCancelling(false); setLocalProgress(null)
       }
     }
   }
@@ -102,6 +109,8 @@ export function LibraryPage({ solid, currentKey, onSelect, onQueue, previewTrack
     // The import result decides whether cancellation won the race with commit.
   }
   async function importList(kind: 'file' | 'url') {
+    if (importBusy.current) return
+    importBusy.current = true
     const sequence = ++operation.current; setBusy(true); setError(''); setNotice('')
     try {
       let response: ipc.LibraryResponse<ipc.ImportSummary>
@@ -116,8 +125,9 @@ export function LibraryPage({ solid, currentKey, onSelect, onQueue, previewTrack
       // Do not automatically hit online providers for every CSV import. The
       // listener is already installed when the user enables silent filling.
     } catch (cause) { if (mounted.current && sequence === operation.current) setError(String(cause)) }
-    finally { if (mounted.current && sequence === operation.current) setBusy(false) }
+    finally { if (mounted.current && sequence === operation.current) { importBusy.current = false; setBusy(false) } }
   }
+  const dragging = useNativeFileDrop(paths => { void importLocal(paths) }, setError, busy || localBusy)
   const tracks = ipc.isDesktop() ? data.tracks.map(libraryPlayable) : previewTracks
   const filtered = tracks.filter(track => `${track.title} ${track.artist}`.toLowerCase().includes(query.trim().toLowerCase()))
   async function like(track: PlayableTrack) {
@@ -128,9 +138,10 @@ export function LibraryPage({ solid, currentKey, onSelect, onQueue, previewTrack
       if (mounted.current) setData(previous => ({ ...previous, tracks: previous.tracks.map(row => row.id === track.libraryId ? { ...row, loved } : row) }))
     } catch (cause) { if (mounted.current) setError(String(cause)) }
   }
-  return <section className="library-page">
+  return <section className="library-page" onDragOver={event => event.preventDefault()} onDrop={event => event.preventDefault()}>
+    {dragging && createPortal(<div className="library-drop-overlay" role="status"><FolderOpen size={36} aria-hidden="true" /><strong>{t('松开，带入你的音乐')}</strong><span>{t('支持音乐文件和文件夹，不会打断当前播放。')}</span></div>, document.body)}
     <div className="eyebrow"><span className="eyebrow-line" /> KEEP WHAT MOVES YOU</div>
-    <div className="library-heading"><div><h1>{t("你的音乐，")}<em>{t("在这里。")}</em></h1><p>{t("从任何地方带来，留在自己的曲库。")}</p></div><div className="library-import-actions"><GlassAction solid={solid} icon={<Download />} disabled={!ipc.isDesktop() || busy || localBusy} onClick={() => void importList('file')}>{t("导入 CSV / M3U")}</GlassAction><GlassAction solid={solid} icon={<Upload />} disabled={!ipc.isDesktop() || busy || localBusy} onClick={() => void importLocal()}>{t("导入本地文件夹")}</GlassAction></div></div>
+    <div className="library-heading"><div><h1>{t("你的音乐，")}<em>{t("在这里。")}</em></h1><p>{t(ipc.isDesktop() ? '拖入音乐文件或文件夹，留在自己的曲库。' : '从任何地方带来，留在自己的曲库。')}</p></div><div className="library-import-actions"><GlassAction solid={solid} icon={<Download />} disabled={!ipc.isDesktop() || busy || localBusy} onClick={() => void importList('file')}>{t("导入 CSV / M3U")}</GlassAction><GlassAction solid={solid} icon={<Upload />} disabled={!ipc.isDesktop() || busy || localBusy} onClick={() => void importLocal()}>{t("导入本地文件夹")}</GlassAction></div></div>
     <form className="playlist-import" onSubmit={event => { event.preventDefault(); if (!localBusy) void importList('url') }}><Link size={18} /><input aria-label={t("歌单链接")} placeholder={t("粘贴 Spotify / YouTube 歌单或 B 站收藏夹链接")} value={url} onChange={event => setUrl(event.target.value)} disabled={busy || localBusy || !ipc.isDesktop()} /><button disabled={busy || localBusy || !ipc.isDesktop() || !url.trim()}>{busy ? t('正在读取歌单…') : t('带入曲库')}</button></form>
     <p className="library-hint">{t("Spotify 链接需先在「账号」连接自己的 Client ID；也可从文件迁入。原有红心、屏蔽和播放记录会保留。")}</p>
     <LibraryPortability solid={solid} playlist={playlist} />

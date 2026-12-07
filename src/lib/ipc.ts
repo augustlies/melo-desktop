@@ -215,6 +215,21 @@ export function importPlaylistUrl(url: string): Promise<LibraryResponse<ImportSu
 export interface LocalImportProgress {
   requestId: number; discovered: number; processed: number; imported: number; skipped: number
 }
+export type NativeFileDrop = { type: 'enter' | 'leave' } | { type: 'drop'; paths: string[] }
+/** Native main-webview paths only. Browser DataTransfer/URLs never become local paths. */
+export async function onNativeFileDrop(callback: (event: NativeFileDrop) => void): Promise<UnlistenFn | null> {
+  if (!isDesktop()) return null
+  const target = { kind: 'Webview' as const, label: 'main' }
+  const subscriptions = await Promise.allSettled([
+    listen('tauri://drag-enter', () => callback({ type: 'enter' }), { target }),
+    listen('tauri://drag-leave', () => callback({ type: 'leave' }), { target }),
+    listen<{ paths: string[] }>('tauri://drag-drop', ({ payload }) => callback({ type: 'drop', paths: payload.paths }), { target }),
+  ])
+  const dispose = () => { for (const result of subscriptions) if (result.status === 'fulfilled') result.value() }
+  const failure = subscriptions.find(result => result.status === 'rejected')
+  if (failure?.status === 'rejected') { dispose(); throw failure.reason }
+  return dispose
+}
 export interface LocalImportSummary extends ImportSummary { skipped: number; warnings: string[] }
 export async function chooseLocalImportPaths(): Promise<string[]> {
   if (!isDesktop()) return []

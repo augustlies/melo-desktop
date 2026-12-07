@@ -1,0 +1,20 @@
+{
+  "source": "real GTK Xdnd URI-list -> Tauri/WebKitGTK -> SQLite on private Xvfb/D-Bus/PulseAudio",
+  "orderedTitles": [
+    "Drop 01",
+    "Drop 02",
+    "Single Drop"
+  ],
+  "durationsMs": [
+    100,
+    200,
+    300
+  ],
+  "unicodeAndSpaceFolder": true,
+  "mixedFilesAndFolders": true,
+  "duplicatePathDeduplicated": true,
+  "canonicalLocalSources": 3,
+  "corruptMp3Excluded": true,
+  "noPlaybackOrHistoryStarted": true,
+  "liveCredentialsUsed": false
+}

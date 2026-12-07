@@ -82,3 +82,9 @@ Run `pnpm build && pnpm test:e2e` to refresh browser evidence and `pnpm test:des
 - `v2-local-folder-import.png`: Chromium with simulated IPC and two original synthetic tracks; Chinese dark glass, imported playlist and skipped corrupt-file count.
 - `v2-local-folder-import-light-solid.png`: Chromium simulated IPC, English 900×600 light/solid/reduced motion; active progress and cancellation control. Cancellation waits for the worker result.
 - `v2-local-folder-import-native.png` / `.json`: real Linux Tauri/WebKitGTK, private Xvfb/D-Bus/PulseAudio and GTK directory chooser; temporary original WAV files including a nested track, ordered SQLite metadata/canonical paths and corrupt MP3 rejection. No owner files/accounts, remote source matching or physical listening. Windows directory chooser remains owner verification.
+
+### v0.1.13 Native drag import
+
+- `v2-local-drop-hover.png` / `v2-local-drop-imported.png`: Chromium with explicitly simulated native IPC; Chinese dark drop target and ordered synthetic result. No player load/seek/stop/play is dispatched.
+- `v2-local-drop-light-solid.png`: Chromium simulated IPC, English 900×600 light/solid/reduced motion; clear drop target with the same mounted transport.
+- `v2-local-drop-native-hover.png` / `v2-local-drop-native.png` / `.json`: actual Linux GTK URI-list drag into Tauri/WebKitGTK, private Xvfb/D-Bus/PulseAudio and synthetic WAVs. Unicode/space folder plus a separate file and duplicate nested path yield three ordered canonical sources, corrupt MP3 skipped, no new playback/history. Windows Explorer and physical listening remain owner verification.
