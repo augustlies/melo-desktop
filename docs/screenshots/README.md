@@ -15,7 +15,7 @@
 
 Run `pnpm build && pnpm test:e2e` to refresh browser evidence and `pnpm test:desktop` to refresh native evidence. These images use original SVG illustrations and demo metadata. They demonstrate the UI, not live-provider access or physical audio output. CPAL output has separate recorded-null-sink evidence from `pnpm test:audio` in PROGRESS.md.
 
-玻璃版实际使用 Glisse 的 SVG 位移折射与色散，不对滚动容器挂 backdrop；纯色版卸载效果。Linux WebKitGTK 为磨砂降级，不能据其截图声称已验证 Chromium 折射。参考 Melo 截图仅用于视觉对比，没有复制 GPL 源码或专辑素材。封面为本仓库原创 SVG 插画；歌词页仍未实现，未伪造截图。
+玻璃版实际使用 Glisse 的 SVG 位移折射与色散，不对滚动容器挂 backdrop；纯色版卸载效果。Linux WebKitGTK 为磨砂降级，不能据其截图声称已验证 Chromium 折射。参考 Melo 截图仅用于视觉对比，没有复制 GPL 源码或专辑素材。封面为本仓库原创 SVG 插画；歌词证据见下方，歌词内容均为原创测试短句。
 
 - `p1-library.png`: browser preview of the library import routes; native actions are disabled.
 - `p1-import-fixture.png`: Chromium interaction with an explicitly simulated IPC backend and synthetic metadata. This is UI evidence, not actual SQLite/native/provider proof.
@@ -34,3 +34,8 @@ Run `pnpm build && pnpm test:e2e` to refresh browser evidence and `pnpm test:des
 - `p2-home-en-solid.png`: persisted English interface and solid appearance; the same test exercises English Library, Accounts and queue before returning to Chinese.
 - `p2-speed-dial-edit-native.png`, `p2-speed-dial-native.png`: actual isolated Tauri/WebKitGTK, keyboard-driven move-right action on the real homepage, confirmed in SQLite; pin order is also compared after deleting SQLite and restoring the complete backup at restart.
 - `p2-library-2000-native.png`: real GTK file chooser imports a 2,000-track synthetic CSV into the disposable database; real pointer/keyboard scrolling in the contained virtual list. Native screenshots remain WebKitGTK frost, not Chromium refraction or live-account evidence.
+
+- `p2-lyrics-word-fixture.png`: Chromium with explicitly simulated library/lyrics/player IPC. Original Chinese test lines and a synthetic translation exercise the actual independent word renderer, pause and line seeking; not live-provider/audio proof.
+- `p2-lyrics-light-solid-fixture.png`: the same fixture in English UI, light theme, solid and reduced motion. Music metadata and lyric text remain unchanged by UI language.
+- `p2-lyrics-empty.png`: honest browser-preview empty state; no invented lyrics for demo songs, no remote requests.
+- `p2-lyrics-word-native.png`: actual Tauri/WebKitGTK in the driver's private Xvfb/Openbox/D-Bus/PulseAudio session. A synthetic WAV and original same-name ELRC are created in temporary storage; the actual lyric button invokes Rust and writes `local/elrc` into SQLite. The subsequent JSON export/delete/restart recovery compares every column of all 11 metadata tables, including the new lyrics row. No user music, live lyrics, credentials or existing display/audio services are used.

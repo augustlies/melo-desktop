@@ -5,3 +5,5 @@ pub mod library;
 pub mod recs;
 
 pub mod import_export;
+
+pub mod lyrics;

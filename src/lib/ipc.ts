@@ -254,3 +254,11 @@ export function stageRestore(file: string, sha256: string): Promise<LibraryRespo
 export function pendingRestore(cancel = false): Promise<LibraryResponse<BackupSummary | null>> {
   return invoke('metadata_restore_pending', { requestId: ++requestSequence, cancel })
 }
+
+export interface LyricWord { startMs: number; endMs: number; text: string }
+export interface LyricLine { startMs: number | null; endMs: number | null; text: string; words: LyricWord[]; translation: string | null }
+export interface Lyrics { provider: string; format: string; lines: LyricLine[] }
+export interface LyricsResult { lyrics: Lyrics | null; diagnostics: string[] }
+export function lookupLyrics(id: string, online = false): Promise<LibraryResponse<LyricsResult>> {
+  return invoke('lyrics_lookup', { requestId: ++requestSequence, id, online })
+}

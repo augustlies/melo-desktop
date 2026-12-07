@@ -2,6 +2,7 @@ pub mod audio;
 pub mod auth;
 mod commands;
 mod db;
+mod lyrics;
 mod recs;
 mod sources;
 
@@ -275,6 +276,7 @@ pub fn run() {
         .plugin(tauri_plugin_opener::init())
         .manage(auth::session::AccountJobs::default())
         .manage(commands::library::MatchJobs::default())
+        .manage(lyrics::Jobs::default())
         .setup(|app| {
             let database_path = app
                 .path()
@@ -315,6 +317,7 @@ pub fn run() {
             commands::import_export::metadata_inspect,
             commands::import_export::metadata_restore_stage,
             commands::import_export::metadata_restore_pending,
+            commands::lyrics::lyrics_lookup,
             commands::library::library_read,
             commands::library::library_register_playback,
             commands::library::library_love,

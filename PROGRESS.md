@@ -1,6 +1,20 @@
 # 施工进度 / Handoff
 
-Status: IN PROGRESS — P0.1/P0.2 与液态玻璃反馈已验收；其余物理音频/Windows/真实账号按清单待主人验证。P1.1–P1.4 实现与隔离自动化已完成：账号、导入/多源匹配、混合推荐和播放反馈。ListenBrainz/Last.fm 真实召回及 Windows 行为待主人验证；P1.5 离线备份/完整恢复与 P2.1 Speed Dial/HCT/长列表已完成 Linux 自动化验收；10:28「去灰雾」最高优先级视觉反馈已完成深浅色/Linux 自动化验证，见最新轮；下一项 P2.2 歌词。Windows 硬件帧率仍待主人验证。
+Status: IN PROGRESS — P0.1/P0.2、P1.5、P2.1 与 P2.2 已完成 Linux/浏览器自动化验收。P1.1–P1.4 实现和隔离自动化已完成；物理音频、Windows 安装/硬件与真实账号/远端覆盖继续待主人验证。下一项 P2.3 系统媒体会话、PNG 封面与 Windows 窗口集成。
+
+
+
+## 本轮完成（2026-12-07，北京时间：P2.2 歌词级联与独立逐词时钟）
+- 开工先读 TASK、PROGRESS、AGENTS、RESEARCH 5.1–5.4 / 2.2，并确认上一轮 [CI 47740693456](https://github.com/augustlies/melo-desktop/actions/runs/47740693456) Frontend/Linux/Windows 全绿。按交接完成下一整项 P2.2；遵守已安装 Glisse skill 的组件/无障碍边界及 owner 的干净近黑/白底要求。没有使用子代理、真实凭据/用户音乐、付费接口、其他 /root/work 服务或 GPL/AGPL 播放器/歌词组件源码。
+- 新增 `lyrics/parse.rs` 原创有界解析器：LRC（毫秒小数、offset、重复时间戳）、增强 LRC（逐词与末尾结束标记）、绝对毫秒 YRC、命名空间 TTML（秒/毫秒/时钟、相对父时序、Apple/AMLL 文档时钟、翻译、实体与词间空格）。统一输出行/词时间轴；纯文本不捏造时间。正文 1 MiB、最多 8,000 行/40,000 词/24 小时时间轴；DTD 禁用，非法时间及未支持的 frame/tick/sequential TTML 拒绝后继续级联。`roxmltree 0.21.2` / `lofty 0.25.5` 已锁定，许可证在 THIRD_PARTY_NOTICES 中说明。
+- 新增 blocking-worker `lyrics_lookup`：本地同名 TTML/YRC/ELRC/LRC → Lofty Lyrics/USLT 内嵌标签 → 已有 schema-4 lyrics_cache；本地更改优先于远端缓存。访问歌词页默认完全离线；只有明确点击「联网寻找歌词」才按逐词库 → LRCLIB → 当前 YTM ID 请求。逐词库先保守核对网易云歌名/艺人/版本/时长，歧义及未知时长不绑定，再查询 AMLL 公开 TTML 文件 / 网易云 YRC；LRCLIB 精确四元组未命中再搜索并过滤。没有使用受限 BetterLyrics 未缓存回源、私有 Key 或服务端静态歌词档案。
+- HTTP 使用现有 rustls；固定平台 origin、禁跳转、连接 3 秒/总请求 6 秒、响应 1 MiB。单 lookup 槽、至少 3 秒间隔、最多 256 项/10 分钟负缓存，错误不中断后续级联。只有 YTM 最后一级可以打开 YTM vault；后台筛选 Cookie 域/路径/有效期，只送固定 YouTube HTTPS next/browse API，值不进 IPC/日志/SQLite。离线与其他来源没有 vault 依赖。没有 DB 迁移；原 JSON v1/schema 4 缓存备份兼容性保持。
+- 播放胶囊新增带简中/英文标签的歌词入口，封面/歌名/艺人/翻译/来源与诚实空态齐备。正文使用普通文本节点，不插入 HTML。独立 rAF 读取既有低频 PlaybackClock ref，以二分查找行、直接写词 CSS 渐亮与弹簧行滚动；暂停和减少动态效果直接停住，前后 Seek 重置所有词，点击行跳转。歌词滚动容器没有 backdrop。访问页/切歌/StrictMode 重挂载均丢弃旧响应；修复从已滚动首页进入歌词页保留旧 scrollTop、裁切封面的问题。
+- `React.Profiler` 单测记录挂载后 **120 帧逐词推进 / 0 次 React 更新**；暂停后另 **120 帧 / 0 DOM mutation**，覆盖前后跳转、间奏、纯文本、安全转义、取消 rAF 与陈旧结果。真实 Chromium 又用 MutationObserver 验证暂停歌词树 **0 修改**，并验证实际词进度、播放锚点、逐行 Seek、无自动联网、英文/浅色/Solid/减少动态效果。截图 **p2-lyrics-word-fixture.png / p2-lyrics-light-solid-fixture.png / p2-lyrics-empty.png** 已目视检查；模拟 IPC 和原创歌词明确标注，不冒充真实上游或原生音频。这里是 React Profiler API 的可重放计数，未宣称运行了 DevTools 扩展或 Windows 硬件帧率。
+- fmt、Clippy -D warnings、**102 Rust tests / 37 Vitest / 17 Chromium tests** 全通过；3 个既有音频/keyring helper 仍按规则 ignored。新增 Rust 行为覆盖逐级失败/格式损坏回退与短路、重新打开缓存/不读 vault、真实合成 WAV 的 USLT 标签与同目录覆盖、匹配拒绝、限流/负缓存，以及本地 HTTP 200/404/429/302/超限响应（重定向不跟随，响应正文不进入错误）。**Windows MSVC `cargo xwin check --all-targets`** 已通过。依赖树无 openssl-sys/FFmpeg。Vite 既有 >500kB chunk 提示仍存在。
+- `pnpm test:desktop` 最终整轮通过：驱动独占 Xvfb/Openbox/D-Bus/PulseAudio，真实 21/9 推荐与 **3,509 ms / manual_skip / rec_safe** 播放历史之后，点击实际歌词按钮读取临时 WAV 同名原创 ELRC，断言真实 SQLite `local/elrc` 缓存并截 **p2-lyrics-word-native.png**。随后原生 GTK JSON 导出/确认 → 删除 SQLite → 重启逐字段比较全部 11 表（含新增歌词缓存），再真实导入 2,000 首与虚拟滚动。没有连接现有桌面/音频服务。截图已目视确认完整封面；WebKitGTK 仍为磨砂降级。
+- 本轮完整浏览器回归继续保留 **20 DOM 行 / 126,000 px / 440 px** 的 2,000 首列表证据，实际 p50 **17.5 ms**、p95 **29.2 ms**、120 帧中 2 帧 >50 ms、滚动中 **0 帧**恢复 SVG 折射。仅是这台 Linux 主机本次负载的采样，不能作为 Windows 60 FPS 验收。
+- Linux `pnpm tauri build` 已通过，产出 deb **90.69 MiB** / rpm **90.70 MiB**；本轮代码推送后的 CI 在下文补录。P2.2 按实现/自动化证据勾选；真实 AMLL/网易云/LRCLIB/YTM 的覆盖、登录和当前上游接口可用性，以及 Windows 词效/硬件性能仍 **待主人验证**，未建立真实账号验收。下一块 **P2.3：souvlaki SMTC/MPRIS、媒体键/进度和本地 PNG 封面，再做 Windows Snap/DPI 集成**；P2.4 仍未施工。
 
 
 ## 本轮完成（2026-12-07，北京时间：10:28 最高优先级「去灰雾」反馈）
@@ -224,6 +238,6 @@ Status: IN PROGRESS — P0.1/P0.2 与液态玻璃反馈已验收；其余物理�
 
 ## 下一轮
 1. 最高优先级 02:24 液态玻璃与 10:28「去灰雾」反馈已经处理，见 clean-*.png。保持近黑/白底、鲜艳无遮挡封面、小范围角落 HCT 光晕和清透浮动玻璃，不要恢复整屏 blur/渐变罩层或半透明内容面板。P0.3 剩余 live YTM/哔哩哔哩验证需要账号/上游允许，物理声卡与 Windows 实机需主人验证，按 AGENTS.md 不阻塞后续代码建设。
-2. P1.1–P1.4 实现和隔离自动化已完成（见最新轮记录），真实账号/Windows/远端延迟待主人验证。**P1.5 已完成并勾选**：完整 JSON/CSV/M3U8、原生 GTK 保存/读取确认、删除 SQLite 后重启逐字段恢复 schema 4 全 11 表，详见最新轮。**P2.1 已完成**：持久化固定/排序、HCT worker、2,000 首原生导入与浏览器虚拟滚动、三层隔离/滚动降级及简中/英文。下一块按顺序推进 **P2.2** 歌词级联与逐词独立时钟。
+2. P1.1–P1.4 实现和隔离自动化已完成（见最新轮记录），真实账号/Windows/远端延迟待主人验证。**P1.5 已完成并勾选**：完整 JSON/CSV/M3U8、原生 GTK 保存/读取确认、删除 SQLite 后重启逐字段恢复 schema 4 全 11 表，详见最新轮。**P2.1 已完成**：持久化固定/排序、HCT worker、2,000 首原生导入与浏览器虚拟滚动、三层隔离/滚动降级及简中/英文。**P2.2 已完成**：歌词四级级联实现、独立词时钟、Rust/Profiler/Chromium/native 证据详见最新轮；真实上游覆盖与 Windows 待主人验证。下一块按顺序推进 **P2.3** 系统媒体会话、PNG 封面与 Windows 窗口集成。
 3. P0.3 后续专项：做真实 Tauri UI 文件选择→点播的端到端验收（本轮已有 frontend session 测试 + 独立生产 CPAL 录音）；逐步替换整轨下载/解码为渐进有界管线，持续维护 load ID 和取消语义。WebM DiscardPadding、rubato 和更精确设备时钟属于 P2 音频打磨，勿把当前基础帧映射当作完成。
-4. P2.1 的实现、Linux 与浏览器证据见最新轮；Windows 硬件帧率/观感待验证，不能把 headless p50/p95 当作稳定 60 FPS。P2.2 歌词页尚未实现，不能用现有播放器截图充当歌词证据。Windows Snap Layout/多 DPI、WASAPI 继续待主人实机验证。
+4. P2.1 的实现、Linux 与浏览器证据见最新轮；Windows 硬件帧率/观感待验证，不能把 headless p50/p95 当作稳定 60 FPS。P2.2 已有独立歌词页及标注来源的 browser/native 截图，不能把合成歌词证据当作真实上游覆盖验收。Windows Snap Layout/多 DPI、WASAPI 继续待主人实机验证。

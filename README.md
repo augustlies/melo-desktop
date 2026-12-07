@@ -131,3 +131,17 @@ Long lists render only nearby visible rows. Browser acceptance loads 2,000 track
 外观设置可选择深色 / 浅色，并独立记住液态玻璃 / 纯色。底色为近黑或干净白，仅右上角保留一小片 HCT 封面取色光晕；封面和磁贴不叠加玻璃或灰罩层，玻璃只用在播放胶囊、浮动按钮、选中态与弹窗。减少动态效果继续关闭光学和氛围。`docs/screenshots/clean-*.png` 包含 Chromium 深浅色/纯色，以及单独标明的真实 Linux 磨砂降级证据。
 
 Appearance offers persisted Dark / Light independently of Liquid Glass / Solid. The near-black or white canvas has a small artwork-colored HCT glow in one corner. Artwork and tiles stay uncovered; glass belongs to the floating player, buttons, selection pills and dialogs. Reduced effects disable optics and atmosphere. `docs/screenshots/clean-*.png` records Chromium themes and separately labeled native Linux frost fallback.
+
+## Lyrics / 歌词
+
+播放胶囊右侧的麦克风按钮打开歌词页。本地同名 `.ttml` / `.yrc` / `.elrc` / `.lrc` 文件及音频内嵌 Lyrics/USLT 标签优先，随后读取 SQLite 缓存；只有点击「联网寻找歌词」才按 TTML/YRC → LRCLIB → 当前 YTM 曲目级联查询。逐词库先通过歌名、艺人、版本和时长保守核对网易云曲目身份，再查询 AMLL 的公开 TTML 文件与网易云 YRC；LRCLIB 先精确查询再搜索，歧义不自动绑定。没有时长的曲目不做跨平台自动匹配。BetterLyrics 的受限回源接口不调用，也不内置 Key。真实远端可用性与覆盖率仍需主人验证。
+
+The microphone button opens Lyrics. Matching local `.ttml` / `.yrc` / `.elrc` / `.lrc` sidecars and embedded Lyrics/USLT tags take priority, followed by SQLite cache. **Find lyrics online** explicitly enables the TTML/YRC → LRCLIB → current YTM-track cascade. A conservative title/artist/version/duration check establishes Netease identity before querying the public AMLL TTML repository and Netease YRC; LRCLIB tries exact lookup before filtered search. Ambiguous or unknown-duration cross-platform results are skipped. Restricted BetterLyrics upstream retrieval is not called; no API key is bundled. Live coverage and provider availability remain owner verification.
+
+歌词可点击跳转，翻译与正文分开显示；普通文本不伪造词时间。独立 rAF 读取播放时钟锚点，直接更新逐词渐亮和行滚动，不在 React state 中保存高频进度。支持暂停、前后 Seek、减少动态效果和深浅色/纯色；未找到歌词时显示空态。TTML 支持常用秒/毫秒/时钟表达式及 Apple/AMLL 文档时钟；不支持的帧/刻度时间和 sequential 容器会拒绝并继续级联。
+
+Click a timed line to seek. Translation remains separate; plain lyrics receive no invented word timestamps. An independent rAF reads playback anchors and directly updates word highlights and line scrolling, with no high-frequency React state. Pause, forward/backward seeks, reduced motion and both color themes/solid mode are supported. The TTML parser supports common seconds/milliseconds/clock expressions and Apple/AMLL document timing; unsupported frame/tick expressions and sequential containers are rejected so lookup can fall back. Missing lyrics show an empty state.
+
+联网查询为单槽，查询间隔至少 3 秒，未命中暂存 10 分钟；HTTP 超时 6 秒、响应上限 1 MiB、禁跳转。只有 YTM 末级读取 YTM Cookie，按域、路径与过期时间筛选后仅发往固定 YouTube HTTPS API；其余来源与离线读取不依赖密钥环。歌词缓存仍随原有完整 JSON 备份保存，不改变 schema 4。
+
+Online lookups use a single slot, a three-second interval and a ten-minute negative cache. HTTP requests time out after six seconds, cap responses at 1 MiB and reject redirects. Only the final YTM tier reads YTM credentials; cookies retain domain/path/expiry scope and go only to fixed YouTube HTTPS API endpoints. Other providers and offline reading do not depend on the vault. Lyrics cache remains part of the existing schema-4 JSON backup.

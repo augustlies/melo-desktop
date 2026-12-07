@@ -263,6 +263,7 @@ def main():
                     audio.setsampwidth(2)
                     audio.setframerate(48000)
                     audio.writeframes(b''.join(struct.pack('<h', int(4000 * math.sin(2 * math.pi * 440 * frame / 48000))) for frame in range(48000 * 45)))
+                tone.with_suffix('.elrc').write_text('[00:00.00]<00:00.00>把光<00:01.00>留在<00:02.00>此刻<00:04.00>\n[00:05.00]<00:05.00>让旋律<00:06.50>慢慢经过<00:09.00>\n[00:10.00]<00:10.00>窗外的风<00:12.00>轻轻说<00:14.00>\n[00:15.00]<00:15.00>下一首<00:17.00>也陪着我<00:19.00>\n', encoding='utf-8')
                 with sqlite3.connect(database) as connection:
                     # Exclude the earlier metadata-only CSV rows: this phase must stay offline.
                     connection.execute('UPDATE tracks SET dislike_level=2')
@@ -303,6 +304,15 @@ def main():
                 # Keep the recorder paused so the exported checkpoint is a stable fixture.
                 command('xdotool', 'mousemove', '--sync', str(box['X'] + 795), str(box['Y'] + box['HEIGHT'] - 75), 'click', '1')
                 time.sleep(1)
+                # Real lyric button -> Rust sidecar lookup -> persistent cache, with native playback paused.
+                command('xdotool', 'mousemove', '--sync', str(box['X'] + 1009), str(box['Y'] + box['HEIGHT'] - 63), 'click', '1')
+                def lyrics_cached():
+                    with sqlite3.connect(database) as connection:
+                        return connection.execute("SELECT COUNT(*) FROM lyrics_cache WHERE provider='local' AND format='elrc' AND content LIKE '%把光%'").fetchone()[0] == 1
+                eventually(lyrics_cached, 'Native lyrics page did not read the local ELRC through IPC and persist it')
+                time.sleep(1)
+                command('scrot', '--overwrite', '--focused', 'docs/screenshots/p2-lyrics-word-native.png')
+                print('PASS: real native lyric page reads original local ELRC into schema-4 lyrics_cache without network', flush=True)
                 with sqlite3.connect(database) as connection:
                     first = connection.execute("SELECT track_id FROM play_events ORDER BY id LIMIT 1").fetchone()[0]
                     connection.execute("INSERT INTO track_tags VALUES (?, 'native-test-tag')", (first,))

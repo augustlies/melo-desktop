@@ -3,7 +3,7 @@ import { useEffect, useRef, useState, type CSSProperties } from 'react'
 import {
   AudioLines, Disc3, Heart, Home, Library, ListMusic, MoreHorizontal,
   Pause, Play, Plus, Search, SkipBack, SkipForward, SlidersHorizontal,
-  Volume2, Waves, Sparkles, FolderOpen, Check, Settings,
+  Volume2, Waves, Sparkles, FolderOpen, Check, Settings, Mic2,
 } from 'lucide-react'
 import './App.css'
 import { LibraryPage, libraryPlayable } from './pages/LibraryPage'
@@ -17,6 +17,7 @@ import { useArtworkPalette } from './lib/useArtworkPalette'
 import { SpeedDial } from './components/SpeedDial'
 import { GlassAction, GlassModal, GlassNavItem, GlassSurface } from './components/glass/GlassSurface'
 import { TrackList } from './components/TrackList'
+import { LyricsPage } from './components/lyrics/LyricsPage'
 import { PlaybackTimeline } from './components/PlaybackTimeline'
 import { usePlayer, type PlayableTrack } from './lib/usePlayer'
 import { chooseAudioFiles, importLocalLibrary, readLibrary, isDesktop, resolveYtDlp, searchYtDlp, loveTrack, stop } from './lib/ipc'
@@ -102,6 +103,8 @@ export default function App() {
     finally { if (operation === searchOperation.current) setSearching(false) }
   }
   const [active, setActive] = useState('首页')
+  const contentScroll = useRef<HTMLDivElement>(null)
+  useEffect(() => { if (contentScroll.current) contentScroll.current.scrollTop = 0 }, [active])
   const [libraryFilter, setLibraryFilter] = useState<string | null>(null)
   const [libraryRevision, setLibraryRevision] = useState(0)
   const [liked, setLiked] = useState(false)
@@ -142,11 +145,12 @@ export default function App() {
           <div className="breadcrumbs" data-tauri-drag-region><span data-tauri-drag-region>{t("你的音乐空间")}</span><span className="crumb-dot" data-tauri-drag-region>·</span><span data-tauri-drag-region>{t(isDesktop() ? '为你精选' : '界面预览')}</span></div>
           <div className="top-actions"><button className="language-toggle" aria-label="Language / 语言" onClick={toggleLanguage}>{english ? '简中' : 'EN'}</button><GlassAction solid={solid} className="appearance-toggle" aria-label={t("纯色模式")} aria-pressed={solid} disabled={reducedEffects} title={t(reducedEffects ? '已跟随系统减少动态效果设置' : '切换液态玻璃 / 纯色')} onClick={toggleAppearance} icon={<Sparkles />}><span>{solid ? t('纯色', 'Solid') : t('液态玻璃', 'Liquid Glass')}</span></GlassAction><GlassAction solid={solid} aria-label={t("外观设置")} onClick={() => setAppearanceOpen(true)} icon={<SlidersHorizontal />} /><WindowControls solid={solid} /></div>
         </header>
-        <div className="content-scroll">
+        <div className="content-scroll" ref={contentScroll}>
           {active === '首页' && <><section className="greeting"><div className="eyebrow"><span className="eyebrow-line" /> YOUR SOUND, YOUR SPACE</div><h1>{t('让音乐，', 'Let music ')}<em>{t('慢下来。', 'slow you down.')}</em></h1><p>{t('把此刻的心情，交给下一首歌。', 'Let the next song meet you where you are.')}</p></section>
           <SpeedDial solid={solid} onPreview={i => void player.select({ ...demoTracks[i], key: String(i), durationMs: [237000, 234000, 316000, 294000][i] })} english={english} onOpen={id => { setLibraryFilter(id); setActive('曲库') }} />
           </>}
           {active === '首页' && <Recommendations solid={solid} currentKey={current.key} onPlay={(track, queue) => { setTracks(queue); void player.select(track) }} onLike={async track => { if (!track.libraryId) return; await loveTrack(track.libraryId, !track.loved); if (track.key === currentRef.current.key) setLiked(!track.loved); setLibraryRevision(value => value + 1) }} onBan={removeBanned} previewTracks={tracks} />}
+          {active === '歌词' && <LyricsPage track={current} artwork={artwork} clock={player.clock} onSeek={player.seek} reducedMotion={reducedEffects} />}
           {active === '账号' && <AccountsPage solid={solid} />}
           {active === '曲库' && <LibraryPage key={libraryFilter || 'all'} initialPlaylist={libraryFilter} revision={libraryRevision} onLove={(track, value) => { if (track.key === current.key) setLiked(value) }} solid={solid} currentKey={current.key} onSelect={track => void player.select(track)} onQueue={setTracks} previewTracks={tracks} />}
           {active === '搜索' && <section className="search-page"><span className="kicker">{t("循着旋律，找到你想听的")}</span><h1>{t("搜索音乐")}</h1><form className="search-form" onSubmit={event => { event.preventDefault(); void search() }}><Search size={20} /><input aria-label={t("歌曲、艺人或链接")} placeholder={t("歌曲、艺人，或粘贴 YouTube / B 站链接")} value={query} onChange={event => setQuery(event.target.value)} /><button disabled={!isDesktop() || searching || !query.trim()}>{t(searching ? '搜索中…' : '搜索')}</button></form>{!isDesktop() && <p className="empty-note">{t("在桌面应用中搜索并播放你的音乐。")}</p>}{searchError && <p role="alert" className="playback-error">{searchError}</p>}</section>}
@@ -162,7 +166,7 @@ export default function App() {
       <div className="player-wrap"><GlassSurface solid={solid} className="player-bar">
         <div className="now-playing"><span className={`cover now-cover ${current.art}`} /><div className="now-copy"><strong>{current.title}</strong><small>{player.loading ? t('正在准备音乐…') : current.artist}</small></div><button className={`like-button ${liked ? 'liked' : ''}`} aria-label={t("喜欢当前歌曲")} onClick={() => void likeCurrent()}><Heart size={16} fill={liked ? 'currentColor' : 'none'} /></button></div>
         <div className="player-center"><div className="transport"><button aria-label={t("上一首")} onClick={() => skip(-1)}><SkipBack size={16} fill="currentColor" /></button><GlassPlayButton solid={solid} loading={player.loading} disabled={isDesktop() && !player.current} label={t(playing ? '暂停' : '播放')} onClick={player.toggle}>{playing ? <Pause fill="currentColor" /> : <Play fill="currentColor" />}</GlassPlayButton><button aria-label={t("下一首")} onClick={() => skip(1)}><SkipForward size={16} fill="currentColor" /></button></div><PlaybackTimeline clock={player.clock} onSeek={player.seek} disabled={player.loading || (isDesktop() && !player.current)} /></div>
-        <div className="player-right"><button className="icon-button queue-button" aria-label={t("播放队列")} onClick={() => setQueueOpen(true)}><ListMusic size={17} /></button><Volume2 size={17} /><div className="volume"><i /></div></div>
+        <div className="player-right"><button className="icon-button" aria-label={t("歌词")} aria-pressed={active === '歌词'} onClick={() => setActive(active === '歌词' ? '首页' : '歌词')}><Mic2 size={17} /></button><button className="icon-button queue-button" aria-label={t("播放队列")} onClick={() => setQueueOpen(true)}><ListMusic size={17} /></button><Volume2 size={17} /><div className="volume"><i /></div></div>
       </GlassSurface></div>
       {player.error && <div role="alert" className="player-error"><span>{t("播放失败：")}{player.error}</span><button onClick={() => void player.select(current)}>{t("重试")}</button></div>}
       <GlassModal solid={solid} open={queueOpen} onOpenChange={setQueueOpen} title={t("接下来播放")}>
