@@ -1,6 +1,6 @@
 # 施工进度 / Handoff
 
-Status: IN PROGRESS — P0.1/P0.2、P1.5、P2.1 与 P2.2 已完成 Linux/浏览器自动化验收；P1.1–P1.4/P2.3 的 Windows/真实账号/硬件仍待主人。P2.4 DSP/rubato/本地 gapless 与 OpenSubsonic/HTTP 自建源实现已完成，原生 YTM/BotGuard、可选插件及轻量同步仍待做。签名自动更新已实现，公开 v0.1.1 的匿名安装包已用生产公钥验签；本轮修 Windows fixture 换行问题，补 MIT/安装截图并准备 0.1.2 公开发行和真实更新链路验收。
+Status: IN PROGRESS — P0.1/P0.2、P1.5、P2.1 与 P2.2 已完成 Linux/浏览器自动化验收；P1.1–P1.4/P2.3 的 Windows/真实账号/硬件仍待主人。P2.4 DSP/rubato/本地 gapless 与 OpenSubsonic/HTTP 自建源实现已完成，原生 YTM/BotGuard、可选插件及轻量同步仍待做。签名自动更新已实现，公开 v0.1.1 的匿名安装包已用生产公钥验签；本轮修 Windows fixture 换行和发布目标问题，补 MIT/安装截图；0.1.3 公开发行及真实更新链路验收进行中。
 
 
 
@@ -26,6 +26,10 @@ Status: IN PROGRESS — P0.1/P0.2、P1.5、P2.1 与 P2.2 已完成 Linux/浏览�
 
 
 - 0.1.2 代码的 CI **47784727550 已三项全绿**（Frontend / Linux / Windows NSIS），验证 Git 属性/原生modal/生产模块均正常；单线程47c80d0的CI仍待Windows收尾。0.1.3发布修复本地再次通过 **129 Rust / 45 Vitest / 2 Node tests、Clippy -D warnings、pnpm build**，`pnpm tauri build` 成功产出 **deb 92.48 MiB / rpm 92.49 MiB**。真实 .1.2→.1.3 的变更只有版本/发布hint和文档，应用运行代码不变；19 Chromium/完整native证据见前条，后续 .1.3 CI还会完整执行浏览器/音频/vault/native。Windows MSVC all-targets xwin检查通过，只有既有 vendored decoration 的两条fetch_update弃用warning。
+
+
+- 单线程 Windows CI **47784980226 全绿**：**125 Windows 单测**保留 `<3s` 两项断言均通过；原生 Credential Manager 六进程 **10,522-byte Cookie** / 恰好32-byte OS key / 更新删除通过。Linux129tests/隔离audio/vault/native及Frontend45Vitest/19Chromium也均通过。已读实际job日志，未将runner冒称主人Windows设备。
+- 发布修复提交 **d90999c** 已推送，新 **v0.1.3** tag 经 GitHub API 核对精确指向 **d90999cb8df556a56b7bb4f979d142895f186ec2**；Release **47786450641**、CI **47786450562**运行中。此条纯文档交接提交让main在构建期间继续前移，实际验证“已有tag固定在打包提交、main前进时仍能创建Release”的路径；不会修改任何tag/应用代码或签名密钥。最终线上发现/验签结果稍后补录。
 
 
 ## 本轮完成（2026-12-07，北京时间：14:24 自动更新优先 + P2.4 自建源）
