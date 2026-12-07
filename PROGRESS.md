@@ -1,6 +1,6 @@
 # 施工进度 / Handoff
 
-Status: IN PROGRESS — P0.1/P0.2、P1.5、P2.1 与 P2.2 已完成 Linux/浏览器自动化验收；P1.1–P1.4/P2.3 的 Windows/真实账号/硬件仍待主人。P2.4 DSP/rubato/本地 gapless、OpenSubsonic/HTTP 与原创 Rust YTM 匿名搜索/player + yt-dlp/Deno fallback 已实现；独立 BotGuard/PO-token、可选插件及轻量同步仍待做。签名自动更新、MIT许可/安装截图与公开发行已交付：此前 v0.1.3 全绿；本轮功能版本0.1.4，最终CI/Release补录见下。Windows真正安装/重启仍待主人。
+Status: IN PROGRESS — 按TASK第二阶段持续打磨至2026-12-20，不写DONE。P0.1/P0.2、P1.5、P2.1 与 P2.2 已完成 Linux/浏览器自动化验收；P1.1–P1.4/P2.3 的 Windows/真实账号/硬件仍待主人。P2.4 DSP/rubato/本地 gapless、OpenSubsonic/HTTP 与原创 Rust YTM 匿名搜索/player + yt-dlp/Deno fallback 已实现；独立 BotGuard/PO-token、可选插件及轻量同步仍待做。v0.1.4公开签名发行与Frontend/Linux/Windows CI全绿，真实匿名0.1.1→0.1.4发现/下载/生产验签成功；Windows真正安装/重启仍待主人。
 
 ## 本轮完成（2026-12-07：P2.4 原创 YTM 原生路径与挑战回退）
 - 施工中发现 TASK 新增主人 **17:25 第二阶段**：P0–P2之后继续打磨到 **2026-12-20**，不写STATUS:DONE，每轮补丁发布并记录v2截图。本轮原生搜歌属于搜索提速改进；按新要求追加浏览器搜索契约/失败重试验收和原创合成数据的 `v2-search-fixture.png`。之后仍优先播放体验，不能将待主人实机项目当成停止后续实施的理由。
@@ -13,6 +13,9 @@ Status: IN PROGRESS — P0.1/P0.2、P1.5、P2.1 与 P2.2 已完成 Linux/浏览�
 - **pnpm test:desktop完整通过**：独占Xvfb/Openbox/D-Bus/PulseAudio，真实窗口控件/拖拽、settings关闭更新、YTM独立窗口开关重试、GTK CSV导入/Speed Dial排序、21/9推荐与 **3,110ms manual_skip**；MPRIS PNG/暂停 **802,000µs** 不回退/双向Seek/Stop→Play；自然衔接 **45,840ms completed** 后新曲独立Playing身份/checkpoint；原创本地ELRC、GTK JSON保存/确认、删SQLite→实际重启 **11表逐字段一致**、2,000首真实导入/滚动与更新opt-out重启持久化全部成功。未变UI的自动截图刷新不纳入提交，保留既有截图；native结果在此记录，新增匿名YTM汇总单独留证，不把本地原生回归当成真实远端播放。
 - 最终格式/Clippy/140 Rust复验通过，Windows MSVC **cargo-xwin all-targets通过**（只保留既有vendored decoration两处fetch_update弃用warning）；依赖树无openssl-sys/FFmpeg/deno_core/rustypipe/V8。`pnpm tauri build` 已实际生成 **0.1.4 deb 92.49MiB / rpm 92.50MiB**。六个需要音频/keyring/真实Release/显式live探测的helper在普通套件仍明确ignored；本轮live probe已单独实际执行，不伪称CI联网。
 - 新增搜索浏览器契约验收后，`pnpm build && pnpm test:e2e` **20项全部通过**：原创合成歌曲的专辑/时长、未知时长显示、失败不丢已有结果、重试恢复、递增search request IDs、搜歌不提前解析音频。`docs/screenshots/v2-search-fixture.png` 已目视确认近黑底/鲜艳原画/清透小浮层，截图来源在README明确为simulated IPC，不能替代Rust/live证明。最终回退只接收规范YouTube页面，丢弃用户URL中的附加查询/非标准端口；格式筛选补拒绝显式多声道与DRM，避免误选当前不支持的解码流。
+- 功能提交 **102ce8801c3155c9faa4115eb53417e2266a5730** 已推送main；[CI **47791234081**](https://github.com/augustlies/melo-desktop/actions/runs/47791234081) **Frontend/Linux/Windows三项全绿**，实际job日志确认 **140 Linux / 135 Windows Rust、45 Vitest、20 Chromium、2 Node tests**。两平台真实keyring重启均验证 **10,522-byte Cookie / 32-byte OS key**；Linux CPAL四格式与gapless **0静音帧、262,783 non-silent samples / RMS 0.2294**，完整native有 **3,125ms manual_skip、46,445ms自然completed、新曲身份、11表恢复与更新opt-out** 证据。浏览器/原生/NSIS artifacts均上传，没有以本机结果代替远端。
+- [公开Release **v0.1.4**](https://github.com/augustlies/melo-desktop/releases/tag/v0.1.4) 已交付；[发布workflow **47791233830**](https://github.com/augustlies/melo-desktop/actions/runs/47791233830) **全绿**。再次核对不可移动tag仍精确指向102ce88。本机与Windows Release runner都实际执行 `verify-release.mjs`：匿名旧客户端 **0.1.1→0.1.4** 发现、下载 **61,194,213 bytes NSIS** 并通过生产签名/版本绑定验证，拒绝单字节篡改/伪造版本；SHA-256 **69ef65ddaad48c38b9d10332b044cd1b9d186c09f459ba28e10f723d514e6706** 与GitHub asset digest完全一致，独立sig与manifest相等，临时包已删。证据 `docs/releases/v0.1.4-verification.json`；没有运行安装器，Windows UAC/passive安装/重启、WASAPI和live音频继续待主人验证。
+- **下一轮**：先读最新TASK/PROGRESS并确认CI；继续P2.4独立Deno边界的原创BotGuard/PO-token helper（EJS并不等价），以及可选JS插件槽、私有GitHub/强ETag WebDAV轻量元数据同步。后续依TASK第二阶段优先改善播放：真实音量、播放记忆和安全有界预取/缓存，再推进全屏播放/小窗等体验。凭据/音频不进备份，同步墓碑/新增DB列必须显式升级schema4/JSON v1；真实账号与Windows项目始终标待主人，持续施工不写STATUS:DONE。最后仅补证据/文档，使用 `[skip ci]`，版本保持0.1.4。
 
 
 

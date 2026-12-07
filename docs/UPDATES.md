@@ -67,6 +67,6 @@ installer. You can run the same command locally (omit `--release` to use debug t
 Temporary downloads are deleted afterward. This establishes public delivery and
 signature compatibility; passive NSIS/UAC/restart still needs a Windows device.
 
-Recorded public delivery: [v0.1.3 verification](releases/v0.1.3-verification.json)
+Recorded public delivery: [v0.1.4 verification](releases/v0.1.4-verification.json)
 contains the actual downloaded byte count, SHA-256 and production-key checks from
 a simulated 0.1.1 client. It contains no signing key, account data or installer.
