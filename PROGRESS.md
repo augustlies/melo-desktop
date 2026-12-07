@@ -1,6 +1,6 @@
 # 施工进度 / Handoff
 
-Status: IN PROGRESS — P0.1/P0.2、P1.5、P2.1 与 P2.2 已完成 Linux/浏览器自动化验收。P1.1–P1.4 实现和隔离自动化已完成；物理音频、Windows 安装/硬件与真实账号/远端覆盖继续待主人验证。P2.3 系统媒体会话、PNG 封面与 Windows 窗口集成已实现并通过 Linux 自动化；Windows 实机仍待验证。P2.4 的 ReplayGain/EBU R128、rubato 与本地预解码无缝已实现，已通过 Linux/浏览器自动化验收；下一块是原生 rustypipe/BotGuard 与扩展音源/轻量同步。
+Status: IN PROGRESS — P0.1/P0.2、P1.5、P2.1 与 P2.2 已完成 Linux/浏览器自动化验收。P1.1–P1.4 实现和隔离自动化已完成；物理音频、Windows 安装/硬件与真实账号/远端覆盖继续待主人验证。P2.3 系统媒体会话、PNG 封面与 Windows 窗口集成已实现并通过 Linux 自动化；Windows 实机仍待验证。P2.4 的 ReplayGain/EBU R128、rubato 与本地预解码无缝已实现，已通过 Linux/浏览器自动化验收；下一块是 YTM 提取/PO Token（先处理依赖实测冲突）与扩展音源/轻量同步。
 
 
 
@@ -18,6 +18,8 @@ Status: IN PROGRESS — P0.1/P0.2、P1.5、P2.1 与 P2.2 已完成 Linux/浏览�
 - 验收驱动还修复了两个真实时序坑：点击后固定等 4 秒不等于已有 4 秒音频（现在先等真实 Playing，再听 3 秒）；`xdotool mousemove --sync` 在指针本来就在目标时可能无限等待（去掉该选项，保留 X11 顺序与真实 UI/SQLite 断言，外部命令加 10 秒超时）。自然完播历史要求 **44,000…48,000ms**，防止只在很长欠载后勉强推进。既有 WebKit 登录窗口销毁/portal 诊断没有被隐藏；所有桌面/音频检查仍只用自己的显示、D-Bus 与 PulseAudio。
 - 最终 `pnpm tauri build` 成功生成 Linux deb / rpm，均约 **91.74 MiB**，并从 deb 内容确认 rubato/ebur128 MIT 全文与 notices 已打包。最终 2,000 首 Chromium 仍只有 **20 DOM 行 / 126,000px / 440px**，p50 **17.1ms** / p95 **37.4ms** / 120 帧 4 次 >50ms、滚动中 0 帧提前恢复光学；这是本机负载采样，不是 Windows 性能认证。代码和证据即将提交推送，远端 CI 结果待推送后补录。
 - **未完成/下一块**：Windows 10/11 物理 WASAPI、不同设备/采样率硬件听感和长期性能仍待主人。Symphonia MKV 0.6.1 未透传 WebM `DiscardPadding`，WebM 最后包可能保留 <20ms padding；本轮没有伪造按容器时长剪裁，不能宣称所有 WebM 采样级无缝。后续按 P2.4 接 **rustypipe + rustypipe-botguard / yt-dlp fallback**，然后 OpenSubsonic、HTTP、可选 JS plugin 槽及私有 GitHub / ETag WebDAV 元数据同步；新增 DB 列/墓碑时必须显式升级 schema-4 JSON v1，而非静默丢历史。
+
+- 等 CI 时实测核查下一轮候选依赖（只看 crates.io 元数据/manifest，未添加进 Cargo）：`cargo info rustypipe` 当前 **0.11.4 / GPL-3.0**，默认 `default-tls`；`cargo info rustypipe-botguard` 为所需 **0.1.2 / MIT**，但 manifest 直接依赖 **deno_core 0.331.0 + v8_use_custom_libcxx**，且 reqwest 没关闭默认 TLS。因而报告把它当“纯 Rust、可直接接入”的前提与本仓库 **不引 C++ / openssl-sys、项目许可证未定** 的硬边界不相符。下一轮不要盲目 cargo add；优先研究原创 Rust Innertube HTTP + 已明确允许的 bundled Deno 独立 helper / yt-dlp PO-token 接口，在既有 sidecar 边界内实现等价功能，保留 yt-dlp fallback；不复制 GPL 提取实现，不把 protocol fixture 写成 live BotGuard 成功。也可先完成独立的 OpenSubsonic/HTTP 与元数据同步，再回到该接入边界。这里只记录明确技术事实与施工取舍，没有擅自修改项目 LICENSE，也不把 P2.4 标为完成。
 
 ## 本轮完成（2026-12-07，北京时间：P2.3 系统媒体会话、PNG 封面与 Windows Snap）
 - 开工读取 TASK、PROGRESS、AGENTS 和 RESEARCH 5.1–5.4，确认上一代码 CI 47743751702 三项全绿，按交接推进 P2.3。沿用已安装 Glisse skill 的导入/浮动效果/无障碍边界；没有子代理、付费接口、真实凭据/音乐、其他 /root/work 服务、GPL 播放器源码或仓库公开操作。
