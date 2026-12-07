@@ -12,6 +12,7 @@ Status: IN PROGRESS — 按TASK第二阶段持续打磨至2026-12-20，不写DON
 - 验证脚本修正记录：首次外层143未跑完，清理其专用私有Pulse进程后改用独立runner；刚暂停MPRIS/前端锚点有约51ms差异，因此先用既有OS Seek定位并等待12秒checkpoint，再严格断言±5秒，不放宽阈值；原生typing等待页面挂载/聚焦，transport等待独立事件桥接更新；纯字符串off/on按原始存储读取（此前误复用JSON helper导致误报）。生产快捷键代码未为这些fixture调整改动，最终完整driver结果将在下条补录。
 - **最终 pnpm test:desktop 完整退出0**：本轮全量原生回归包括3,130ms manual_skip / **46,236ms自然completed**、MPRIS本地PNG/进度/Pause/Stop→Play/自动衔接、原生ELRC、GTK CSV及11表逐字段恢复、30首12秒播放记忆（显式Play后12,334,000µs，新增历史仅502ms）、快捷键专项、更新opt-out、42%mute跨重启、2,000首虚拟曲库全部通过。真实最小化**一分钟timer 60.232秒 / 暂停位置22,753,000µs**，位置保持、暂停时长不算听歌、无skip、手动Play续播仍通过。旧阶段截图/JSON仅测试刷新，提交只保留本轮v2-keyboard新增证据，避免覆写既有验收归档。
 - **Linux pnpm tauri build完整退出0**，生成0.1.8 deb **92.51 MiB** / rpm **92.51 MiB**；dpkg-deb实际核对包版本0.1.8。依赖树复核无openssl-sys/FFmpeg/deno_core/rustypipe。Rust未改引擎逻辑，物理/Windows听感仍待主人。
+- 功能提交 **f97f43721005761b164a63e180c708532ca02b70** 已推送main；不可移动 **v0.1.8** tag经GitHub API核对精确指向该提交。远端[CI 47812276915](https://github.com/augustlies/melo-desktop/actions/runs/47812276915) 与[签名Release 47812277018](https://github.com/augustlies/melo-desktop/actions/runs/47812277018)已触发，Frontend job已success；其余结果及真实匿名公开包验签将在下方补录。
 - 下一块：沉浸式正在播放页（大封面、已有逐字时钟和完整transport）或迷你播放器；渐进有界音频、原创BotGuard/PO-token、可选插件和轻量同步仍待推进。Windows实机焦点快捷键/系统媒体键、实际WASAPI听感/安装重启、live账号和系统休眠计时继续待主人验证。
 
 ## 本轮完成（2026-12-07：第二阶段 0.1.7 睡眠定时）

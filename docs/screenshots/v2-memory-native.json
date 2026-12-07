@@ -3,8 +3,8 @@
   "restoredTitle": "Native Radio 02",
   "queueCount": 30,
   "savedPositionMs": 12000,
-  "resumedPositionUs": 12311000,
-  "freshPlayingMs": 502,
+  "resumedPositionUs": 12000000,
+  "freshPlayingMs": 1353,
   "pausedReopenWithoutNewHistory": true,
   "metadataRestoreTablesComparedBeforePlayback": 11
 }

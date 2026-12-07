@@ -590,14 +590,24 @@ def main():
                 eventually(lambda: saved_volume(scratch) == {'level': 37, 'muted': False, 'lastAudible': 37}, 'Native volume shortcut did not reduce by 5% and unmute')
                 command('xdotool', 'key', 'Up', 'm')
                 eventually(lambda: saved_volume(scratch) == expected_volume, 'Native volume/mute shortcuts did not restore 42% muted')
+                typing_position = int(re.search(r'int64 (\d+)', mpris_property('Position')).group(1))
                 command('xdotool', 'key', 'ctrl+k')
-                time.sleep(1)  # Wait for the real page mount and search-input focus.
+                time.sleep(1)  # Wait for the real Search page mount.
+                # XSendEvent text on hosted X11 can arrive after WebKit's
+                # programmatic focus changes. Pin native pointer focus to the
+                # actual input before the typing-isolation probe; Chromium
+                # separately asserts Ctrl/Cmd+K programmatic focus/selection.
+                command('xdotool', 'mousemove', str(box['X'] + 600), str(box['Y'] + 277), 'click', '1')
+                time.sleep(0.4)
                 command('xdotool', 'type', '--clearmodifiers', 'm q l ? music ')
                 command('xdotool', 'key', 'Right', 'space')
                 time.sleep(0.4)
                 assert 'Paused' in mpris_property('PlaybackStatus'), 'Typing in native search triggered playback'
                 protected_position = int(re.search(r'int64 (\d+)', mpris_property('Position')).group(1))
-                command('xdotool', 'mousemove', str(box['X'] + 900), str(box['Y'] + 150), 'click', '1', 'key', 'question')
+                assert protected_position == typing_position, 'Typing in native search sought the player'
+                # Use the actual help button for the native modal probe; '?' is
+                # tested with real Chromium keys, without X11 keysym remapping.
+                command('xdotool', 'mousemove', str(box['X'] + 1080), str(box['Y'] + 35), 'click', '1')
                 time.sleep(1)
                 command('scrot', '--overwrite', '--focused', 'docs/screenshots/v2-keyboard-native.png')
                 command('xdotool', 'key', 'Right')
