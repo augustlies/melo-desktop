@@ -92,9 +92,7 @@ async fn ytdlp_search(
     let paths = sidecar_paths(&app)?;
     let limit = limit.unwrap_or(5);
     let result = tauri::async_runtime::spawn_blocking(move || {
-        commands::accounts::configured_sidecar(paths, true)?
-            .search(&query, limit)
-            .map_err(|e| e.to_string())
+        sources::youtube::search(paths, &query, limit)
     })
     .await
     .map_err(|error| format!("yt-dlp worker failed: {error}"))?;
@@ -120,6 +118,9 @@ async fn ytdlp_resolve(
 ) -> Result<YtDlpResponse, String> {
     let paths = sidecar_paths(&app)?;
     let result = tauri::async_runtime::spawn_blocking(move || {
+        if auth::ytm::uses_cookie(&url) {
+            return sources::youtube::resolve(paths, &url);
+        }
         commands::accounts::configured_sidecar(paths, auth::ytm::uses_cookie(&url))?
             .resolve(&url)
             .map_err(|e| e.to_string())
@@ -187,6 +188,9 @@ async fn ytdlp_resolve_audio(
 ) -> Result<YtDlpStreamResponse, String> {
     let paths = sidecar_paths(&app)?;
     let result = tauri::async_runtime::spawn_blocking(move || {
+        if auth::ytm::uses_cookie(&url) {
+            return sources::youtube::resolve_audio(paths, &url);
+        }
         commands::accounts::configured_sidecar(paths, auth::ytm::uses_cookie(&url))?
             .resolve_audio(&url)
             .map_err(|e| e.to_string())

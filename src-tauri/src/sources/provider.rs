@@ -25,6 +25,9 @@ impl AudioSourceProvider for SidecarProvider {
         }
     }
     fn search(&self, query: &str) -> Result<Vec<TrackCandidate>, String> {
+        if !self.bilibili {
+            return super::youtube::search(self.paths.clone(), query, 8);
+        }
         crate::commands::accounts::configured_sidecar(self.paths.clone(), !self.bilibili)?
             .search_provider(query, 8, self.bilibili)
             .map_err(|_| format!("{} 搜索暂不可用", self.id()))
@@ -33,6 +36,9 @@ impl AudioSourceProvider for SidecarProvider {
         let canonical = page_source(&source.source_id)?;
         if canonical.provider != self.id() {
             return Err("音源平台不一致".into());
+        }
+        if !self.bilibili {
+            return super::youtube::resolve_audio(self.paths.clone(), &canonical.source_id);
         }
         crate::commands::accounts::configured_sidecar(self.paths.clone(), !self.bilibili)?
             .resolve_audio(&canonical.source_id)

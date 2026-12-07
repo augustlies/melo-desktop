@@ -1,6 +1,18 @@
 # 施工进度 / Handoff
 
-Status: IN PROGRESS — P0.1/P0.2、P1.5、P2.1 与 P2.2 已完成 Linux/浏览器自动化验收；P1.1–P1.4/P2.3 的 Windows/真实账号/硬件仍待主人。P2.4 DSP/rubato/本地 gapless 与 OpenSubsonic/HTTP 自建源实现已完成，原生 YTM/BotGuard、可选插件及轻量同步仍待做。签名自动更新、MIT许可/安装截图与公开发行已交付：v0.1.3 Release及Frontend/Linux/Windows三项CI全绿，本机与Windows runner真实验证匿名0.1.1→0.1.3发现/下载/生产验签；Windows真正安装/重启仍待主人。
+Status: IN PROGRESS — P0.1/P0.2、P1.5、P2.1 与 P2.2 已完成 Linux/浏览器自动化验收；P1.1–P1.4/P2.3 的 Windows/真实账号/硬件仍待主人。P2.4 DSP/rubato/本地 gapless、OpenSubsonic/HTTP 与原创 Rust YTM 匿名搜索/player + yt-dlp/Deno fallback 已实现；独立 BotGuard/PO-token、可选插件及轻量同步仍待做。签名自动更新、MIT许可/安装截图与公开发行已交付：此前 v0.1.3 全绿；本轮功能版本0.1.4，最终CI/Release补录见下。Windows真正安装/重启仍待主人。
+
+## 本轮完成（2026-12-07：P2.4 原创 YTM 原生路径与挑战回退）
+- 施工中发现 TASK 新增主人 **17:25 第二阶段**：P0–P2之后继续打磨到 **2026-12-20**，不写STATUS:DONE，每轮补丁发布并记录v2截图。本轮原生搜歌属于搜索提速改进；按新要求追加浏览器搜索契约/失败重试验收和原创合成数据的 `v2-search-fixture.png`。之后仍优先播放体验，不能将待主人实机项目当成停止后续实施的理由。
+- 按 TASK、PROGRESS、AGENTS 与 RESEARCH 5.1–5.4 / 4.3 开工，`gh run list` 确认最近代码 CI **47786450562** 与 Release **47786450641** 均成功，不再重复修已经解决的 settings modal/Windows 验签。继续上一轮交接的原创 YTM adapter；没有子代理、GPL 提取器源码、付费接口、真实账号、其他 /root/work 服务或新增 Cargo 依赖。
+- 新增原创 `sources/youtube.rs`，接入既有搜索/视频页元数据/音频解析 IPC 和曲库 foreground/background provider。固定 HTTPS Innertube 首页/search/player，匿名请求不读 vault、不带 Cookie/Authorization/visitor/API key；从首页 JSON 动态取客户端版本，不执行 JS，只把短版本串缓存1小时，400/403使下次重新读取。搜索一次请求取最多20首歌曲，保留艺人/专辑/时长与原序、去重规范video页面；未知时长仍不自动匹配，不预取逐曲音频/分页。
+- player 要求返回 **OK + 回显同一11字符video ID + 非直播**；原生直链只选默认 Opus→AAC、合法 HTTPS googlevideo/videoplayback 和有界音频。cipher、`n`、SABR-only、登录/完整性挑战、坏响应/HTTP错误均单次回退既有 yt-dlp + 独立Deno，Cookie仍只通过私有临时jar。没有剥除签名/`n` 或把CDN地址写入SQLite/备份；其他provider与YTM凭据仍独立。HTTP连接3秒/单请求8秒/2MiB、无跳转；冷路径最多首页+API后再进入既有30秒sidecar界限。沿用blocking worker、IPC request ID、原始load ID、来源排除与暂停意图，无引擎锁内网络或React高频状态改动。
+- **11项新增离线Rust行为测试通过**：loopback真实HTTP与匿名请求体/版本缓存及过期、歌曲元数据/未知时长/重复项、ID/直播验证、默认Opus选择、cipher/n/恶意URL、302/429/坏JSON/超限/慢请求；Unix还实际启动合成sidecar，断言传入独立Deno路径并返回Opus。普通套件不读系统keyring或联网；新增live helper默认ignored，只有显式变量/命令才运行。完整 **140 Rust tests / 45 Vitest / 19 Chromium / 2 Node tests、Clippy -D warnings、pnpm build** 已通过；最后桌面/打包/Windows与远端结果随后补录。
+- **真实匿名native probe已显式运行通过**：搜索 `Mozart piano` 冷启动 **923ms，5首/5首有时长**；player仍要求认证/JS/完整性处理，**没有下载或播放远端音频**。汇总证据 `docs/verification/ytm-native-linux.json` 不包含响应正文/歌曲列表/visitor/签名URL。只证明当前主机的一次匿名搜索，不宣称普遍提速、真实音源播放或BotGuard成功。
+- 版本统一递增 **0.1.4**（package/Cargo/lock/Tauri），README 与 `docs/YOUTUBE_ADAPTER.md` 说明边界；AGENTS同步维护。独立原创 **BotGuard/PO-token生成器仍未实现**，EJS签名/`n`求解不能冒称PO-token；P0.3/P2.4与STATUS:DONE不勾选。其后仍需可选JS plugin槽、私有GitHub/强ETag WebDAV轻量元数据同步；若涉及DB列/墓碑，必须显式升级schema4/JSON v1。
+- **pnpm test:desktop完整通过**：独占Xvfb/Openbox/D-Bus/PulseAudio，真实窗口控件/拖拽、settings关闭更新、YTM独立窗口开关重试、GTK CSV导入/Speed Dial排序、21/9推荐与 **3,110ms manual_skip**；MPRIS PNG/暂停 **802,000µs** 不回退/双向Seek/Stop→Play；自然衔接 **45,840ms completed** 后新曲独立Playing身份/checkpoint；原创本地ELRC、GTK JSON保存/确认、删SQLite→实际重启 **11表逐字段一致**、2,000首真实导入/滚动与更新opt-out重启持久化全部成功。未变UI的自动截图刷新不纳入提交，保留既有截图；native结果在此记录，新增匿名YTM汇总单独留证，不把本地原生回归当成真实远端播放。
+- 最终格式/Clippy/140 Rust复验通过，Windows MSVC **cargo-xwin all-targets通过**（只保留既有vendored decoration两处fetch_update弃用warning）；依赖树无openssl-sys/FFmpeg/deno_core/rustypipe/V8。`pnpm tauri build` 已实际生成 **0.1.4 deb 92.49MiB / rpm 92.50MiB**。六个需要音频/keyring/真实Release/显式live探测的helper在普通套件仍明确ignored；本轮live probe已单独实际执行，不伪称CI联网。
+- 新增搜索浏览器契约验收后，`pnpm build && pnpm test:e2e` **20项全部通过**：原创合成歌曲的专辑/时长、未知时长显示、失败不丢已有结果、重试恢复、递增search request IDs、搜歌不提前解析音频。`docs/screenshots/v2-search-fixture.png` 已目视确认近黑底/鲜艳原画/清透小浮层，截图来源在README明确为simulated IPC，不能替代Rust/live证明。最终回退只接收规范YouTube页面，丢弃用户URL中的附加查询/非标准端口；格式筛选补拒绝显式多声道与DRM，避免误选当前不支持的解码流。
 
 
 
@@ -254,9 +266,9 @@ Status: IN PROGRESS — P0.1/P0.2、P1.5、P2.1 与 P2.2 已完成 Linux/浏览�
 
 ### P2 — 视觉、歌词、系统集成、扩展
 - [x] P2.1 Speed Dial, palette worker, virtualized library, solid/glass switch and Linux/browser evidence; Windows hardware performance pending owner verification.
-- [ ] P2.2 Lyrics cascade and independent rAF word synchronization.
+- [x] P2.2 Lyrics cascade and independent rAF word synchronization; Rust/Profiler/Chromium/native evidence recorded above, live providers/Windows pending owner verification.
 - [ ] P2.3 SMTC/MPRIS metadata/PNG artwork and Windows Snap Layout (owner verification pending).
-- [ ] P2.4 ReplayGain/gapless/resampling, rustypipe fallback, OpenSubsonic, plugin/sync options.
+- [ ] P2.4 ReplayGain/gapless/resampling, OpenSubsonic/HTTP and original native YTM + yt-dlp/Deno fallback implemented; original BotGuard/PO-token, plugin/sync and live/Windows checks remain pending.
 
 ## 本轮完成
 - P0.4 CI 红灯继续跟进（本地通过，远端状态待确认）：把 Sidecar staging 下载由依赖各 runner 上 `curl` 的外部进程改为 Node 22 原生 `fetch` 流式写盘；保留 GitHub release 重定向、固定 URL、最多 4 次重试和 15 分钟单次超时，检查 HTTP 状态/响应体/空文件并在失败时清理残片。这样规避 Windows runner 上 curl 版本/行为差异，也避免把约 40 MB Sidecar 整体载入内存。Linux 实际下载 yt-dlp 2026.12.06 与 Deno 2.9.8 成功。完整本地检查通过（18 Rust tests、2 前端 tests，`pnpm tauri build` 生成 deb/rpm）。无 `gh` 或 Actions 网页/凭据渠道，无法确认之前具体失败日志或本次远端结果；P0.4 不勾选，Windows NSIS artifact/runner 尚未确认。
@@ -323,6 +335,6 @@ Status: IN PROGRESS — P0.1/P0.2、P1.5、P2.1 与 P2.2 已完成 Linux/浏览�
 
 ## 下一轮
 1. 最高优先级 02:24 液态玻璃与 10:28「去灰雾」反馈已经处理，见 clean-*.png。保持近黑/白底、鲜艳无遮挡封面、小范围角落 HCT 光晕和清透浮动玻璃，不要恢复整屏 blur/渐变罩层或半透明内容面板。P0.3 剩余 live YTM/哔哩哔哩验证需要账号/上游允许，物理声卡与 Windows 实机需主人验证，按 AGENTS.md 不阻塞后续代码建设。
-2. P1.1–P1.4 实现和隔离自动化已完成（见最新轮记录），真实账号/Windows/远端延迟待主人验证。**P1.5 已完成并勾选**：完整 JSON/CSV/M3U8、原生 GTK 保存/读取确认、删除 SQLite 后重启逐字段恢复 schema 4 全 11 表，详见最新轮。**P2.1 已完成**：持久化固定/排序、HCT worker、2,000 首原生导入与浏览器虚拟滚动、三层隔离/滚动降级及简中/英文。**P2.2 已完成**：歌词四级级联实现、独立词时钟、Rust/Profiler/Chromium/native 证据详见最新轮；真实上游覆盖与 Windows 待主人验证。**P2.3 实现/自动化已完成**，Windows SMTC/Snap/多 DPI 待主人验证；P2.4 音频 DSP/rubato/gapless 和自建 provider 现均有实现/证据，下一块见本轮最高交接：原创 YTM/BotGuard、插件与轻量同步。
+2. P1.1–P1.4 实现和隔离自动化已完成（见最新轮记录），真实账号/Windows/远端延迟待主人验证。**P1.5 已完成并勾选**：完整 JSON/CSV/M3U8、原生 GTK 保存/读取确认、删除 SQLite 后重启逐字段恢复 schema 4 全 11 表，详见最新轮。**P2.1 已完成**：持久化固定/排序、HCT worker、2,000 首原生导入与浏览器虚拟滚动、三层隔离/滚动降级及简中/英文。**P2.2 已完成**：歌词四级级联实现、独立词时钟、Rust/Profiler/Chromium/native 证据详见最新轮；真实上游覆盖与 Windows 待主人验证。**P2.3 实现/自动化已完成**，Windows SMTC/Snap/多 DPI 待主人验证；P2.4 音频 DSP/rubato/gapless、自建 provider 与原创原生YTM匿名搜索/player/fallback现均有实现/证据。下一块继续独立Deno边界的原创BotGuard/PO-token helper，再做可选JS插件与轻量同步；不能把现有EJS当作PO-token已实现。
 3. P0.3 后续专项：做真实 Tauri UI 文件选择→点播的端到端验收（本轮已有 frontend session 测试 + 独立生产 CPAL 录音）；逐步替换整轨下载/解码为渐进有界管线，持续维护 load ID 和取消语义。WebM DiscardPadding、rubato 和更精确设备时钟属于 P2 音频打磨，勿把当前基础帧映射当作完成。
 4. P2.1 的实现、Linux 与浏览器证据见最新轮；Windows 硬件帧率/观感待验证，不能把 headless p50/p95 当作稳定 60 FPS。P2.2 已有独立歌词页及标注来源的 browser/native 截图，不能把合成歌词证据当作真实上游覆盖验收。Windows Snap Layout/多 DPI、WASAPI 继续待主人实机验证。

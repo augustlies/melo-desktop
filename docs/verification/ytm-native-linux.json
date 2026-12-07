@@ -1,0 +1,24 @@
+{
+  "date": "2026-12-07",
+  "appVersion": "0.1.4",
+  "host": "Linux development host",
+  "command": "MELO_YTM_LIVE_PROBE=1 cargo test --manifest-path src-tauri/Cargo.toml sources::youtube::tests::live_anonymous_probe -- --ignored --exact --nocapture",
+  "anonymous": true,
+  "vaultOpened": false,
+  "nativeSearch": {
+    "query": "Mozart piano",
+    "rows": 5,
+    "rowsWithDuration": 5,
+    "coldElapsedMs": 923,
+    "passed": true
+  },
+  "nativePlayer": {
+    "result": "authentication, JS or integrity handling required",
+    "audioDownloaded": false,
+    "audioPlayed": false,
+    "livePlaybackAccepted": false
+  },
+  "botguardPoTokenGeneratorImplemented": false,
+  "providerPayloadsOrSignedUrlsArchived": false,
+  "note": "The live probe only checks anonymous search and player availability. Synthetic offline tests establish format selection and yt-dlp/external Deno fallback. This timing is one host sample, not a latency guarantee."
+}

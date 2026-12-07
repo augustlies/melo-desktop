@@ -187,7 +187,9 @@ rubato 的有界 sinc 重采样代替最近邻取样，扣除滤波延迟、冲�
 
 Bounded rubato sinc resampling replaces nearest-frame sampling, compensates filter delay, flushes internal padding and preserves the exact rational output length. Mono/stereo input at 8–384 kHz is supported. One upcoming local queue item is predecoded, capped at 128 MiB PCM, and appended to the same CPAL stream when ready. Remote sources stay lazy. Queue changes and seeks cancel stale speculation; automatic transitions retain separate load IDs, history sessions and media metadata without a frontend reload. WebM trailing DiscardPadding remains a documented container limitation. `pnpm test:audio` records a real +0.2 → −0.3 synthetic probe through its isolated null sink and checks for inserted silent frames; `pnpm test:desktop` validates natural local auto-advance and durable completed history. Windows hardware listening remains pending.
 
-P2.4 后续仍需原创 YTM/BotGuard adapter、可选 JS plugin 与私有 GitHub/WebDAV 元数据同步；rustypipe/GPL 与内嵌 V8 的依赖限制见 PROGRESS.md。OpenSubsonic/HTTP 实现见下文，整项未标完成。
+YTM 搜索与音源解析现优先使用原创 Rust Innertube 路径，动态读取客户端版本；需要签名/`n` 处理或登录时回退到 yt-dlp + 独立 Deno。匿名搜索不读取凭据；音频直链仍不落盘。实现、验证与限制见 [YouTube adapter](docs/YOUTUBE_ADAPTER.md)。独立 BotGuard/PO-token 生成器、可选 JS plugin 与私有 GitHub/WebDAV 元数据同步仍待做，整项 P2.4 未标完成。
+
+YTM search and resolution now try an original Rust Innertube adapter with a dynamically discovered client version, then fall back to yt-dlp + external Deno for signatures, `n` challenges or login. Anonymous search does not open the vault; temporary audio URLs are never persisted. See [adapter behavior and limits](docs/YOUTUBE_ADAPTER.md). An original BotGuard/PO-token generator, optional JS plugins and GitHub/WebDAV metadata sync remain pending.
 
 自建音源 / Self-hosted sources：账号页现可连接 OpenSubsonic/Navidrome 与轻量 HTTP 源，
 搜索导入最多 50 首并参与懒匹配/播放兜底；配置加密、原始音频优先，备份只含不带凭据的稳定身份。
