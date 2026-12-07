@@ -66,3 +66,7 @@ public key, and rejects altered bytes and a forged version. It never runs the
 installer. You can run the same command locally (omit `--release` to use debug tests).
 Temporary downloads are deleted afterward. This establishes public delivery and
 signature compatibility; passive NSIS/UAC/restart still needs a Windows device.
+
+Recorded public delivery: [v0.1.3 verification](releases/v0.1.3-verification.json)
+contains the actual downloaded byte count, SHA-256 and production-key checks from
+a simulated 0.1.1 client. It contains no signing key, account data or installer.

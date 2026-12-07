@@ -1,10 +1,10 @@
 # 施工进度 / Handoff
 
-Status: IN PROGRESS — P0.1/P0.2、P1.5、P2.1 与 P2.2 已完成 Linux/浏览器自动化验收；P1.1–P1.4/P2.3 的 Windows/真实账号/硬件仍待主人。P2.4 DSP/rubato/本地 gapless 与 OpenSubsonic/HTTP 自建源实现已完成，原生 YTM/BotGuard、可选插件及轻量同步仍待做。签名自动更新已实现，公开 v0.1.1 的匿名安装包已用生产公钥验签；本轮修 Windows fixture 换行和发布目标问题，补 MIT/安装截图；0.1.3 公开发行及真实更新链路验收进行中。
+Status: IN PROGRESS — P0.1/P0.2、P1.5、P2.1 与 P2.2 已完成 Linux/浏览器自动化验收；P1.1–P1.4/P2.3 的 Windows/真实账号/硬件仍待主人。P2.4 DSP/rubato/本地 gapless 与 OpenSubsonic/HTTP 自建源实现已完成，原生 YTM/BotGuard、可选插件及轻量同步仍待做。签名自动更新、MIT许可/安装截图与公开发行已交付：v0.1.3 Release及Frontend/Linux/Windows三项CI全绿，本机与Windows runner真实验证匿名0.1.1→0.1.3发现/下载/生产验签；Windows真正安装/重启仍待主人。
 
 
 
-## 本轮施工（2026-12-07：CI 验签修复与公开发行验收）
+## 本轮完成（2026-12-07：CI 验签修复与公开发行验收）
 - 先读 TASK、完整 PROGRESS、AGENTS 与 RESEARCH 5.1–5.4，执行主人 16:40 看护要求先查失败 CI。`47767941021` 的 Frontend / Linux 均已成功（含 settings modal 后完整 native 验收），实际剩余为 Windows 两个 updater 测试 `Minisign(InvalidSignature)`，不是继续猜测 modal 时序。
 - 本机用独立临时 Git index 和 `core.autocrlf=true checkout-index` 复现：已签名的原创 payload 从 **39 字节 LF → 40 字节 CRLF**。新增 `.gitattributes` 将 updater fixture 全部标为 `-text`，相同 checkout 复跑保持 **39 字节完全一致**；现有生产 verifier 回归测试追加断言 CRLF 改写必定拒签，没有归一化签名内容、关闭验签或跳过 Windows 测试。
 - 修复本地检查已通过：`pnpm build`、**45 Vitest**、release-version Node 测试、fmt、Clippy **-D warnings**、**129 Rust tests**；4 个原生 helper 和1个真实 Release helper 仍显式 ignored（真实 Release helper 随后单独执行）。仅测试/Git 属性修复不变更应用版本，先提交推送让 Windows runner 验证，继续处理主人 **15:31 公开源码 + LICENSE/安装截图**要求。
@@ -30,6 +30,14 @@ Status: IN PROGRESS — P0.1/P0.2、P1.5、P2.1 与 P2.2 已完成 Linux/浏览�
 
 - 单线程 Windows CI **47784980226 全绿**：**125 Windows 单测**保留 `<3s` 两项断言均通过；原生 Credential Manager 六进程 **10,522-byte Cookie** / 恰好32-byte OS key / 更新删除通过。Linux129tests/隔离audio/vault/native及Frontend45Vitest/19Chromium也均通过。已读实际job日志，未将runner冒称主人Windows设备。
 - 发布修复提交 **d90999c** 已推送，新 **v0.1.3** tag 经 GitHub API 核对精确指向 **d90999cb8df556a56b7bb4f979d142895f186ec2**；Release **47786450641**、CI **47786450562**运行中。此条纯文档交接提交让main在构建期间继续前移，实际验证“已有tag固定在打包提交、main前进时仍能创建Release”的路径；不会修改任何tag/应用代码或签名密钥。最终线上发现/验签结果稍后补录。
+
+
+- **公开 Release v0.1.3 已真实发布**：[Release](https://github.com/augustlies/melo-desktop/releases/tag/v0.1.3)，[发布 workflow 47786450641](https://github.com/augustlies/melo-desktop/actions/runs/47786450641) **全绿**。main在构建期间前移到纯文档d289c8f后仍成功创建Release；API再次核对tag仍精确指向d90999c，没有移动tag或添加PAT。公开三件套为latest.json、NSIS.exe和独立.sig。
+- 本机 `node scripts/verify-release.mjs` 与 **Windows Release runner** 的同一脚本都已实际通过：真实 updater 模拟 **0.1.1 → 0.1.3**，匿名下载 **61,166,043 bytes**，生产公钥/签名版本验证通过；单字节篡改与伪造版本均拒绝，独立sig与manifest一致，SHA-256 **9466adaf9e8eca7978fa09d27c98bbfd6beac4632d5850cdb90a8cb812a98cb7** 与GitHub asset digest完全相等。**未执行安装器**，临时包已删除。持久证据为 `docs/releases/v0.1.3-verification.json`，补充更新/截图说明；Windows UAC/passive真正安装及重启仍需主人设备，不能把验签等同实机升级。
+
+
+- **最终 CI [47786450562](https://github.com/augustlies/melo-desktop/actions/runs/47786450562) 三项全部成功**，精确构建提交d90999c（与v0.1.3/发布workflow一致）：Frontend **45 Vitest / 19 Chromium / 2 Node**；Linux Clippy -D warnings / **129 Rust** / 独立keyring / CPAL四格式与gapless（**0静音帧，262,303 non-silent samples / RMS 0.2295**）/ 完整native；Windows **125单测**（含未改3秒门槛的导入）/真实Credential Manager **10,522-byte Cookie、32-byte key**跨进程往返/签名NSIS。Linux native **3,093ms manual_skip**、自然衔接 **46,759ms / completed**、11表恢复与更新opt-out跨重启全部通过。三个evidence/NSIS artifacts已上传；此处读的是实际job日志，不以本机结果代替远端。最终只补文档/证据，使用 `[skip ci]`，应用版本保持0.1.3。
+- **下一轮具体施工**：先读最新TASK/PROGRESS并确认CI，回到P2.4原创 Rust Innertube搜歌/直链 + 既有独立Deno/yt-dlp边界的BotGuard适配和fallback；不要引GPL rustypipe、内嵌V8或默认TLS。随后可选JS插件槽及私有GitHub/强ETag WebDAV轻量元数据同步；若改DB列/墓碑必须显式升级旧schema4/JSON v1。P0.3 live源、Windows实机/账号与物理声音继续pending owner verification；整项P2.4和STATUS: DONE继续不勾选。保持已经验明的公开endpoint/签名公钥与不可移动版本tag。
 
 
 ## 本轮完成（2026-12-07，北京时间：14:24 自动更新优先 + P2.4 自建源）
