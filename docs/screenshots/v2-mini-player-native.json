@@ -1,0 +1,34 @@
+{
+  "source": "real Linux Tauri / dedicated Xvfb, Openbox, D-Bus and private PulseAudio",
+  "original": {
+    "X": 200,
+    "Y": 130,
+    "WIDTH": 1280,
+    "HEIGHT": 820
+  },
+  "compact": {
+    "X": 240,
+    "Y": 150,
+    "WIDTH": 420,
+    "HEIGHT": 260
+  },
+  "restored": {
+    "X": 200,
+    "Y": 130,
+    "WIDTH": 1280,
+    "HEIGHT": 820
+  },
+  "pausedBefore": "(<int64 12000000>,)",
+  "pausedAfterPlayPause": "(<int64 12663000>,)",
+  "positionRestoredForFollowingTestsUs": 12000000,
+  "sameMprisMetadata": true,
+  "sameHistorySessionCount": 6,
+  "passed": [
+    "420x260 native resize",
+    "always-on-top then reset",
+    "pointer drag",
+    "pointer Play/Pause",
+    "Escape restores geometry",
+    "maximized then normal bounds restored"
+  ]
+}
