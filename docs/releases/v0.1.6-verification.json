@@ -1,0 +1,50 @@
+{
+  "source": "Real public GitHub Release; anonymous Node HTTPS download and actual Rust Tauri updater helper",
+  "verifiedAtUtc": "2026-12-07T10:44:32.646347+00:00",
+  "fromVersion": "0.1.1",
+  "version": "0.1.6",
+  "installerBytes": 61212217,
+  "sha256": "51b18a38fbe3567246608209d3ca52f37eb0edeec168c5e9f86bfd4837971899",
+  "anonymous": true,
+  "installed": false,
+  "tagCommit": "398f893646e62017f3aa1002d24f3e8ae650a566",
+  "manifestUrl": "https://github.com/augustlies/melo-desktop/releases/latest/download/latest.json",
+  "installerUrl": "https://github.com/augustlies/melo-desktop/releases/download/v0.1.6/Melo_0.1.6_x64-setup.exe",
+  "checksPassed": [
+    "manifest version and both platform aliases match tag/filename",
+    "standalone sig equals manifest signature",
+    "real updater discovers 0.1.1 -> 0.1.6 anonymously",
+    "production public key verifies installer and signed version",
+    "one-byte installer tamper rejected",
+    "forged manifest version rejected",
+    "SHA-256 equals GitHub asset digest",
+    "temporary downloads removed"
+  ],
+  "pendingOwnerVerification": [
+    "Windows 10/11 passive NSIS installation, UAC and restart",
+    "physical WASAPI playback and Windows media controls"
+  ],
+  "verifiedOn": [
+    "Linux development host",
+    "Windows GitHub Actions release runner"
+  ],
+  "releaseWorkflow": "https://github.com/augustlies/melo-desktop/actions/runs/47801789695",
+  "releaseWorkflowResult": "success",
+  "ciWorkflow": "https://github.com/augustlies/melo-desktop/actions/runs/47801789965",
+  "ciWorkflowResult": "success",
+  "ciCommit": "398f893646e62017f3aa1002d24f3e8ae650a566",
+  "ciTests": {
+    "rustLinux": 145,
+    "rustWindows": 140,
+    "vitest": 61,
+    "chromium": 24,
+    "node": 2
+  },
+  "linuxNativeResume": {
+    "queueCount": 30,
+    "savedPositionMs": 12000,
+    "resumedPositionUs": 12000000,
+    "freshPlayingMs": 1559,
+    "metadataTablesRestored": 11
+  }
+}
