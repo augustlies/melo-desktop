@@ -1,6 +1,18 @@
 # 施工进度 / Handoff
 
-Status: IN PROGRESS — 按TASK第二阶段持续打磨至2026-12-20，不写DONE。P0.1/P0.2、P1.5、P2.1 与 P2.2 已完成 Linux/浏览器自动化验收；P1.1–P1.4/P2.3 的 Windows/真实账号/硬件仍待主人。P2.4 DSP/rubato/本地 gapless、OpenSubsonic/HTTP 与原创 Rust YTM 匿名搜索/player + yt-dlp/Deno fallback 已实现；独立 BotGuard/PO-token、可选插件及轻量同步仍待做。v0.1.7睡眠定时已交付，本机及远端Frontend/Linux/Windows CI与公开签名发行全绿，真实匿名0.1.1→0.1.7发现/下载/生产验签成功；v0.1.6播放记忆已交付，本地/远端Frontend、Linux、Windows CI与公开签名发行全绿；真实匿名0.1.1→0.1.6发现/下载/生产验签成功。Windows真正安装/重启仍待主人。
+Status: IN PROGRESS — 按TASK第二阶段持续打磨至2026-12-20，不写DONE。P0.1/P0.2、P1.5、P2.1 与 P2.2 已完成 Linux/浏览器自动化验收；P1.1–P1.4/P2.3 的 Windows/真实账号/硬件仍待主人。P2.4 DSP/rubato/本地 gapless、OpenSubsonic/HTTP 与原创 Rust YTM 匿名搜索/player + yt-dlp/Deno fallback 已实现；独立 BotGuard/PO-token、可选插件及轻量同步仍待做。本轮v0.1.8增加焦点窗口键盘快捷键，验证/交付见下文；v0.1.7睡眠定时已交付，本机及远端Frontend/Linux/Windows CI与公开签名发行全绿，真实匿名0.1.1→0.1.7发现/下载/生产验签成功；v0.1.6播放记忆已交付，本地/远端Frontend、Linux、Windows CI与公开签名发行全绿；真实匿名0.1.1→0.1.6发现/下载/生产验签成功。Windows真正安装/重启仍待主人。
+
+## 本轮完成（2026-12-07：第二阶段 0.1.8 键盘快捷键）
+- 按 TASK / PROGRESS / AGENTS / RESEARCH 5.1–5.4 开工，实际检查上一轮CI **47806452475** 与Release **47806452528** 均为success；按17:25/上轮交接选择完整「键盘快捷键」体验。使用已安装Glisse skill和现有glass封装，无子代理、真实账号、付费接口或其他目录服务操作。不扩大P0–P2硬件/live/Windows勾选，不写DONE。
+- **焦点窗口快捷键**：空格播放/暂停；左右后退/前进5秒（可长按）；Ctrl/⌘+左右切歌；上下音量±5%（可长按），M静音；L歌词、Q队列、Ctrl/⌘+K聚焦并选中搜索、?帮助。顶栏键盘按钮始终可用，中英双语帮助提供可持久化关闭开关；与系统媒体键独立，单键有可关闭路径。仅注册一个可清理window监听，无全局OS热键、额外IPC通路或播放时钟。
+- 输入框、textarea/select、contenteditable（含shadow composedPath）、按钮/链接/slider等交互控件、打开弹窗、IME组合输入/229、defaultPrevented均保留原有按键；保留修饰键，不重复触发播放/切歌/弹窗。相对Seek读取既有独立clock并走player.seek的夹取/会话/记忆逻辑，loading/空native曲目禁Seek；音量增量用functional update累积，仍走原先序列化/合并/错误隔离IPC。未改Rust引擎、凭据或schema4/JSONv1。
+- 新增 **4项快捷键hook / 1项音量Vitest / 3项Chromium**，全量 **70 Vitest / 29 Chromium / 2 Node / 148 Rust**、pnpm build、fmt、Clippy -D warnings通过；普通cargo测试仍有7个硬件/keyring/live/release helper ignored，没有把fixture当live验收。专项覆盖长按、连续seek/clamp、批量音量步进、Ctrl/⌘、IME、shadow输入、原生button/slider、modal focus escape、回调更新/卸载、搜索选中、持久化opt-out和重新启用。
+- 已目视检查 `v2-keyboard-dark.png` / `v2-keyboard-light-solid.png`：清晰键帽/细分隔线、近黑清透小浮层，900×600浅色/英文/减少动态效果下原生纯色弹窗可滚动访问全部键和开关。浏览器预览不冒充真实音频/provider。README、AGENTS、截图说明同步；package/Cargo/lock/Tauri版本统一 **0.1.8**。原生/打包与推送后的CI/真实公开签名发行结果将在下方补录。
+- **真实原生快捷键专项通过**：独占Xvfb/Openbox/D-Bus/PulseAudio，以真实X11键和MPRIS/临时WebKit存储观察，暂停精确12,000,000µs→右17,000,000µs→左12,000,000µs；空格实际CPAL播放/暂停、Ctrl左右队列切换、上下42→37→42及M静音均通过。搜索输入/弹窗不改变暂停位置，Space关开checkbox实际持久化off/on，关闭快捷键后顶栏按钮可重新开启。`v2-keyboard-native.png` / JSON已目视及字段核对；没有注入测试IPC或读取真实账号。
+- 验证脚本修正记录：首次外层143未跑完，清理其专用私有Pulse进程后改用独立runner；刚暂停MPRIS/前端锚点有约51ms差异，因此先用既有OS Seek定位并等待12秒checkpoint，再严格断言±5秒，不放宽阈值；原生typing等待页面挂载/聚焦，transport等待独立事件桥接更新；纯字符串off/on按原始存储读取（此前误复用JSON helper导致误报）。生产快捷键代码未为这些fixture调整改动，最终完整driver结果将在下条补录。
+- **最终 pnpm test:desktop 完整退出0**：本轮全量原生回归包括3,130ms manual_skip / **46,236ms自然completed**、MPRIS本地PNG/进度/Pause/Stop→Play/自动衔接、原生ELRC、GTK CSV及11表逐字段恢复、30首12秒播放记忆（显式Play后12,334,000µs，新增历史仅502ms）、快捷键专项、更新opt-out、42%mute跨重启、2,000首虚拟曲库全部通过。真实最小化**一分钟timer 60.232秒 / 暂停位置22,753,000µs**，位置保持、暂停时长不算听歌、无skip、手动Play续播仍通过。旧阶段截图/JSON仅测试刷新，提交只保留本轮v2-keyboard新增证据，避免覆写既有验收归档。
+- **Linux pnpm tauri build完整退出0**，生成0.1.8 deb **92.51 MiB** / rpm **92.51 MiB**；dpkg-deb实际核对包版本0.1.8。依赖树复核无openssl-sys/FFmpeg/deno_core/rustypipe。Rust未改引擎逻辑，物理/Windows听感仍待主人。
+- 下一块：沉浸式正在播放页（大封面、已有逐字时钟和完整transport）或迷你播放器；渐进有界音频、原创BotGuard/PO-token、可选插件和轻量同步仍待推进。Windows实机焦点快捷键/系统媒体键、实际WASAPI听感/安装重启、live账号和系统休眠计时继续待主人验证。
 
 ## 本轮完成（2026-12-07：第二阶段 0.1.7 睡眠定时）
 - 开工读取 TASK / PROGRESS / AGENTS 和 RESEARCH 第5章，确认上一轮 CI **47801789965** 与公开 v0.1.6 Release **47801789695** 全绿，按 TASK 17:25 与交接继续「睡眠定时」。使用已安装 Glisse skill / 现有封装，无子代理、真实账号或其他目录服务操作。Windows/live/硬件待主人项目保持待验，不扩大 P0–P2 勾选，不写 DONE。
@@ -379,6 +391,6 @@ Status: IN PROGRESS — 按TASK第二阶段持续打磨至2026-12-20，不写DON
 
 ## 下一轮
 1. 最高优先级 02:24 液态玻璃与 10:28「去灰雾」反馈已经处理，见 clean-*.png。保持近黑/白底、鲜艳无遮挡封面、小范围角落 HCT 光晕和清透浮动玻璃，不要恢复整屏 blur/渐变罩层或半透明内容面板。P0.3 剩余 live YTM/哔哩哔哩验证需要账号/上游允许，物理声卡与 Windows 实机需主人验证，按 AGENTS.md 不阻塞后续代码建设。
-2. P1.1–P1.4 实现和隔离自动化已完成（见最新轮记录），真实账号/Windows/远端延迟待主人验证。**P1.5 已完成并勾选**：完整 JSON/CSV/M3U8、原生 GTK 保存/读取确认、删除 SQLite 后重启逐字段恢复 schema 4 全 11 表，详见最新轮。**P2.1 已完成**：持久化固定/排序、HCT worker、2,000 首原生导入与浏览器虚拟滚动、三层隔离/滚动降级及简中/英文。**P2.2 已完成**：歌词四级级联实现、独立词时钟、Rust/Profiler/Chromium/native 证据详见最新轮；真实上游覆盖与 Windows 待主人验证。**P2.3 实现/自动化已完成**，Windows SMTC/Snap/多 DPI 待主人验证；P2.4 音频 DSP/rubato/gapless、自建 provider 与原创原生YTM匿名搜索/player/fallback现均有实现/证据。播放记忆0.1.6与睡眠定时0.1.7已交付，按17:25第二阶段继续沉浸播放页/键盘快捷键等体验；P2.4独立Deno边界原创BotGuard/PO-token helper、可选JS插件与轻量同步仍待做，不能把现有EJS当作PO-token已实现。
+2. P1.1–P1.4 实现和隔离自动化已完成（见最新轮记录），真实账号/Windows/远端延迟待主人验证。**P1.5 已完成并勾选**：完整 JSON/CSV/M3U8、原生 GTK 保存/读取确认、删除 SQLite 后重启逐字段恢复 schema 4 全 11 表，详见最新轮。**P2.1 已完成**：持久化固定/排序、HCT worker、2,000 首原生导入与浏览器虚拟滚动、三层隔离/滚动降级及简中/英文。**P2.2 已完成**：歌词四级级联实现、独立词时钟、Rust/Profiler/Chromium/native 证据详见最新轮；真实上游覆盖与 Windows 待主人验证。**P2.3 实现/自动化已完成**，Windows SMTC/Snap/多 DPI 待主人验证；P2.4 音频 DSP/rubato/gapless、自建 provider 与原创原生YTM匿名搜索/player/fallback现均有实现/证据。播放记忆0.1.6、睡眠定时0.1.7与焦点窗口快捷键0.1.8已实现（交付验证见本轮），按17:25第二阶段继续沉浸播放页/键盘快捷键等体验；P2.4独立Deno边界原创BotGuard/PO-token helper、可选JS插件与轻量同步仍待做，不能把现有EJS当作PO-token已实现。
 3. P0.3 后续专项：做真实 Tauri UI 文件选择→点播的端到端验收（本轮已有 frontend session 测试 + 独立生产 CPAL 录音）；逐步替换整轨下载/解码为渐进有界管线，持续维护 load ID 和取消语义。WebM DiscardPadding、rubato 和更精确设备时钟属于 P2 音频打磨，勿把当前基础帧映射当作完成。
 4. P2.1 的实现、Linux 与浏览器证据见最新轮；Windows 硬件帧率/观感待验证，不能把 headless p50/p95 当作稳定 60 FPS。P2.2 已有独立歌词页及标注来源的 browser/native 截图，不能把合成歌词证据当作真实上游覆盖验收。Windows Snap Layout/多 DPI、WASAPI 继续待主人实机验证。

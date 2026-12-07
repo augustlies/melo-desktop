@@ -155,3 +155,11 @@ html[data-perf='low'] .app-shell { transition:none; }
 .sleep-timer-custom input { width: 100px; padding: 7px 10px; border: 1px solid #8886; border-radius: 9px; background: transparent; color: inherit; }
 .sleep-timer-active::after { content: ''; position: absolute; width: 5px; height: 5px; border-radius: 50%; background: var(--accent); right: 3px; top: 3px; }
 .sleep-timer-active { position: relative; }
+
+.keyboard-shortcuts { margin: 18px 0 22px; }
+.keyboard-shortcuts > div { display: flex; align-items: center; justify-content: space-between; gap: 20px; padding: 9px 0; border-bottom: 1px solid var(--line); }
+.keyboard-shortcuts dt { font-size: 13px; }
+.keyboard-shortcuts dd { display: flex; flex-shrink: 0; gap: 6px; margin: 0; }
+.keyboard-shortcuts kbd { font-family: inherit; font-size: 11px; line-height: 1.5; min-width: 26px; padding: 3px 7px; text-align: center; border: 1px solid var(--line); border-radius: 6px; background: var(--hover); box-shadow: 0 2px 0 var(--line); }
+.keyboard-preference { display: flex; align-items: center; gap: 9px; font-size: 13px; }
+.keyboard-preference input { accent-color: var(--accent); }

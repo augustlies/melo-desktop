@@ -217,7 +217,7 @@ def choose_native_file(title, file):
     time.sleep(0.5)
 
 
-def saved_preference(scratch, key):
+def saved_preference(scratch, key, parse_json=True):
     # Read only this driver's temporary WebKit origin storage, never user data.
     for file in Path(scratch).rglob('*'):
         if file.name != 'localstorage.sqlite3' and file.suffix != '.localstorage':
@@ -227,7 +227,7 @@ def saved_preference(scratch, key):
                 row = connection.execute('SELECT value FROM ItemTable WHERE key=?', (key,)).fetchone()
             if row:
                 value = row[0].decode('utf-16-le') if isinstance(row[0], bytes) else row[0]
-                return json.loads(value)
+                return json.loads(value) if parse_json else value
         except (sqlite3.Error, ValueError, UnicodeError):
             continue
     return None
@@ -565,6 +565,70 @@ def main():
                     'pausedReopenWithoutNewHistory': True, 'metadataRestoreTablesComparedBeforePlayback': 11,
                 }, indent=2) + '\n')
                 print(f'PASS: real native restart restores 30-track queue paused at 12000ms; explicit Play resumes at {resumed_position}us with only {fresh_history[1]}ms fresh listening history', flush=True)
+                # Real focused-window shortcuts. Neutral pointer focus, actual
+                # X11 keys and MPRIS/storage observations; no injected JS/IPC.
+                command('xdotool', 'mousemove', str(box['X'] + 600), str(box['Y'] + 150), 'click', '1')
+                # Set an exact paused fixture after the low-frequency pause
+                # position settles; a just-paused MPRIS anchor can trail the
+                # frontend's interpolation by a few milliseconds.
+                mpris_call('org.mpris.MediaPlayer2.Player.SetPosition', '/', '12000000')
+                eventually(lambda: int(re.search(r'int64 (\d+)', mpris_property('Position')).group(1)) == 12000000, 'Shortcut fixture did not reach exact paused 12 seconds')
+                eventually(lambda: (saved_preference(scratch, 'melo-playback-memory') or {}).get('positionMs') == 12000, 'Shortcut fixture did not checkpoint exact paused position')
+                shortcut_start = int(re.search(r'int64 (\d+)', mpris_property('Position')).group(1))
+                command('xdotool', 'key', 'Right')
+                eventually(lambda: int(re.search(r'int64 (\d+)', mpris_property('Position')).group(1)) == shortcut_start + 5000000, 'Native Right shortcut did not seek +5 seconds while paused')
+                command('xdotool', 'key', 'Left')
+                eventually(lambda: int(re.search(r'int64 (\d+)', mpris_property('Position')).group(1)) == shortcut_start, 'Native Left shortcut did not seek -5 seconds')
+                command('xdotool', 'key', 'space')
+                eventually(lambda: 'Playing' in mpris_property('PlaybackStatus'), 'Native Space did not resume CPAL playback')
+                time.sleep(0.4)  # Let the separate WebKit event bridge display Playing.
+                command('xdotool', 'key', 'space')
+                eventually(lambda: 'Paused' in mpris_property('PlaybackStatus'), 'Native Space did not pause CPAL playback')
+                time.sleep(0.4)
+                assert 'Paused' in mpris_property('PlaybackStatus')
+                command('xdotool', 'key', 'Down')
+                eventually(lambda: saved_volume(scratch) == {'level': 37, 'muted': False, 'lastAudible': 37}, 'Native volume shortcut did not reduce by 5% and unmute')
+                command('xdotool', 'key', 'Up', 'm')
+                eventually(lambda: saved_volume(scratch) == expected_volume, 'Native volume/mute shortcuts did not restore 42% muted')
+                command('xdotool', 'key', 'ctrl+k')
+                time.sleep(1)  # Wait for the real page mount and search-input focus.
+                command('xdotool', 'type', '--clearmodifiers', 'm q l ? music ')
+                command('xdotool', 'key', 'Right', 'space')
+                time.sleep(0.4)
+                assert 'Paused' in mpris_property('PlaybackStatus'), 'Typing in native search triggered playback'
+                protected_position = int(re.search(r'int64 (\d+)', mpris_property('Position')).group(1))
+                command('xdotool', 'mousemove', str(box['X'] + 900), str(box['Y'] + 150), 'click', '1', 'key', 'question')
+                time.sleep(1)
+                command('scrot', '--overwrite', '--focused', 'docs/screenshots/v2-keyboard-native.png')
+                command('xdotool', 'key', 'Right')
+                assert int(re.search(r'int64 (\d+)', mpris_property('Position')).group(1)) == protected_position, 'Help dialog leaked a seek to playback'
+                # The actual Glisse modal focuses its first body control.
+                command('xdotool', 'key', 'space')
+                eventually(lambda: saved_preference(scratch, 'melo-keyboard-shortcuts', parse_json=False) == 'off', 'Native shortcut opt-out was not saved')
+                command('xdotool', 'key', 'Escape')
+                time.sleep(2.5)
+                command('xdotool', 'mousemove', str(box['X'] + 900), str(box['Y'] + 150), 'click', '1', 'key', 'space')
+                assert 'Paused' in mpris_property('PlaybackStatus'), 'Disabled native shortcuts still toggled playback'
+                command('xdotool', 'mousemove', str(box['X'] + 1080), str(box['Y'] + 35), 'click', '1')
+                time.sleep(1)
+                command('xdotool', 'key', 'space')
+                eventually(lambda: saved_preference(scratch, 'melo-keyboard-shortcuts', parse_json=False) == 'on', 'Native pointer help did not allow re-enabling shortcuts')
+                command('xdotool', 'key', 'Escape')
+                time.sleep(2.5)
+                command('xdotool', 'mousemove', str(box['X'] + 900), str(box['Y'] + 150), 'click', '1', 'key', 'ctrl+Right')
+                eventually(lambda: expected_memory['current']['title'] not in mpris_property('Metadata') and 'Playing' in mpris_property('PlaybackStatus'), 'Native keyboard next did not switch the queue')
+                command('xdotool', 'key', 'ctrl+Left')
+                eventually(lambda: expected_memory['current']['title'] in mpris_property('Metadata') and 'Playing' in mpris_property('PlaybackStatus'), 'Native keyboard previous did not restore the queue item')
+                time.sleep(0.4)
+                command('xdotool', 'key', 'space')
+                eventually(lambda: 'Paused' in mpris_property('PlaybackStatus'), 'Native keyboard pause failed before sleep test')
+                Path('docs/screenshots/v2-keyboard-native.json').write_text(json.dumps({
+                    'source': 'real Tauri/WebKitGTK, private Xvfb/D-Bus/PulseAudio, synthetic local tracks',
+                    'pausedStartUs': shortcut_start, 'relativeSeekUs': 5000000,
+                    'spacePlayPause': True, 'nextPrevious': True, 'typingAndDialogProtected': True,
+                    'volumeAfter': saved_volume(scratch), 'optOutAndReenable': True,
+                }, indent=2) + '\n')
+                print('PASS: real focused-window keyboard transport/seek/queue/volume, search typing and modal protection, persistent opt-out and pointer re-enable', flush=True)
                 # Arm a real one-minute timer while paused. Keep the native window
                 # minimized across paused time and playback; no injected IPC/JS or
                 # shortened production deadline is used for this acceptance.

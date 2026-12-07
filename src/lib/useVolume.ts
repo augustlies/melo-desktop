@@ -48,6 +48,13 @@ export function useVolume() {
       const value = Math.round(Math.max(0, Math.min(100, level)))
       setPreference(previous => ({ level: value, muted: false, lastAudible: value || previous.lastAudible }))
     },
+    adjust: (delta: number) => {
+      if (!Number.isFinite(delta)) return
+      setPreference(previous => {
+        const value = Math.round(Math.max(0, Math.min(100, previous.level + delta)))
+        return { level: value, muted: false, lastAudible: value || previous.lastAudible }
+      })
+    },
     toggle: () => setPreference(previous => previous.muted || previous.level === 0
       ? { ...previous, level: previous.level || previous.lastAudible, muted: false }
       : { ...previous, muted: true }),

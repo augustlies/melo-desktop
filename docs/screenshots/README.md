@@ -1,5 +1,8 @@
 # UI evidence / 验收截图
 
+- `v2-keyboard-dark.png`, `v2-keyboard-light-solid.png`: Chromium preview, real keyboard events and bilingual help in dark glass / 900×600 light solid with reduced motion. Tests cover seek and volume repeats, queue/lyrics/search focus, native focused buttons/sliders, IME, dialogs, Escape focus restoration and persistent opt-out. These are UI behavior evidence, not native audio. Compact help scrolls to all rows and the opt-out.
+- `v2-keyboard-native.png` / `v2-keyboard-native.json`: real Tauri/WebKitGTK in the driver’s private Xvfb/D-Bus/PulseAudio session with synthetic local audio; X11 keys are checked against MPRIS and isolated WebKit preferences. No injected IPC or live credentials; Windows focused-window behavior and physical listening remain owner verification.
+
 - `v2-memory-restored.png`, `v2-memory-queue.png`: Chromium with explicitly simulated IPC and original metadata. A reload restores the selection paused at 12 seconds, offline seeking changes the target, and explicit Play resolves then seeks before Play; the queue retains order. `v2-memory-light-solid.png` shows the remembered-state opt-out in English at 900×600 with reduced motion and a centered solid dialog. These are UI/IPC contract evidence, not audio or provider playback.
 - `v2-memory-native-restored.png`, `v2-memory-native-resumed.png` / `v2-memory-native.json`: the real Linux driver restarts Tauri using its private Xvfb/D-Bus/PulseAudio and synthetic local music. It checks the same 30-track queue / 12-second checkpoint, paused startup with no new history, then actual CPAL/MPRIS resume and a fresh listening duration that excludes the restored offset. Windows installation/listening remain owner verification.
 

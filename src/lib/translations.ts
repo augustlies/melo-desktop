@@ -1,4 +1,16 @@
 export const translations: Record<string, string> = {
+  '键盘快捷键': 'Keyboard shortcuts',
+  '手指留在键盘上，让音乐继续。': 'Keep your hands on the keys and the music flowing.',
+  '播放 / 暂停': 'Play / pause',
+  '后退 / 前进 5 秒': 'Back / forward 5 seconds',
+  '上一首 / 下一首': 'Previous / next track',
+  '音量减 / 加 5%': 'Volume down / up 5%',
+  '静音 / 取消静音': 'Mute / unmute',
+  '打开 / 收起歌词': 'Open / close lyrics',
+  '空格': 'Space',
+  '启用播放器快捷键': 'Enable player shortcuts',
+  '仅在 Melo 窗口内生效。输入文字、操作控件或打开弹窗时暂停；Esc 关闭弹窗。系统媒体键不受此开关影响。': 'Works inside the Melo window. Pauses while typing, using controls or opening dialogs; Esc closes dialogs. System media keys work independently.',
+
   '新版本已准备好，重启更新': 'A new version is ready. Restart to update.',
   '重启更新': 'Restart to update',
   '应用更新': 'App updates',

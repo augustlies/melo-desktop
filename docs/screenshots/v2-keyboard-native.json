@@ -1,0 +1,14 @@
+{
+  "source": "real Tauri/WebKitGTK, private Xvfb/D-Bus/PulseAudio, synthetic local tracks",
+  "pausedStartUs": 12000000,
+  "relativeSeekUs": 5000000,
+  "spacePlayPause": true,
+  "nextPrevious": true,
+  "typingAndDialogProtected": true,
+  "volumeAfter": {
+    "level": 42,
+    "muted": true,
+    "lastAudible": 42
+  },
+  "optOutAndReenable": true
+}

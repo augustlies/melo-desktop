@@ -8,6 +8,17 @@ const ack: ipc.PlayerAck = { requestId: 1, accepted: true, error: null }
 beforeEach(() => { vi.resetAllMocks(); vi.mocked(ipc.setVolume).mockResolvedValue(ack) })
 
 describe('native volume preference delivery', () => {
+  it('accumulates held-key adjustments without losing batched steps and clamps both ends', async () => {
+    const { result } = renderHook(useVolume)
+    act(() => { result.current.change(42); result.current.toggle() })
+    act(() => { result.current.adjust(-5); result.current.adjust(-5); result.current.adjust(-5) })
+    expect(result.current.level).toBe(27); expect(result.current.silent).toBe(false)
+    act(() => result.current.adjust(-1000)); expect(result.current.level).toBe(0)
+    act(() => result.current.toggle()); expect(result.current.level).toBe(27)
+    act(() => result.current.adjust(1000)); expect(result.current.level).toBe(100)
+    act(() => result.current.adjust(NaN)); expect(result.current.level).toBe(100)
+    await waitFor(() => expect(ipc.setVolume).toHaveBeenLastCalledWith(100, false))
+  })
   it('restores mute before playback and remembers the last audible level through zero and remount', async () => {
     localStorage.setItem('melo-volume', JSON.stringify({ level: 42, muted: true, lastAudible: 42 }))
     const view = renderHook(useVolume)
