@@ -2,10 +2,11 @@ import { useEffect, useState } from 'react'
 import { GlassModal, GlassAction } from './glass/GlassSurface'
 import { isDesktop, setNormalization, type Normalization } from '../lib/ipc'
 import { useLanguage } from '../lib/useLanguage'
+import { SleepTimer, type SleepTimerState } from './SleepTimer'
 import { VolumeControls } from './VolumeControls'
 import type { VolumeControl } from '../lib/useVolume'
 
-export function AudioSettings({ solid, open, onOpenChange, volume }: { solid: boolean; open: boolean; onOpenChange: (open: boolean) => void; volume: VolumeControl }) {
+export function AudioSettings({ solid, open, onOpenChange, volume, sleepTimer }: { solid: boolean; open: boolean; onOpenChange: (open: boolean) => void; volume: VolumeControl; sleepTimer: SleepTimerState }) {
   const { t } = useLanguage()
   const [mode, setMode] = useState<Normalization>(() => localStorage.getItem('melo-normalization') === 'off' ? 'off' : 'track')
   const [error, setError] = useState<string | null>(null)
@@ -29,5 +30,6 @@ export function AudioSettings({ solid, open, onOpenChange, volume }: { solid: bo
     </div>
     <p className="modal-intro">{t('本地队列自动预解码下一首；准备完成后无间隙衔接。在线音源继续按需加载。')}</p>
     {error && <p role="alert">{error}</p>}
+    <SleepTimer solid={solid} status={sleepTimer} open={open} />
   </GlassModal>
 }

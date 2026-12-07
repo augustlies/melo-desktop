@@ -7,7 +7,7 @@ import { usePlaybackMemory } from './usePlaybackMemory'
 import { playbackMemoryKey } from './playbackMemory'
 
 vi.mock('./ipc', () => ({
-  isDesktop: () => true,
+  isDesktop: () => true, setSleepTimer: vi.fn(),
   clearQueueNext: vi.fn(), beginQueueNext: vi.fn(), onPlayerEvent: vi.fn(), onMediaControl: vi.fn(), beginLoad: vi.fn(), stop: vi.fn(), play: vi.fn(), pause: vi.fn(), seek: vi.fn(),
   searchYtDlp: vi.fn(), resolveYtDlpAudio: vi.fn(), registerPlaybackTrack: vi.fn(), resolveLibraryTrack: vi.fn(),
 }))
@@ -19,6 +19,7 @@ const stream = { url: 'https://cdn.example/audio', headers: { Referer: 'https://
 
 beforeEach(() => {
   vi.resetAllMocks()
+  vi.mocked(ipc.setSleepTimer).mockResolvedValue(ack)
   vi.mocked(ipc.onMediaControl).mockImplementation(async callback => { mediaListener = callback; return vi.fn<() => void>() })
   vi.mocked(ipc.onPlayerEvent).mockImplementation(async callback => { listener = callback; return vi.fn<() => void>() })
   vi.mocked(ipc.registerPlaybackTrack).mockResolvedValue({ requestId: 1, data: { id: 'adopted', title: 'One', artist: 'Artist', album: null, isrc: null, loved: false, durationMs: 10000, matchStatus: 'matched' } })
@@ -338,4 +339,36 @@ it('saves low-frequency clock checkpoints without any React updates', async () =
     unmount()
     expect(vi.getTimerCount()).toBe(0)
   } finally { vi.useRealTimers() }
+})
+
+it('global sleep expiry fences resolving tracks, Ready, resume seek acknowledgements and stale timer status', async () => {
+  let resolved!: (value: ipc.LibraryResponse<ipc.LibrarySource>) => void
+  vi.mocked(ipc.resolveLibraryTrack).mockImplementationOnce(() => new Promise(done => { resolved = done }))
+  const { result } = renderHook(usePlayer)
+  let pending!: Promise<void>
+  act(() => { pending = result.current.select({ ...track, libraryId: 'sleeping' }) })
+  await waitFor(() => expect(ipc.resolveLibraryTrack).toHaveBeenCalledOnce())
+  act(() => listener({ requestId: 999, type: 'sleepTimer', payload: { revision: 3, remainingMs: null, expired: true } }))
+  await act(async () => { resolved({ requestId: 1, data: { sourceId: 1, path: '/sleep.flac', stream: null } }); await pending })
+  act(() => listener({ requestId: 20, type: 'ready', payload: { durationMs: 10000 } }))
+  expect(ipc.play).not.toHaveBeenCalled()
+  expect(result.current.loading).toBe(false)
+  expect(result.current.sleepTimer?.expired).toBe(true)
+  act(() => listener({ requestId: 0, type: 'sleepTimer', payload: { revision: 2, remainingMs: 5000, expired: false } }))
+  expect(result.current.sleepTimer?.revision).toBe(3)
+  act(() => result.current.toggle())
+  await waitFor(() => expect(ipc.play).toHaveBeenCalledOnce())
+})
+
+it('sleep expiry during restored Seek prevents its delayed acknowledgement from playing', async () => {
+  let sought!: (value: ipc.PlayerAck) => void
+  vi.mocked(ipc.seek).mockImplementationOnce(() => new Promise(done => { sought = done }))
+  const { result } = renderHook(() => usePlayer({ version: 1, current: track, queue: [track], positionMs: 3000 }))
+  act(() => result.current.toggle())
+  await waitFor(() => expect(ipc.beginLoad).toHaveBeenCalled())
+  act(() => listener({ requestId: 20, type: 'ready', payload: { durationMs: 10000 } }))
+  act(() => listener({ requestId: 0, type: 'sleepTimer', payload: { revision: 2, remainingMs: null, expired: true } }))
+  await act(async () => sought(ack))
+  expect(ipc.play).not.toHaveBeenCalled()
+  expect(result.current.clock.current.positionMs).toBe(3000)
 })

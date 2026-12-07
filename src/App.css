@@ -145,3 +145,13 @@ html[data-perf='low'] .app-shell { transition:none; }
 .volume-expanded .volume-slider {width:auto;flex:1;}
 .volume-expanded output {min-width:54px;text-align:right;font-size:12px;font-variant-numeric:tabular-nums;}
 @media (max-width:1100px) {.player-right {gap:5px}.player-right .volume-slider {width:44px}}
+
+.sleep-timer { margin-top: 22px; padding-top: 20px; border-top: 1px solid var(--border, #8884); }
+.sleep-timer-heading { display: flex; align-items: center; gap: 8px; }
+.sleep-timer-heading [role="status"] { margin-left: auto; font-size: 12px; font-variant-numeric: tabular-nums; }
+.sleep-timer-presets { display: flex; flex-wrap: wrap; gap: 8px; margin: 12px 0; }
+.sleep-timer-custom { display: flex; flex-wrap: wrap; align-items: end; gap: 8px; }
+.sleep-timer-custom label { display: grid; gap: 5px; font-size: 12px; }
+.sleep-timer-custom input { width: 100px; padding: 7px 10px; border: 1px solid #8886; border-radius: 9px; background: transparent; color: inherit; }
+.sleep-timer-active::after { content: ''; position: absolute; width: 5px; height: 5px; border-radius: 50%; background: var(--accent); right: 3px; top: 3px; }
+.sleep-timer-active { position: relative; }

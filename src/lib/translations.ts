@@ -245,5 +245,16 @@ export const translations: Record<string, string> = {
   "未知艺人": "Unknown artist",
   "已恢复，点击播放继续": "Restored · press play to continue",
   "记住播放进度与队列": "Remember progress and queue",
-  "重开后暂停等你，点击播放接着听。": "Paused on reopen. Press play to pick up where you left off."
+  "重开后暂停等你，点击播放接着听。": "Paused on reopen. Press play to pick up where you left off.",
+  "睡眠定时": "Sleep timer",
+  "已到时间，音乐已暂停": "Time is up · music paused",
+  "未开启": "Off",
+  "后暂停": "until pause",
+  "到时间暂停，保留播放位置。暂停期间也会计时，退出应用后取消。": "Pauses when time is up and keeps your position. Counts while paused; cancelled when you quit.",
+  "选择定时时长": "Choose timer duration",
+  "分钟": "min",
+  "自定分钟": "Custom minutes",
+  "开始定时": "Start timer",
+  "取消定时": "Cancel timer",
+  "请在桌面应用中使用睡眠定时。": "Use the desktop app for the sleep timer."
 }

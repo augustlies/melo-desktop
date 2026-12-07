@@ -314,12 +314,12 @@ def main():
                 # skip buttons. Then use native keyboard changes, never injected JS.
                 command('xdotool', 'mousemove', str(box['X'] + 1159), str(box['Y'] + box['HEIGHT'] - 63), 'click', '1')
                 time.sleep(1)
-                command('xdotool', 'mousemove', str(box['X'] + 600), str(box['Y'] + 380), 'click', '1', 'key', 'Home')
+                command('xdotool', 'mousemove', str(box['X'] + 600), str(box['Y'] + 282), 'click', '1', 'key', 'Home')
                 eventually(lambda: (saved_volume(scratch) or {}).get('level') == 0, 'Native Home key did not reach the actual volume input')
                 for level in range(1, 43):
                     command('xdotool', 'key', 'Right')
                     eventually(lambda: (saved_volume(scratch) or {}).get('level') == level, f'Native volume did not reach {level}%')
-                command('xdotool', 'mousemove', str(box['X'] + 415), str(box['Y'] + 380), 'click', '1')
+                command('xdotool', 'mousemove', str(box['X'] + 415), str(box['Y'] + 282), 'click', '1')
                 expected_volume = {'level': 42, 'muted': True, 'lastAudible': 42}
                 eventually(lambda: saved_volume(scratch) == expected_volume, 'Native volume keyboard changes did not persist in WebKit origin storage')
                 command('xdotool', 'mousemove', str(box['X'] + 640), str(box['Y'] + 40))
@@ -565,6 +565,57 @@ def main():
                     'pausedReopenWithoutNewHistory': True, 'metadataRestoreTablesComparedBeforePlayback': 11,
                 }, indent=2) + '\n')
                 print(f'PASS: real native restart restores 30-track queue paused at 12000ms; explicit Play resumes at {resumed_position}us with only {fresh_history[1]}ms fresh listening history', flush=True)
+                # Arm a real one-minute timer while paused. Keep the native window
+                # minimized across paused time and playback; no injected IPC/JS or
+                # shortened production deadline is used for this acceptance.
+                command('xdotool', 'mousemove', str(box['X'] + 1159), str(box['Y'] + box['HEIGHT'] - 63), 'click', '1')
+                time.sleep(1)
+                command('xdotool', 'mousemove', str(box['X'] + 450), str(box['Y'] + 640), 'click', '1', 'key', 'ctrl+a')
+                command('xdotool', 'type', '--clearmodifiers', '1')
+                command('xdotool', 'key', 'Return')
+                armed_at = time.monotonic()
+                time.sleep(1)
+                command('scrot', '--overwrite', '--focused', 'docs/screenshots/v2-sleep-timer-native-active.png')
+                command('xdotool', 'key', 'Escape')
+                time.sleep(2.5)
+                command('xdotool', 'windowminimize', window)
+                eventually(lambda: 'IsUnMapped' in command('xwininfo', '-id', window), 'Sleep acceptance window did not minimize')
+                while time.monotonic() - armed_at < 35:
+                    time.sleep(0.25)
+                assert 'Paused' in mpris_property('PlaybackStatus')
+                mpris_call('org.mpris.MediaPlayer2.Player.Seek', '-120000000')
+                mpris_call('org.mpris.MediaPlayer2.Player.Play')
+                eventually(lambda: 'Playing' in mpris_property('PlaybackStatus'), 'Minimized native playback failed before timer expiry')
+                eventually(lambda: 'Paused' in mpris_property('PlaybackStatus'), 'Real sleep timer failed to pause minimized native output', seconds=40)
+                sleep_elapsed = time.monotonic() - armed_at
+                assert 59 <= sleep_elapsed <= 65, f'Sleep timer wall time was {sleep_elapsed:.3f}s'
+                sleep_position = int(re.search(r'int64 (\d+)', mpris_property('Position')).group(1))
+                assert 20000000 <= sleep_position <= 30000000, f'Sleep timer did not preserve the consumed position: {sleep_position}'
+                time.sleep(1)
+                assert int(re.search(r'int64 (\d+)', mpris_property('Position')).group(1)) == sleep_position, 'Sleep pause clock kept advancing'
+                with sqlite3.connect(database) as connection:
+                    sleep_history = connection.execute('SELECT track_id,played_ms,end_reason FROM play_events ORDER BY id DESC LIMIT 1').fetchone()
+                    assert sleep_history[0] == expected_memory['current']['libraryId']
+                    assert 20000 <= sleep_history[1] <= 31000 and sleep_history[2] == 'playing', f'Sleep expiry was recorded as a skip/completion: {sleep_history}'
+                command('xdotool', 'windowactivate', '--sync', window)
+                time.sleep(1)
+                command('xdotool', 'mousemove', str(box['X'] + 1159), str(box['Y'] + box['HEIGHT'] - 63), 'click', '1')
+                time.sleep(1)
+                command('scrot', '--overwrite', '--focused', 'docs/screenshots/v2-sleep-timer-native-expired.png')
+                command('xdotool', 'key', 'Escape')
+                time.sleep(2.5)
+                mpris_call('org.mpris.MediaPlayer2.Player.Play')
+                eventually(lambda: 'Playing' in mpris_property('PlaybackStatus'), 'Explicit media Play did not resume after sleep expiry')
+                mpris_call('org.mpris.MediaPlayer2.Player.Pause')
+                eventually(lambda: 'Paused' in mpris_property('PlaybackStatus'), 'Post-sleep manual pause failed')
+                Path('docs/screenshots/v2-sleep-timer-native.json').write_text(json.dumps({
+                    'source': 'real Tauri/WebKitGTK, private Xvfb/D-Bus/PulseAudio, synthetic local tracks',
+                    'timerMinutes': 1, 'elapsedSeconds': round(sleep_elapsed, 3), 'pausedForFirstSeconds': 35,
+                    'minimizedAtExpiry': True, 'pausedPositionUs': sleep_position,
+                    'historyPlayedMs': sleep_history[1], 'historyEndReason': sleep_history[2],
+                    'trackAndPositionRetained': True, 'explicitMediaPlayResumed': True,
+                }, indent=2) + '\n')
+                print(f'PASS: real one-minute sleep timer paused minimized native output at {sleep_elapsed:.3f}s / {sleep_position}us; paused time excluded and no skip penalty; explicit Play resumes', flush=True)
                 command('xdotool', 'mousemove', str(box['X'] + 85), str(box['Y'] + 258), 'click', '1')
                 time.sleep(1)
                 command('scrot', '--overwrite', '--focused', 'docs/screenshots/p1-portability-restored-native.png')

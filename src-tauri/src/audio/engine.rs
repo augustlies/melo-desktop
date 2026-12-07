@@ -24,6 +24,9 @@ pub enum PlayerCommand {
     ClearNext { after_id: u64 },
     Normalize(Normalization),
     Volume(Volume),
+    SleepTimer(Option<Duration>),
+    SleepTimerStatus,
+    PlayAtRevision(u64),
     Play,
     Pause,
     SeekMs(u64),
@@ -50,6 +53,12 @@ pub enum PlayerEvent {
     PositionMs(u64),
     Playing(bool),
     Finished,
+    SleepTimer {
+        revision: u64,
+        #[serde(rename = "remainingMs")]
+        remaining_ms: Option<u64>,
+        expired: bool,
+    },
     NextReady {
         #[serde(rename = "nextId")]
         next_id: u64,
@@ -65,8 +74,9 @@ pub enum PlayerEvent {
     Error(String),
 }
 
-/// Every event belongs to a load request, including events emitted after later
-/// transport commands. The UI can discard events for superseded tracks.
+/// Playback events retain their load request after later transport commands.
+/// SleepTimer is process-wide state and must be handled before load-ID filtering;
+/// its own revision rejects stale timer status without changing playback identity.
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct PlayerNotification {
@@ -272,11 +282,20 @@ impl PlayerHandle {
                                 }
                             }
                             Work::Loaded(_) => {}
+                            Work::Command(PlayerCommand::SleepTimer(duration)) => {
+                                // Compare on the worker too: concurrent senders may
+                                // enqueue an older IPC request after a newer one.
+                                if request_id >= engine.sleep_request_id {
+                                    engine.sleep_request_id = request_id;
+                                    engine.control(PlayerCommand::SleepTimer(duration));
+                                }
+                            }
                             Work::Command(command) => engine.control(command),
                         },
                         Err(mpsc::RecvTimeoutError::Disconnected) => break,
                         Err(mpsc::RecvTimeoutError::Timeout) => {}
                     }
+                    engine.tick_sleep_timer(Instant::now());
                     engine.pump();
                 }
             })
@@ -462,6 +481,10 @@ struct Engine<O, F> {
     volume: Volume,
     master_gain: GainRamp,
     next: Option<QueuedAudio>,
+    sleep_deadline: Option<Instant>,
+    sleep_revision: u64,
+    sleep_request_id: u64,
+    sleep_expiry_revision: u64,
 }
 impl<O: PlaybackOutput, F: Fn() -> Result<O, OutputError>> Engine<O, F> {
     fn new(factory: F, events: Sender<PlayerNotification>) -> Self {
@@ -483,6 +506,10 @@ impl<O: PlaybackOutput, F: Fn() -> Result<O, OutputError>> Engine<O, F> {
             volume: Volume::default(),
             master_gain: GainRamp::new(1.0),
             next: None,
+            sleep_deadline: None,
+            sleep_revision: 0,
+            sleep_request_id: 0,
+            sleep_expiry_revision: 0,
         }
     }
     fn emit(&self, event: PlayerEvent) {
@@ -490,6 +517,26 @@ impl<O: PlaybackOutput, F: Fn() -> Result<O, OutputError>> Engine<O, F> {
             request_id: self.request_id,
             event,
         });
+    }
+    fn sleep_status(&self, now: Instant, expired: bool) {
+        self.emit(PlayerEvent::SleepTimer {
+            revision: self.sleep_revision,
+            remaining_ms: self
+                .sleep_deadline
+                .map(|deadline| deadline.saturating_duration_since(now).as_millis() as u64),
+            expired,
+        });
+    }
+    fn tick_sleep_timer(&mut self, now: Instant) {
+        if self.sleep_deadline.is_some_and(|deadline| now >= deadline) {
+            self.sleep_deadline = None;
+            self.sleep_revision += 1;
+            self.sleep_expiry_revision = self.sleep_revision;
+            // Publish the global intent fence before later Ready/Playing events.
+            // Pause preserves the track, queue, consumed clock and history session.
+            self.sleep_status(now, true);
+            self.control(PlayerCommand::Pause);
+        }
     }
     fn fail(&mut self, error: String) {
         self.playing = false;
@@ -529,6 +576,19 @@ impl<O: PlaybackOutput, F: Fn() -> Result<O, OutputError>> Engine<O, F> {
     }
     fn try_control(&mut self, command: PlayerCommand) -> Result<(), OutputError> {
         match command {
+            PlayerCommand::SleepTimer(duration) => {
+                self.sleep_deadline = duration.map(|duration| Instant::now() + duration);
+                self.sleep_revision += 1;
+                self.sleep_status(Instant::now(), false);
+            }
+            PlayerCommand::SleepTimerStatus => self.sleep_status(Instant::now(), false),
+            PlayerCommand::PlayAtRevision(revision) => {
+                // A queued Play from before expiry must never wake the output.
+                self.tick_sleep_timer(Instant::now());
+                if revision >= self.sleep_expiry_revision {
+                    return self.try_control(PlayerCommand::Play);
+                }
+            }
             PlayerCommand::Normalize(mode) => {
                 self.normalization = mode;
             }
@@ -817,6 +877,115 @@ mod tests {
         ))
         .unwrap()
     }
+    #[test]
+    fn sleep_expiry_pauses_once_keeps_position_and_rejects_delayed_play() {
+        let output = TestOutput(Arc::default());
+        let (events, receiver) = mpsc::channel();
+        let mut engine = Engine::new(|| Ok(output.clone()), events);
+        engine.reset(10);
+        engine.decoded = Some(audio());
+        engine.control(PlayerCommand::Play);
+        engine.pump();
+        output.consume();
+        engine.report_position().unwrap();
+        let position = engine.position_floor.get();
+        assert!(position > 0);
+        engine.next = Some(staged(audio()));
+        engine.control(PlayerCommand::SleepTimer(Some(Duration::from_secs(60))));
+        let deadline = engine.sleep_deadline.unwrap();
+        let old_revision = engine.sleep_revision;
+        engine.tick_sleep_timer(deadline - Duration::from_nanos(1));
+        assert!(engine.playing);
+        engine.tick_sleep_timer(deadline);
+        assert!(!engine.playing);
+        assert!(output.0.lock().unwrap().paused);
+        assert!(engine.decoded.is_some());
+        assert!(
+            engine.next.is_some(),
+            "pause retains the speculative queue slot"
+        );
+        assert_eq!(engine.position_floor.get(), position);
+        engine.tick_sleep_timer(deadline + Duration::from_secs(60));
+        let notifications: Vec<_> = receiver.try_iter().collect();
+        assert!(notifications.iter().all(|n| n.request_id == 10));
+        assert_eq!(
+            notifications
+                .iter()
+                .filter(|n| matches!(n.event, PlayerEvent::SleepTimer { expired: true, .. }))
+                .count(),
+            1
+        );
+        assert!(!notifications
+            .iter()
+            .any(|n| n.event == PlayerEvent::Finished));
+        engine.control(PlayerCommand::PlayAtRevision(old_revision));
+        assert!(!engine.playing, "late Ready/Play must not wake the output");
+        engine.control(PlayerCommand::PlayAtRevision(engine.sleep_revision));
+        assert!(
+            engine.playing,
+            "a fresh explicit Play resumes the same position"
+        );
+    }
+
+    #[test]
+    fn timer_replacement_cancel_load_stop_and_paused_expiry() {
+        let output = TestOutput(Arc::default());
+        let (events, receiver) = mpsc::channel();
+        let mut engine = Engine::new(|| Ok(output.clone()), events);
+        engine.control(PlayerCommand::SleepTimer(Some(Duration::from_secs(60))));
+        let old_deadline = engine.sleep_deadline.unwrap();
+        engine.control(PlayerCommand::SleepTimer(Some(Duration::from_secs(120))));
+        engine.reset(99); // timer is independent of a source/load identity
+        engine.control(PlayerCommand::Stop);
+        engine.tick_sleep_timer(old_deadline);
+        assert!(engine.sleep_deadline.is_some());
+        engine.control(PlayerCommand::SleepTimer(None));
+        engine.tick_sleep_timer(old_deadline + Duration::from_secs(600));
+        assert!(!receiver
+            .try_iter()
+            .any(|n| matches!(n.event, PlayerEvent::SleepTimer { expired: true, .. })));
+        engine.control(PlayerCommand::SleepTimer(Some(Duration::from_secs(60))));
+        engine.tick_sleep_timer(engine.sleep_deadline.unwrap());
+        assert!(!engine.playing);
+        assert!(receiver.try_iter().any(|n| n.request_id == 99
+            && matches!(n.event, PlayerEvent::SleepTimer { expired: true, .. })));
+        // A new process does not restore a timer or open an output device.
+        let (events, _) = mpsc::channel();
+        let fresh = Engine::new(|| Ok(output.clone()), events);
+        assert!(fresh.sleep_deadline.is_none());
+        assert!(fresh.output.is_none());
+    }
+
+    #[test]
+    fn timer_commands_do_not_cancel_loading_or_predecode_and_old_requests_lose() {
+        let player = PlayerHandle::with_output(|| Ok(TestOutput(Arc::default())));
+        player
+            .send(10, PlayerCommand::SleepTimer(Some(Duration::from_secs(60))))
+            .unwrap();
+        player.send(9, PlayerCommand::SleepTimer(None)).unwrap();
+        player.send(11, PlayerCommand::SleepTimerStatus).unwrap();
+        assert_eq!(player.generation.load(Ordering::Acquire), 0);
+        assert_eq!(player.preload_generation.load(Ordering::Acquire), 0);
+        let deadline = Instant::now() + Duration::from_secs(2);
+        let mut statuses = vec![];
+        while statuses.len() < 2 && Instant::now() < deadline {
+            if let Ok(event) = player.events.recv_timeout(Duration::from_millis(100)) {
+                if let PlayerEvent::SleepTimer {
+                    revision,
+                    remaining_ms,
+                    expired,
+                } = event.event
+                {
+                    statuses.push((revision, remaining_ms, expired));
+                }
+            }
+        }
+        assert_eq!(statuses.len(), 2);
+        assert!(statuses
+            .iter()
+            .all(|s| s.0 == 1 && s.1.is_some_and(|ms| ms > 59000) && !s.2));
+    }
+
     #[test]
     fn opus_play_pause_seek_switch_and_tail_drain_use_consumed_pcm_clock() {
         let output = TestOutput(Arc::default());

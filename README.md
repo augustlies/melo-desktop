@@ -24,6 +24,10 @@ Adjust volume or mute directly in the playback bar; Audio settings shows the per
 
 The current track, queue and position are remembered locally. Restoring playback stays paused and does not resolve audio until you press Play, which resolves a fresh source and seeks before audio starts. You can adjust the position first. Disable “Remember progress and queue” in Play queue to clear the snapshot immediately. Checkpoints run every five seconds and on pause, seek or page exit; a crash can lose roughly the last five seconds. Storage is bounded to 2,000 tracks / 1 MiB and excluded from library backups; temporary stream URLs, headers and credentials are never stored.
 
+Open **Audio settings → Sleep timer** to pause after 15/30/45/60 minutes or a custom 1–180 minutes. The native engine keeps time while the window is minimized and while playback is paused. Replacing or cancelling the timer takes effect immediately. Expiry preserves your track, queue and position; press Play to continue. A timer lasts only for the current app process and is cancelled on quit. System suspend/hibernation timing and Windows physical output still need owner verification.
+
+在**音频设置 → 睡眠定时**中选择 15/30/45/60 分钟，或自定 1–180 分钟。原生引擎负责计时，窗口最小化和暂停播放期间仍有效，可随时重设或取消。到时暂停并保留曲目、队列和进度，点击播放可接着听；退出应用会取消定时。系统睡眠/休眠计时和 Windows 实际输出仍待主人验证。
+
 ## Screenshots / 截图
 
 ![深色首页 / Dark home](docs/screenshots/clean-home.png)

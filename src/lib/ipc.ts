@@ -5,6 +5,7 @@ import { open, save } from '@tauri-apps/plugin-dialog'
 import { getCurrentWindow } from '@tauri-apps/api/window'
 
 let requestSequence = 0
+let sleepRevision = 0
 
 export const isDesktop = () => '__TAURI_INTERNALS__' in window
 export type WindowAction = 'minimize' | 'toggleMaximize' | 'close'
@@ -56,7 +57,10 @@ export interface YtDlpStreamResponse {
   error: string | null
 }
 
+export interface SleepTimerStatus { revision: number; remainingMs: number | null; expired: boolean }
+
 export type PlayerEvent =
+  | { type: 'sleepTimer'; payload: SleepTimerStatus }
   | { type: 'ready'; payload: { durationMs: number } }
   | { type: 'positionMs'; payload: number }
   | { type: 'playing'; payload: boolean }
@@ -75,7 +79,8 @@ async function sendPlayerCommand(
 
 export const loadLocalTrack = (path: string) => sendPlayerCommand('player_load', { path })
 export const loadStreamUrl = (url: string, headers: Record<string, string> = {}) => sendPlayerCommand('player_load_url', { url, headers })
-export const play = () => sendPlayerCommand('player_play')
+export const play = () => sendPlayerCommand('player_play', { sleepRevision })
+export const setSleepTimer = (minutes: number | null, query = false) => sendPlayerCommand('player_sleep_timer', { minutes, query })
 export const pause = () => sendPlayerCommand('player_pause')
 export const seek = (positionMs: number) => sendPlayerCommand('player_seek', { positionMs })
 export const stop = () => sendPlayerCommand('player_stop')
@@ -100,7 +105,10 @@ export async function onPlayerEvent(
   callback: (event: PlayerEvent & { requestId: number }) => void,
 ): Promise<UnlistenFn | null> {
   if (!('__TAURI_INTERNALS__' in window)) return null
-  return listen<PlayerEvent & { requestId: number }>('player:event', ({ payload }) => callback(payload))
+  return listen<PlayerEvent & { requestId: number }>('player:event', ({ payload }) => {
+    if (payload.type === 'sleepTimer') sleepRevision = Math.max(sleepRevision, payload.payload.revision)
+    callback(payload)
+  })
 }
 
 /** The only frontend boundary for native Tauri commands. */

@@ -1,6 +1,18 @@
 # 施工进度 / Handoff
 
-Status: IN PROGRESS — 按TASK第二阶段持续打磨至2026-12-20，不写DONE。P0.1/P0.2、P1.5、P2.1 与 P2.2 已完成 Linux/浏览器自动化验收；P1.1–P1.4/P2.3 的 Windows/真实账号/硬件仍待主人。P2.4 DSP/rubato/本地 gapless、OpenSubsonic/HTTP 与原创 Rust YTM 匿名搜索/player + yt-dlp/Deno fallback 已实现；独立 BotGuard/PO-token、可选插件及轻量同步仍待做。v0.1.6播放记忆已交付，本地/远端Frontend、Linux、Windows CI与公开签名发行全绿；真实匿名0.1.1→0.1.6发现/下载/生产验签成功。Windows真正安装/重启仍待主人。
+Status: IN PROGRESS — 按TASK第二阶段持续打磨至2026-12-20，不写DONE。P0.1/P0.2、P1.5、P2.1 与 P2.2 已完成 Linux/浏览器自动化验收；P1.1–P1.4/P2.3 的 Windows/真实账号/硬件仍待主人。P2.4 DSP/rubato/本地 gapless、OpenSubsonic/HTTP 与原创 Rust YTM 匿名搜索/player + yt-dlp/Deno fallback 已实现；独立 BotGuard/PO-token、可选插件及轻量同步仍待做。v0.1.7睡眠定时完成本机Rust/浏览器/原生Linux验证，签名交付待本轮下方补录；v0.1.6播放记忆已交付，本地/远端Frontend、Linux、Windows CI与公开签名发行全绿；真实匿名0.1.1→0.1.6发现/下载/生产验签成功。Windows真正安装/重启仍待主人。
+
+## 本轮完成（2026-12-07：第二阶段 0.1.7 睡眠定时）
+- 开工读取 TASK / PROGRESS / AGENTS 和 RESEARCH 第5章，确认上一轮 CI **47801789965** 与公开 v0.1.6 Release **47801789695** 全绿，按 TASK 17:25 与交接继续「睡眠定时」。使用已安装 Glisse skill / 现有封装，无子代理、真实账号或其他目录服务操作。Windows/live/硬件待主人项目保持待验，不扩大 P0–P2 勾选，不写 DONE。
+- **音频设置新增睡眠定时**：15/30/45/60 分钟预设、自定 **1–180 分钟**、重设/取消、剩余时间与到期提示；中英、深浅、Glass/Solid、键盘和减少动态效果。Rust 引擎 worker 持有单个单调时钟 deadline，后台/最小化/播放暂停期间继续计时，切歌/Seek/Stop 不重置；退出进程取消，不保存至 SQLite/备份/vault。只有打开的小面板每秒刷新倒计时，不给播放 React 树加时钟；倒计时不逐秒打断读屏。
+- 到期用既有 Pause 保留当前曲目、队列、预解码槽和 consumed-position floor，不作 Finished/skip，不增加切歌惩罚；全局 timer revision 在播放事件前通知前端，解析中/恢复 Seek ack 未完也取消 autoplay。原生 Play 带 revision，到期前排队的 Play 不能唤醒输出，新的手动 Play 可继续。worker 比较 timer request ID，拒绝并发发送者迟到重设覆盖新取消。没有为计时读取凭据、自动匹配/下载或新增 React 高频播放状态。
+- 新增 **3项 Rust / 4项 Vitest / 2项 Chromium** 行为用例：精确到期边界、只触发一次、保留位置/next、旧Play拒绝与新Play恢复、暂停计时、取消替换/旧request、Load/Stop独立与不取消加载、解析中到期、恢复Seek ack迟到、旧status/错误、合法分钟边界与关面板清除interval。初验 **65 Vitest / 26 Chromium / 2 Node / 148 Rust**、pnpm build / Clippy通过；7个硬件/keyring/live/release helper继续普通套件ignored。最终 native/打包/远端结果将在提交前后补录。
+- `v2-sleep-timer-dark.png` / `v2-sleep-timer-light-solid.png` 已目视检查：黑底清透小浮层、浅色纯色900×600可滚动，新增文案/控件清晰。Chromium使用明确simulated IPC和原创合成曲名，不替代真实音频/provider验收。新增区域令原生音频弹窗更高，driver的range/mute指针定位按实际截图移到282px，保留原来的真实键盘/存储断言。
+- **最终 pnpm test:desktop 完整通过（退出码0）**：独占Xvfb/Openbox/D-Bus/PulseAudio；原生控件/拖动/更新opt-out、42%mute跨重启、YTM独立窗口、GTK CSV/Speed Dial、21/9推荐、**3,170ms manual_skip / 46,081ms自然completed**、MPRIS PNG/Seek/暂停/Stop→Play、原创ELRC、真实删除SQLite重启恢复**11表逐字段一致**、2,000首导入/滚动均过。播放记忆恢复30首/12,000ms，显式Play后12,000,000µs/仅504ms新听歌历史。
+- **真实一分钟睡眠定时**通过：在暂停状态用实际原生input键盘设1分钟并Enter提交，最小化窗口；先暂停35秒，再用MPRIS Seek0/Play播放，**60.218秒**到期自动Paused，位置**22,763,000µs**保持不动；同一history仅累计**25,569ms**、end_reason仍playing，没有completed/skip；重新显示窗口后真实媒体Play可续播。`v2-sleep-timer-native-active/expired.png`及JSON已目视/字段核对：未缩短生产deadline，没有注入测试IPC。输出沿前轮42%mute，明确只证明真实CPAL transport/时钟；物理听感不冒充通过。
+- **pnpm test:audio再次完整通过**FLAC/MP3/Ogg Opus/WebM Opus与独立私有sink录音：既有gapless探针**0静音帧 / 275,690 non-silent samples / RMS 0.2260**，volume **61,987静音帧 / 最大步进0.00064087**。最终fmt / Clippy -D warnings / **148 Rust / 65 Vitest**通过，最后worker请求顺序加固后Rust全量复验；读屏倒计时优化后build/Vitest/2项Chromium专项复验通过。**Windows MSVC cargo-xwin --all-targets通过**；依赖树无openssl-sys/FFmpeg/deno_core/rustypipe。Linux打包/远端发布待下方补录。
+- **pnpm tauri build复验退出码0**，生成0.1.7 **deb 92.50MiB / rpm 92.51MiB**，dpkg-deb实际核对Version 0.1.7。首次外层命令在日志已输出Finished 2 bundles后返回143，未当作干净通过；同命令完整重跑成功。未移动任何既有版本tag，准备推送后等待本轮main版本门禁创建v0.1.7并匿名核对真实公开安装包。
+- 版本统一 **0.1.7**（package/Cargo/lock/Tauri）；README、AGENTS和截图说明同步。Windows物理音频、实机安装/重启、系统睡眠/休眠计时和真实账号仍待主人。下一块按TASK第二阶段优先沉浸式正在播放页或键盘快捷键；渐进有界加载/缓存、独立BotGuard/PO-token、可选插件与轻量同步继续待做。
 
 ## 本轮完成（2026-12-07：第二阶段 0.1.6 播放记忆）
 - 按 TASK / AGENTS / PROGRESS 和 RESEARCH 5.1–5.4 开工，实际确认最近 CI **47797736665** 和 v0.1.5 Release 全绿。按 TASK 17:25 / 上轮建议继续完整「播放记忆」；使用已安装 Glisse skill / 现有封装，无子代理、真实账号、付费接口或其他目录服务操作。P0.3/P0.4/P1/P2 的 live/Windows/硬件待主人项目不扩大勾选，BotGuard/PO-token、可选插件和轻量同步继续待办。

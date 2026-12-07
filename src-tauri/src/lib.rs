@@ -360,8 +360,34 @@ fn player_volume(
 }
 
 #[tauri::command]
-fn player_play(state: tauri::State<'_, Arc<AppState>>, request_id: u64) -> PlayerAck {
-    dispatch_player_command(&state, request_id, PlayerCommand::Play)
+fn player_play(
+    state: tauri::State<'_, Arc<AppState>>,
+    request_id: u64,
+    sleep_revision: u64,
+) -> PlayerAck {
+    dispatch_player_command(
+        &state,
+        request_id,
+        PlayerCommand::PlayAtRevision(sleep_revision),
+    )
+}
+
+#[tauri::command]
+fn player_sleep_timer(
+    state: tauri::State<'_, Arc<AppState>>,
+    request_id: u64,
+    minutes: Option<u64>,
+    query: bool,
+) -> Result<PlayerAck, String> {
+    if minutes.is_some_and(|value| !(1..=180).contains(&value)) {
+        return Err("Sleep timer must be between 1 and 180 minutes".into());
+    }
+    let command = if query {
+        PlayerCommand::SleepTimerStatus
+    } else {
+        PlayerCommand::SleepTimer(minutes.map(|value| Duration::from_secs(value * 60)))
+    };
+    Ok(dispatch_player_command(&state, request_id, command))
 }
 
 #[tauri::command]
@@ -541,6 +567,7 @@ pub fn run() {
             player_clear_next,
             player_normalization,
             player_volume,
+            player_sleep_timer,
             player_load_url,
             player_play,
             player_pause,

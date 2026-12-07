@@ -19,6 +19,8 @@ export interface PlayableTrack {
 export interface PlaybackClock { positionMs: number; at: number; playing: boolean; durationMs: number }
 
 export function usePlayer(initial: PlaybackMemory | null = null) {
+  const [sleepTimer, setSleepStatus] = useState<(ipc.SleepTimerStatus & { at: number }) | null>(null)
+  const timerRevision = useRef(-1)
   const [current, setCurrent] = useState<PlayableTrack | null>(initial?.current || null)
   const [restored, setRestored] = useState(!!initial)
   const [playing, setPlaying] = useState(!initial && !ipc.isDesktop())
@@ -72,7 +74,19 @@ export function usePlayer(initial: PlaybackMemory | null = null) {
     const mediaReady = ipc.onMediaControl(event => { if (!disposed) mediaControl.current(event) })
       .then(dispose => { if (disposed) dispose?.(); else unlistenMedia = dispose })
     const playerReady = ipc.onPlayerEvent(event => {
-      if (disposed || stopped.current) return
+      if (disposed) return
+      if (event.type === 'sleepTimer') {
+        if (event.payload.revision < timerRevision.current) return
+        timerRevision.current = event.payload.revision
+        setSleepStatus({ ...event.payload, at: performance.now() })
+        if (event.payload.expired) {
+          autoPlay.current = false
+          anchor(position(), false); setPlaying(false)
+          onCheckpoint.current()
+        }
+        return
+      }
+      if (stopped.current) return
       if (event.type === 'transition') {
         const next = queued.current
         if (!next || event.requestId !== next.id || event.payload.fromRequestId !== loadId.current) return
@@ -126,6 +140,9 @@ export function usePlayer(initial: PlaybackMemory | null = null) {
     }).then(dispose => { if (disposed) dispose?.(); else unlisten = dispose })
       .catch(cause => { if (!disposed) setError(String(cause)); throw cause })
     eventsReady.current = Promise.all([playerReady, mediaReady])
+    if (ipc.isDesktop()) void playerReady.then(() => {
+      if (!disposed) return ipc.setSleepTimer(null, true)
+    }).catch(() => {})
     // Attach a rejection handler immediately, even before the first selection.
     void eventsReady.current.catch(() => {})
     return () => { disposed = true; mounted.current = false; unlisten?.(); unlistenMedia?.(); intent.current++ }
@@ -235,6 +252,6 @@ export function usePlayer(initial: PlaybackMemory | null = null) {
     if (!ready.current) { if (desired) void select(activeTrack.current, false, position()); return }
     if (desired !== clock.current.playing) void command(desired ? ipc.play : ipc.pause)
   }
-  return { current, playing, loading, restored, error, clock, select, toggle, seek, onFinished, onSkip, onCheckpoint, queueNext,
+  return { sleepTimer, current, playing, loading, restored, error, clock, select, toggle, seek, onFinished, onSkip, onCheckpoint, queueNext,
     retrySelection: () => { if (activeTrack.current) void select(activeTrack.current, false, position()) } }
 }
