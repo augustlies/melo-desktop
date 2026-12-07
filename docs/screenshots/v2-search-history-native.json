@@ -1,0 +1,11 @@
+{
+  "source": "real Tauri/WebKitGTK, private Xvfb/D-Bus/PulseAudio, no submitted search or live provider",
+  "keyboardOptOutAndOptIn": true,
+  "historyContainsTypedInput": false,
+  "savedPreference": {
+    "version": 1,
+    "enabled": true,
+    "queries": []
+  },
+  "playbackStayedPaused": true
+}

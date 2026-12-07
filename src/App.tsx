@@ -28,7 +28,9 @@ import { useVolume } from './lib/useVolume'
 import { readPlaybackMemory } from './lib/playbackMemory'
 import { usePlaybackMemory } from './lib/usePlaybackMemory'
 import { usePlayer, type PlayableTrack } from './lib/usePlayer'
-import { chooseAudioFiles, importLocalLibrary, readLibrary, isDesktop, resolveYtDlp, searchYtDlp, loveTrack, stop } from './lib/ipc'
+import { useMusicSearch } from './lib/useMusicSearch'
+import { SearchPage } from './pages/SearchPage'
+import { chooseAudioFiles, importLocalLibrary, readLibrary, isDesktop, loveTrack, stop } from './lib/ipc'
 
 const demoTracks = [
   { title: 'Sunset Lover', artist: 'Petit Biscuit', album: 'Presence', time: '3:57', art: 'art-sunset' },
@@ -54,12 +56,8 @@ export default function App() {
   const [keyboardOpen, setKeyboardOpen] = useState(false)
   const searchInput = useRef<HTMLInputElement>(null)
   const focusSearch = useRef(false)
-  const [query, setQuery] = useState('')
-  const [results, setResults] = useState<PlayableTrack[]>([])
-  const [searching, setSearching] = useState(false)
-  const [searchError, setSearchError] = useState<string | null>(null)
+  const musicSearch = useMusicSearch()
   const [localError, setLocalError] = useState<string | null>(null)
-  const searchOperation = useRef(0)
   const importOperation = useRef(0)
   const likeOperation = useRef(0)
   const current = player.current || tracks[0] || { ...demoTracks[0], key: '0' }
@@ -98,7 +96,7 @@ export default function App() {
     // Queue preparation is tied to identities/readiness, never the playback clock.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [tracks, player.current, player.loading])
-  useEffect(() => () => { searchOperation.current++; importOperation.current++ }, [])
+  useEffect(() => () => { importOperation.current++ }, [])
 
   async function importLocal() {
     const operation = ++importOperation.current
@@ -116,17 +114,6 @@ export default function App() {
       setActive('曲库')
       void player.select(imported[0])
     } catch (cause) { if (operation === importOperation.current) setLocalError(String(cause)) }
-  }
-  async function search() {
-    const operation = ++searchOperation.current
-    setSearching(true); setSearchError(null)
-    try {
-      const response = /^https?:\/\//i.test(query.trim()) ? await resolveYtDlp(query.trim()) : await searchYtDlp(query.trim())
-      if (operation !== searchOperation.current) return
-      if (response.error) throw new Error(response.error)
-      setResults(response.candidates.map((track, i) => ({ key: track.webpageUrl || track.id || String(i), title: track.title, artist: track.artist || '未知艺人', album: track.album || undefined, durationMs: track.durationMs || undefined, url: track.webpageUrl || undefined, art: ['art-sunset', 'art-city', 'art-ocean'][i % 3] })))
-    } catch (cause) { if (operation === searchOperation.current) setSearchError(String(cause)) }
-    finally { if (operation === searchOperation.current) setSearching(false) }
   }
   const [active, setActive] = useState('首页')
   const immersive = active === '正在播放'
@@ -228,10 +215,10 @@ export default function App() {
           {(active === '歌词' || immersive) && <LyricsPage track={current} artwork={artwork} clock={player.clock} onSeek={player.seek} reducedMotion={reducedEffects} />}
           {active === '账号' && <AccountsPage solid={solid} />}
           {active === '曲库' && <LibraryPage key={libraryFilter || 'all'} initialPlaylist={libraryFilter} revision={libraryRevision} onLove={(track, value) => { if (track.key === current.key) setLiked(value) }} solid={solid} currentKey={current.key} onSelect={track => void player.select(track)} onQueue={setTracks} previewTracks={tracks} />}
-          {active === '搜索' && <section className="search-page"><span className="kicker">{t("循着旋律，找到你想听的")}</span><h1>{t("搜索音乐")}</h1><form className="search-form" onSubmit={event => { event.preventDefault(); void search() }}><Search size={20} /><input ref={searchInput} aria-label={t("歌曲、艺人或链接")} placeholder={t("歌曲、艺人，或粘贴 YouTube / B 站链接")} value={query} onChange={event => setQuery(event.target.value)} /><button disabled={!isDesktop() || searching || !query.trim()}>{t(searching ? '搜索中…' : '搜索')}</button></form>{!isDesktop() && <p className="empty-note">{t("在桌面应用中搜索并播放你的音乐。")}</p>}{searchError && <p role="alert" className="playback-error">{searchError}</p>}</section>}
+          {active === '搜索' && <SearchPage search={musicSearch} input={searchInput} />}
           {active === '搜索' && <section className="section-block track-section">
             <div className="section-heading"><div><span className="kicker">{t("从熟悉开始")}</span><h2>{t(active === '搜索' ? '搜索结果' : '为你留住的旋律')}</h2></div><button className="text-button" disabled={!isDesktop()} onClick={() => void importLocal()}><FolderOpen size={15} />{t("导入本地音乐")}</button></div>
-            <TrackList tracks={active === '搜索' ? results : tracks} currentKey={current.key} liked={liked} onLike={() => setLiked(!liked)} onSelect={track => { if (active === '搜索') setTracks(previous => previous.some(item => item.key === track.key) ? previous : [...previous, track]); void player.select(track) }} />
+            <TrackList tracks={musicSearch.results} currentKey={current.key} liked={liked} onLike={() => setLiked(!liked)} onSelect={track => { if (active === '搜索') setTracks(previous => previous.some(item => item.key === track.key) ? previous : [...previous, track]); void player.select(track) }} />
           </section>}
           {localError && <p role="alert" className="playback-error">{localError}</p>}
           <footer className="footer-note">{t("音乐库还在生长。")}<span>{t("导入你的音乐，开启专属旅程。")}</span></footer>

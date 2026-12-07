@@ -1,6 +1,20 @@
 # 施工进度 / Handoff
 
-Status: IN PROGRESS — 按TASK第二阶段持续打磨至2026-12-20，不写DONE。P0.1/P0.2、P1.5、P2.1 与 P2.2 已完成 Linux/浏览器自动化验收；P1.1–P1.4/P2.3 的 Windows/真实账号/硬件仍待主人。P2.4 DSP/rubato/本地 gapless、OpenSubsonic/HTTP 与原创 Rust YTM 匿名搜索/player + yt-dlp/Deno fallback 已实现；独立 BotGuard/PO-token、可选插件及轻量同步仍待做。v0.1.9沉浸式正在播放已交付；补强后的Frontend/Linux/Windows CI与公开签名Release全绿，匿名0.1.1→0.1.9发现/下载/生产验签通过；v0.1.8焦点快捷键的旧Linux CI失败已修复，具体证据见下文；v0.1.7睡眠定时已交付，本机及远端Frontend/Linux/Windows CI与公开签名发行全绿，真实匿名0.1.1→0.1.7发现/下载/生产验签成功；v0.1.6播放记忆已交付，本地/远端Frontend、Linux、Windows CI与公开签名发行全绿；真实匿名0.1.1→0.1.6发现/下载/生产验签成功。Windows真正安装/重启仍待主人。
+Status: IN PROGRESS — 按TASK第二阶段持续打磨至2026-12-20，不写DONE。P0.1/P0.2、P1.5、P2.1 与 P2.2 已完成 Linux/浏览器自动化验收；P1.1–P1.4/P2.3 的 Windows/真实账号/硬件仍待主人。P2.4 DSP/rubato/本地 gapless、OpenSubsonic/HTTP 与原创 Rust YTM 匿名搜索/player + yt-dlp/Deno fallback 已实现；独立 BotGuard/PO-token、可选插件及轻量同步仍待做。v0.1.10本机搜索历史/请求隔离已实现，本地验证与发布进度见最新节；v0.1.9沉浸式正在播放已交付；补强后的Frontend/Linux/Windows CI与公开签名Release全绿，匿名0.1.1→0.1.9发现/下载/生产验签通过；v0.1.8焦点快捷键的旧Linux CI失败已修复，具体证据见下文；v0.1.7睡眠定时已交付，本机及远端Frontend/Linux/Windows CI与公开签名发行全绿，真实匿名0.1.1→0.1.7发现/下载/生产验签成功；v0.1.6播放记忆已交付，本地/远端Frontend、Linux、Windows CI与公开签名发行全绿；真实匿名0.1.1→0.1.6发现/下载/生产验签成功。Windows真正安装/重启仍待主人。
+
+
+## 本轮完成（2026-12-07：第二阶段 0.1.10 搜索历史与请求隔离）
+- 开工先读 TASK / PROGRESS / AGENTS / RESEARCH 5.1–5.4；实际确认最近 **47832867219 CI** 和 **47829786674 v0.1.9 Release** 全绿。按 TASK 第二阶段与上一轮交接选择搜索体验；P0.3/live 账号、Windows 硬件、原创 BotGuard/PO-token、可选插件/同步保持待办，不重复标完成。
+- 搜索页拆出 `pages/SearchPage.tsx`，`useMusicSearch.ts` 仍挂在 App，切页保留输入/结果，同一播放条/播放器/时钟不变。新增本机最近 **12 个成功搜索词**，MRU 去重、输入仅本机筛选、点击或键盘 Enter 显式重搜；逐条删除、清空与关闭历史立即生效且可跨重启保留选择。短词 allowlist 排除链接/路径/常见粘贴凭据字段，最多120字符/词，版本化且限制原始存储大小；不进 SQLite / schema4 / JSON v1 备份，不读 vault，不自动查询建议。
+- 修改输入、新提交、卸载均递增 operation fence；清空/移除/关闭历史独立 revision fence，迟到响应既不覆盖新意图，也不能在清空/关闭后补写记录。失败保留旧结果与其查询上下文、原始provider诊断及明确重试；增加加载提示、结果数量、初始/无匹配历史/无结果状态，中英与900×600/solid/reduced-motion覆盖。
+- 新增 **9 Vitest / 3 Chromium**。当前 **80 Vitest / 34 Chromium / 2 Node、fmt/Clippy -D warnings** 通过，Rust初次并行有1项既有 sidecar 输出边界测试失败；随后单独复跑及完整复跑均通过（**148 Rust**，另7个硬件/keyring/live/release helper普通套件ignored），未放宽边界或改Rust实现。浏览器专项复验发现测试过早在页面effect前注入 Ctrl+K，失败快照明确仍在首页；改为等待并点击真实导航（快捷键已有独立专测），保留全部跨重启/无联网/opt-out断言。首次浅色用例误用存储key，目视后修正为现有 `melo.colorTheme` / `melo.appearance` 并新增实际theme/perf断言，修正后3项专项与80 Vitest复验全部通过。
+- 已逐张目视检查 **v2-search-history-dark.png / v2-search-history-light-solid.png / v2-search-history-native.png**：纯净黑/白底、小范围角光、无遮挡原创封面、小浮层；英文900×600长历史词可操作/不横溢。Chromium为显式simulated IPC，原生为真实WebKitGTK/磨砂fallback；后者已实际键盘off/on并核对临时存储，未提交线上搜索且保持暂停，不冒称Windows/live/物理听感。
+- 版本统一递增 **0.1.10**（package/Cargo/lock/Tauri）；README / AGENTS / 截图说明同步更新。本轮没有新Cargo依赖、GPL源码、付费API、真实凭据或其他服务操作。Linux `pnpm tauri build`退出0，实际产出 **0.1.10 deb 92.51MiB / rpm 92.52MiB**，dpkg核对版本0.1.10；Windows MSVC **cargo-xwin --all-targets通过**（只保留既有vendored decoration两条弃用warning）；依赖树无openssl-sys/FFmpeg/deno_core/rustypipe。Linux完整native（独占Xvfb/D-Bus/PulseAudio）正在验证；原生新增键盘关闭/开启历史，直接核对临时WebKit存储，不提交任何线上查询。最终截图、打包、远端CI与真实公开签名发行结果继续在本节补录。
+
+
+- **最终 pnpm test:desktop完整退出0**：真实搜索历史键盘off/on与临时存储断言成功；原生窗口/GTK CSV/固定排序/21:9推荐、**3,169ms manual_skip / 46,687ms自然completed**、MPRIS PNG/Seek/Pause/Stop→Play、逐字歌词/正在播放视觉断言、30首队列/12秒恢复（新听歌只**501ms**）、最小化真实1分钟timer **60.153秒 / 22,776,000µs** 无skip、删除SQLite并重启逐字段恢复**11表**、2,000首导入/虚拟滚动、42%mute/更新opt-out持久化全部通过。只保留本轮新增3张截图及native JSON，自动刷新的旧截图还原到HEAD；没有用浏览器mock代替Rust/provider或真实硬件证据。
+- **下一步**：推送本轮功能补丁，盯Frontend/Linux/Windows CI及v0.1.10签名发行，匿名下载真实公开NSIS并用生产updater核对版本/签名/摘要；修到绿后补精确commit/run/tag/sha256。下一轮按第二阶段继续迷你播放器/置顶小窗或本地文件夹导入；BotGuard/PO-token、插件/同步和所有Windows/live/物理项目仍pending，不写DONE。
+
 
 ## 本轮完成（2026-12-07：第二阶段 0.1.9 沉浸式正在播放）
 - 开工读取 TASK / PROGRESS / AGENTS 与 RESEARCH 5.1–5.4。实际查出上一轮 **47812276915** 的 Linux 原生验收失败：`Native shortcut opt-out was not saved`；下载并查看失败 artifact 的 `v2-keyboard-native.png`，实际仍在搜索页，帮助弹窗并未打开。沿用已有窗口 close 的真实指针经验，在 help 按钮 mousemove 后等200ms再click；不删减保存off/on、输入/弹窗保护或真实CPAL/MPRIS断言。后续实际确认autosave **47826760915** Frontend/Linux/Windows已全绿：其改用真实help按钮的修复生效，本轮再加200ms hover以沿用已有原生点击时序。

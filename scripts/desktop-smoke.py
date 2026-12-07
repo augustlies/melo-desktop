@@ -635,6 +635,19 @@ def main():
                 assert 'Paused' in mpris_property('PlaybackStatus'), 'Typing in native search triggered playback'
                 protected_position = int(re.search(r'int64 (\d+)', mpris_property('Position')).group(1))
                 assert protected_position == typing_position, 'Typing in native search sought the player'
+                # Native tab order: input -> submit -> remember. Never submit a live query.
+                command('xdotool', 'key', 'Tab', 'Tab', 'space')
+                eventually(lambda: saved_preference(scratch, 'melo-search-history') == {'version': 1, 'enabled': False, 'queries': []}, 'Native search-history opt-out was not saved')
+                command('scrot', '--overwrite', '--focused', 'docs/screenshots/v2-search-history-native.png')
+                command('xdotool', 'key', 'space')
+                eventually(lambda: saved_preference(scratch, 'melo-search-history') == {'version': 1, 'enabled': True, 'queries': []}, 'Native search-history opt-in was not saved')
+                assert 'Paused' in mpris_property('PlaybackStatus'), 'Search-history control toggled playback'
+                Path('docs/screenshots/v2-search-history-native.json').write_text(json.dumps({
+                    'source': 'real Tauri/WebKitGTK, private Xvfb/D-Bus/PulseAudio, no submitted search or live provider',
+                    'keyboardOptOutAndOptIn': True, 'historyContainsTypedInput': False,
+                    'savedPreference': saved_preference(scratch, 'melo-search-history'),
+                    'playbackStayedPaused': True,
+                }, indent=2) + '\n')
                 # Use the actual help button for the native modal probe; '?' is
                 # tested with real Chromium keys, without X11 keysym remapping.
                 command('xdotool', 'mousemove', str(box['X'] + 1080), str(box['Y'] + 35))
