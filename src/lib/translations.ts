@@ -95,6 +95,8 @@ export const translations: Record<string, string> = {
   "在桌面应用中搜索并播放你的音乐。": "Search and play your music in the desktop app.",
   "从熟悉开始": "Start with something familiar",
   "导入本地音乐": "Import audio",
+  "导入本地文件夹": "Import music folder",
+  "选择音乐文件夹": "Choose music folder",
   "音乐库还在生长。": "Your library is growing.",
   "导入你的音乐，开启专属旅程。": "Bring your music and make it yours.",
   "重试": "Retry",

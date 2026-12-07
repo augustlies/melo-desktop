@@ -10,6 +10,7 @@ import struct
 import wave
 from pathlib import Path
 import signal
+import sys
 import sqlite3
 import subprocess
 import tempfile
@@ -218,6 +219,63 @@ def choose_native_file(title, file):
     time.sleep(0.5)
 
 
+def local_folder_acceptance(database, window, box, scratch):
+    # Native recursive local-folder import: synthetic files only.
+    local_root = Path(scratch) / 'Originals'
+    (local_root / 'nested').mkdir(parents=True)
+    with wave.open(str(local_root / '01 - Local Original.wav'), 'wb') as audio:
+        audio.setnchannels(1); audio.setsampwidth(2); audio.setframerate(8000)
+        audio.writeframes(b'\0\0' * 800)
+    with wave.open(str(local_root / 'nested' / '02 - Blue Hour.wav'), 'wb') as audio:
+        audio.setnchannels(1); audio.setsampwidth(2); audio.setframerate(8000)
+        audio.writeframes(b'\0\0' * 1600)
+    (local_root / 'nested' / 'broken.mp3').write_bytes(b'not audio')
+    # Re-enter Library through Home: clicking the already-active Library
+    # tab preserves its scroll offset after the 2,000-track exercise.
+    command('xdotool', 'mousemove', str(box['X'] + 85), str(box['Y'] + 166), 'click', '1')
+    time.sleep(0.5)
+    command('xdotool', 'mousemove', str(box['X'] + 85), str(box['Y'] + 258), 'click', '1')
+    time.sleep(0.8)
+    command('xdotool', 'mousemove', str(box['X'] + 1140), str(box['Y'] + 212))
+    time.sleep(0.2)
+    command('xdotool', 'click', '1')
+    folder_chooser = eventually(lambda: command('xdotool', 'search', '--onlyvisible', '--name', '选择音乐文件夹').splitlines()[0], 'Native local-folder chooser did not appear')
+    folder_box = geometry(folder_chooser)
+    command('xdotool', 'windowactivate', '--sync', folder_chooser)
+    command('xdotool', 'mousemove', str(folder_box['X'] + 55), str(folder_box['Y'] + 78), 'click', '1')
+    time.sleep(0.5)
+    command('xdotool', 'key', '--clearmodifiers', 'ctrl+l')
+    time.sleep(0.3)
+    command('xdotool', 'key', '--clearmodifiers', 'ctrl+a')
+    command('xdotool', 'type', '--clearmodifiers', '--delay', '3', str(local_root))
+    time.sleep(0.5)
+    command('xdotool', 'mousemove', str(folder_box['X'] + folder_box['WIDTH'] - 50), str(folder_box['Y'] + folder_box['HEIGHT'] - 25))
+    time.sleep(0.2)
+    command('xdotool', 'click', '1')
+    def local_folder_imported():
+        with sqlite3.connect(database) as connection:
+            return connection.execute("SELECT COUNT(*) FROM playlists p JOIN playlist_tracks pt ON pt.playlist_id=p.id JOIN tracks t ON t.id=pt.track_id WHERE p.name='Originals' AND p.origin_platform='local' AND t.title='01 - Local Original'").fetchone()[0] == 1
+    eventually(local_folder_imported, 'Native local-folder import did not persist tagged metadata')
+    with sqlite3.connect(database) as connection:
+        assert connection.execute("SELECT duration_ms,artist FROM tracks WHERE title='01 - Local Original'").fetchone() == (100, '')
+        assert connection.execute("SELECT duration_ms,artist FROM tracks WHERE title='02 - Blue Hour'").fetchone() == (200, '')
+        assert connection.execute("SELECT COUNT(*) FROM tracks WHERE title='broken'").fetchone()[0] == 0
+        local_order = connection.execute("SELECT t.title FROM playlists p JOIN playlist_tracks pt ON pt.playlist_id=p.id JOIN tracks t ON t.id=pt.track_id WHERE p.name='Originals' AND p.origin_platform='local' ORDER BY pt.position").fetchall()
+        assert local_order == [('01 - Local Original',), ('02 - Blue Hour',)]
+        assert connection.execute("SELECT COUNT(*) FROM track_sources WHERE provider='local' AND source_id LIKE ?", (str(local_root) + '/%',)).fetchone()[0] == 2
+    command('xdotool', 'windowactivate', '--sync', window)
+    time.sleep(0.5)
+    command('scrot', '--overwrite', '--focused', 'docs/screenshots/v2-local-folder-import-native.png')
+    Path('docs/screenshots/v2-local-folder-import-native.json').write_text(json.dumps({
+        'source': 'real Tauri/WebKitGTK, dedicated Xvfb/D-Bus/PulseAudio, temporary synthetic WAV folder',
+        'playlist': 'Originals', 'orderedTitles': [row[0] for row in local_order],
+        'durationsMs': [100, 200], 'canonicalLocalSources': 2,
+        'corruptMp3Excluded': True, 'recursiveNestedWavImported': True,
+        'decodedDuringDiscovery': False, 'liveCredentialsUsed': False,
+    }, ensure_ascii=False, indent=2) + '\n')
+    print('PASS: native GTK folder chooser imports 2 ordered local tracks including nested WAV, canonical sources and skips corrupt MP3', flush=True)
+
+
 def saved_preference(scratch, key, parse_json=True):
     # Read only this driver's temporary WebKit origin storage, never user data.
     for file in Path(scratch).rglob('*'):
@@ -295,6 +353,10 @@ def main():
                 command('scrot', '--overwrite', '--focused', 'docs/screenshots/p0-native-linux.png')
                 command('scrot', '--overwrite', '--focused', 'docs/screenshots/clean-home-native.png')
                 box = geometry(window)
+                if '--local-folder-only' in sys.argv:
+                    local_folder_acceptance(database, window, box, scratch)
+                    close_native_window(window)
+                    return
                 command('xdotool', 'mousemove', str(box['X'] + 1118), str(box['Y'] + 35), 'click', '1')
                 time.sleep(1)
                 # Native WebKit focuses the first theme choice. Tab through
@@ -759,38 +821,7 @@ def main():
                 time.sleep(0.5)
                 command('scrot', '--overwrite', '--focused', 'docs/screenshots/p2-library-2000-native.png')
                 print('PASS: real native 2000-track CSV import/virtual scrolling and restored Speed Dial order', flush=True)
-                # Native recursive local-folder import: synthetic files only.
-                local_root = Path(scratch) / 'Originals'
-                (local_root / 'nested').mkdir(parents=True)
-                with wave.open(str(local_root / '01 - Local Original.wav'), 'wb') as audio:
-                    audio.setnchannels(1); audio.setsampwidth(2); audio.setframerate(8000)
-                    audio.writeframes(b'\0\0' * 800)
-                (local_root / 'nested' / 'broken.mp3').write_bytes(b'not audio')
-                command('xdotool', 'mousemove', str(box['X'] + 85), str(box['Y'] + 258), 'click', '1')
-                time.sleep(0.8)
-                command('xdotool', 'mousemove', str(box['X'] + 1140), str(box['Y'] + 212), 'click', '1')
-                folder_chooser = eventually(lambda: command('xdotool', 'search', '--onlyvisible', '--name', '选择音乐文件夹').splitlines()[0], 'Native local-folder chooser did not appear')
-                command('xdotool', 'windowactivate', '--sync', folder_chooser, 'key', 'ctrl+l')
-                time.sleep(0.3)
-                command('xdotool', 'key', '--clearmodifiers', 'ctrl+a')
-                command('xdotool', 'type', '--clearmodifiers', '--delay', '3', str(local_root))
-                time.sleep(0.5)
-                command('xdotool', 'key', '--clearmodifiers', 'Return')
-                time.sleep(0.8)
-                if subprocess.run(['xdotool', 'search', '--onlyvisible', '--name', '选择音乐文件夹'], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL).returncode == 0:
-                    folder_box = geometry(folder_chooser)
-                    command('xdotool', 'mousemove', str(folder_box['X'] + folder_box['WIDTH'] - 50), str(folder_box['Y'] + folder_box['HEIGHT'] - 25), 'click', '1')
-                def local_folder_imported():
-                    with sqlite3.connect(database) as connection:
-                        return connection.execute("SELECT COUNT(*) FROM playlists p JOIN playlist_tracks pt ON pt.playlist_id=p.id JOIN tracks t ON t.id=pt.track_id WHERE p.name='Originals' AND p.origin_platform='local' AND t.title='01 - Local Original'").fetchone()[0] == 1
-                eventually(local_folder_imported, 'Native local-folder import did not persist tagged metadata')
-                with sqlite3.connect(database) as connection:
-                    assert connection.execute("SELECT duration_ms,artist FROM tracks WHERE title='01 - Local Original'").fetchone() == (100, '')
-                    assert connection.execute("SELECT COUNT(*) FROM tracks WHERE title='broken'").fetchone()[0] == 0
-                command('xdotool', 'windowactivate', '--sync', window)
-                time.sleep(0.5)
-                command('scrot', '--overwrite', '--focused', 'docs/screenshots/v2-local-folder-import-native.png')
-                print('PASS: native GTK folder chooser recursively imports bounded local metadata and skips corrupt audio', flush=True)
+                local_folder_acceptance(database, window, box, scratch)
                 close_native_window(window)
                 assert json.loads(update_preference.read_text()) == {'enabled': False}
                 print('PASS: deleted SQLite, restarted real Tauri, restored all 11 tables exactly including likes/bans/history/cooldowns/negative affinity and checkpoint', flush=True)

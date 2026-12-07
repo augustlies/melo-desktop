@@ -124,6 +124,44 @@ fn scan_for(root: &Path) -> Scan {
     scan(vec![root.to_str().unwrap().into()], &|| Ok(()), |_| {}).unwrap()
 }
 #[test]
+fn existing_original_flac_mp3_opus_and_webm_fixtures_import_without_pcm_decode() {
+    let dir = tempfile::tempdir().unwrap();
+    for (extension, bytes) in [
+        (
+            "flac",
+            include_bytes!("../../../tests/fixtures/tone.flac").as_slice(),
+        ),
+        (
+            "mp3",
+            include_bytes!("../../../tests/fixtures/tone.mp3").as_slice(),
+        ),
+        (
+            "opus",
+            include_bytes!("../../../tests/fixtures/tone.opus").as_slice(),
+        ),
+        (
+            "webm",
+            include_bytes!("../../../tests/fixtures/tone.webm").as_slice(),
+        ),
+    ] {
+        fs::write(
+            dir.path().join(format!("original-{extension}.{extension}")),
+            bytes,
+        )
+        .unwrap();
+    }
+    let scan = scan_for(dir.path());
+    assert_eq!(scan.progress.processed, 4);
+    assert_eq!(scan.progress.skipped, 0, "{:?}", scan.warnings);
+    assert_eq!(scan.batch.tracks.len(), 4);
+    for track in scan.batch.tracks {
+        assert_eq!(track.source.as_ref().unwrap().provider, "local");
+        if !track.title.ends_with("webm") {
+            assert!(track.duration_ms > 0, "{} has no duration", track.title);
+        }
+    }
+}
+#[test]
 fn cancel_during_scan_or_transaction_never_leaves_partial_metadata() {
     let dir = tempfile::tempdir().unwrap();
     wav(&dir.path().join("a.wav"));
@@ -228,4 +266,29 @@ fn metadata_budget_rejects_reads_and_cancelled_parser_operations() {
         check: &|| Err("cancel".into()),
     };
     assert!(reader.seek(SeekFrom::Start(0)).is_err());
+}
+
+#[test]
+fn discovery_announces_cancellable_job_before_walking_the_tree() {
+    let dir = tempfile::tempdir().unwrap();
+    wav(&dir.path().join("first.wav"));
+    let cancel = Cell::new(false);
+    let mut notifications = 0;
+    let result = scan(
+        vec![dir.path().to_str().unwrap().into()],
+        &|| {
+            if cancel.get() {
+                Err("cancel".into())
+            } else {
+                Ok(())
+            }
+        },
+        |progress| {
+            assert_eq!(progress.discovered, 0);
+            notifications += 1;
+            cancel.set(true);
+        },
+    );
+    assert!(result.is_err());
+    assert_eq!(notifications, 1);
 }

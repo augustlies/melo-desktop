@@ -285,6 +285,7 @@ pub fn scan(
     let mut files = Vec::new();
     let mut seen = HashSet::new();
     let mut entries = 0;
+    notify(Progress::default());
     for path in &paths {
         collect(
             Path::new(path),

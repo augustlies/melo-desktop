@@ -86,8 +86,8 @@ it('imports a local folder with bounded progress and preserves the playlist resp
 it('cancels the active native import by its exact IPC request ID', async () => {
   vi.mocked(ipc.chooseLocalImportFolder).mockResolvedValue('/music/Long Import')
   vi.mocked(ipc.cancelLocalImport).mockResolvedValue(undefined)
-  let finish!: (value: ipc.LibraryResponse<ipc.LocalImportSummary>) => void
-  vi.mocked(ipc.beginLocalLibraryImport).mockReturnValue({ requestId: 47, result: new Promise(resolve => { finish = resolve }) })
+  let fail!: (error: string) => void
+  vi.mocked(ipc.beginLocalLibraryImport).mockReturnValue({ requestId: 47, result: new Promise((_, reject) => { fail = reject }) })
   render(<LibraryPage {...props} />)
   await screen.findByRole('heading', { name: '你的音乐，在这里。' })
   fireEvent.click(screen.getByRole('button', { name: '导入本地文件夹' }))
@@ -95,8 +95,42 @@ it('cancels the active native import by its exact IPC request ID', async () => {
   await act(async () => localProgress({ requestId: 47, discovered: 2000, processed: 30, imported: 30, skipped: 0 }))
   fireEvent.click(screen.getByRole('button', { name: '停止导入' }))
   expect(ipc.cancelLocalImport).toHaveBeenCalledWith(47)
+  expect(screen.getByRole('button', { name: '导入本地文件夹' })).toBeDisabled()
+  expect(screen.getByRole('button', { name: '停止导入' })).toBeDisabled()
+  expect(screen.queryByText('已取消本地导入，曲库未改动。')).not.toBeInTheDocument()
+  await act(async () => fail('操作已取消；曲库未改动'))
   expect(screen.getByText('已取消本地导入，曲库未改动。')).toBeVisible()
   expect(screen.getByRole('button', { name: '导入本地文件夹' })).toBeEnabled()
-  await act(async () => finish({ requestId: 47, data: { playlistId: 'cancelled', tracks: 0, skipped: 0, warnings: [] } }))
-  expect(ipc.readLibrary).not.toHaveBeenCalledWith('cancelled')
+  await act(async () => localProgress({ requestId: 47, discovered: 2000, processed: 2000, imported: 2000, skipped: 0 }))
+  expect(screen.queryByText(/本地导入中/)).not.toBeInTheDocument()
+  expect(ipc.readLibrary).toHaveBeenCalledTimes(1)
+})
+
+it('reports committed metadata when cancellation arrives after the commit and ignores late cancel errors', async () => {
+  vi.mocked(ipc.chooseLocalImportFolder).mockResolvedValue('/music/Originals')
+  let finish!: (value: ipc.LibraryResponse<ipc.LocalImportSummary>) => void
+  let cancelFail!: (error: string) => void
+  vi.mocked(ipc.beginLocalLibraryImport).mockReturnValue({ requestId: 48, result: new Promise(resolve => { finish = resolve }) })
+  vi.mocked(ipc.cancelLocalImport).mockReturnValue(new Promise((_, reject) => { cancelFail = reject }))
+  render(<LibraryPage {...props} />)
+  fireEvent.click(screen.getByRole('button', { name: '导入本地文件夹' }))
+  await waitFor(() => expect(ipc.beginLocalLibraryImport).toHaveBeenCalled())
+  await act(async () => localProgress({ requestId: 48, discovered: 1, processed: 1, imported: 1, skipped: 0 }))
+  fireEvent.click(screen.getByRole('button', { name: '停止导入' }))
+  await act(async () => finish({ requestId: 48, data: { playlistId: 'committed', tracks: 1, skipped: 0, warnings: [] } }))
+  expect(screen.getByText('已导入 1 首本地音乐。')).toBeVisible()
+  expect(ipc.readLibrary).toHaveBeenCalledWith('committed')
+  await act(async () => cancelFail('late cancellation IPC failure'))
+  expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+  expect(screen.queryByText('已取消本地导入，曲库未改动。')).not.toBeInTheDocument()
+})
+
+it('does not start an import from a chooser that resolves after unmount', async () => {
+  let choose!: (folder: string) => void
+  vi.mocked(ipc.chooseLocalImportFolder).mockReturnValue(new Promise(resolve => { choose = resolve }))
+  const view = render(<LibraryPage {...props} />)
+  fireEvent.click(screen.getByRole('button', { name: '导入本地文件夹' }))
+  view.unmount()
+  await act(async () => choose('/music/Originals'))
+  expect(ipc.beginLocalLibraryImport).not.toHaveBeenCalled()
 })

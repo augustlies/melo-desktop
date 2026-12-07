@@ -1,6 +1,15 @@
 # 施工进度 / Handoff
 
-Status: IN PROGRESS — 按TASK第二阶段持续打磨至2026-12-20，不写DONE。P0.1/P0.2、P1.5、P2.1 与 P2.2 已完成 Linux/浏览器自动化验收；P1.1–P1.4/P2.3 的 Windows/真实账号/硬件仍待主人。P2.4 DSP/rubato/本地 gapless、OpenSubsonic/HTTP 与原创 Rust YTM 匿名搜索/player + yt-dlp/Deno fallback 已实现；独立 BotGuard/PO-token、可选插件及轻量同步仍待做。v0.1.10本机搜索历史/请求隔离已交付，Frontend/Linux/Windows CI与公开签名Release全绿，真实匿名0.1.1→0.1.10发现/下载/生产验签通过；v0.1.9沉浸式正在播放已交付；补强后的Frontend/Linux/Windows CI与公开签名Release全绿，匿名0.1.1→0.1.9发现/下载/生产验签通过；v0.1.8焦点快捷键的旧Linux CI失败已修复，具体证据见下文；v0.1.7睡眠定时已交付，本机及远端Frontend/Linux/Windows CI与公开签名发行全绿，真实匿名0.1.1→0.1.7发现/下载/生产验签成功；v0.1.6播放记忆已交付，本地/远端Frontend、Linux、Windows CI与公开签名发行全绿；真实匿名0.1.1→0.1.6发现/下载/生产验签成功。Windows真正安装/重启仍待主人。
+Status: IN PROGRESS — 按TASK第二阶段持续打磨至2026-12-20，不写DONE。P0.1/P0.2、P1.5、P2.1 与 P2.2 已完成 Linux/浏览器自动化验收；P1.1–P1.4/P2.3 的 Windows/真实账号/硬件仍待主人。P2.4 DSP/rubato/本地 gapless、OpenSubsonic/HTTP 与原创 Rust YTM 匿名搜索/player + yt-dlp/Deno fallback 已实现；独立 BotGuard/PO-token、可选插件及轻量同步仍待做。0.1.11自动保存的本地文件夹导入由本轮0.1.12收尾（实际交付结果见最新节）。v0.1.10本机搜索历史/请求隔离已交付，Frontend/Linux/Windows CI与公开签名Release全绿，真实匿名0.1.1→0.1.10发现/下载/生产验签通过；v0.1.9沉浸式正在播放已交付；补强后的Frontend/Linux/Windows CI与公开签名Release全绿，匿名0.1.1→0.1.9发现/下载/生产验签通过；v0.1.8焦点快捷键的旧Linux CI失败已修复，具体证据见下文；v0.1.7睡眠定时已交付，本机及远端Frontend/Linux/Windows CI与公开签名发行全绿，真实匿名0.1.1→0.1.7发现/下载/生产验签成功；v0.1.6播放记忆已交付，本地/远端Frontend、Linux、Windows CI与公开签名发行全绿；真实匿名0.1.1→0.1.6发现/下载/生产验签成功。Windows真正安装/重启仍待主人。
+
+## 本轮完成（2026-12-07：第二阶段 0.1.12 本地文件夹导入收尾与真实取消反馈）
+- 开工先读 TASK、PROGRESS、AGENTS 与 RESEARCH 5.1–5.4。HEAD 是上一轮自动保存 **75182b9 / 0.1.11**，并非已完整验收的交付；其 CI **47852021671** / Release **47852021450** 当时仍在运行。先收尾现有文件夹导入，不另开迷你播放器；沿用 glisse skill 与现有封装，无子代理、真实账号/用户音乐或其他服务操作。保留所有 Windows/live/物理项目 pending，不写 DONE。
+- 审查发现停止导入原来立即丢弃结果并报告“曲库未改动”，但 SQLite 可能已提交；改为等待实际 worker 结果，期间保持忙碌/禁用重复操作。取消成功才报告未改动，提交先完成则显示真实成功；迟到进度、cancel IPC 错误与卸载后的 chooser 不得覆盖当前结果。禁止本地导入期间叠加 URL 导入；扫描开始即发初始进度，让首次目录遍历也可停止。未改播放引擎/时钟/vault/schema4/JSON v1。
+- 补新按钮与目录选择标题英文，区分扫描/处理/正在停止状态；测试覆盖确实等待 rollback、commit 赢过 cancel、迟到 cancel 错误、卸载 chooser 及扫描首事件取消。**84 Vitest / 155 Rust**（普通套件7个硬件/keyring/live/release helper ignored）、fmt、Clippy **-D warnings**、**36 Chromium / 2 Node** 已通过；新浏览器用例使用两首原创合成元数据而非“23首/空列表”占位，英文900×600浅色solid/reduced-motion与实际取消路径均通过。首次补译重复已有key造成tsc失败，移除重复后 pnpm build 通过；最终browser在该构建上全量重跑，不用旧dist结果。
+- 已逐张目视 `v2-local-folder-import.png` / `v2-local-folder-import-light-solid.png`：近黑/白纯净底、浮动控制条、可见导入歌单/歌曲和可访问Stop，英文小窗无横溢。浏览器明确 simulated IPC；原生driver扩展为真实GTK目录选择→根目录/子目录两首WAV→实际SQLite顺序、100/200ms时长、canonical local source与损坏MP3排除，正在独占Xvfb/D-Bus/PulseAudio复验，不以mock代替native。
+- 上一轮实际结果：**47852021671** Frontend/Windows成功，Linux在新增folder chooser失败；已下载并目视真实`native-failure.png`，仍是滚到第2,000首的Library。根因是再次点击已激活导航不会触发App的页面切换scroll reset；改driver为Home→Library重入并等待200ms hover，再点击真实按钮，不绕过chooser/SQLite。上一轮Release **47852021450**成功，v0.1.11保留原tag；其自动保存不被本轮称为全绿交付。本机首轮native已过MPRIS/自然完播/歌词，发现该驱动问题后向自己driver发SIGINT让finally清理（退出130）；修正后将完整重跑，130不计通过。
+- package/Cargo/lock/Tauri统一 **0.1.12**：0.1.11已触发不可移动tag，修正另发补丁，绝不移动旧tag。README / AGENTS / 截图来源同步；移除上轮误纳入的Python字节码并加ignore。Windows MSVC **cargo-xwin --all-targets通过**，仅既有vendored decoration两条弃用warning；无新依赖。原生/打包/提交推送/最终远端CI和公开验签结果在本节继续补录。
+
 
 
 ## 本轮完成（2026-12-07：第二阶段 0.1.10 搜索历史与请求隔离）

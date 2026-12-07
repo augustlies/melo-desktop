@@ -4,7 +4,7 @@
   "queueCount": 30,
   "savedPositionMs": 12000,
   "resumedPositionUs": 12000000,
-  "freshPlayingMs": 502,
+  "freshPlayingMs": 505,
   "pausedReopenWithoutNewHistory": true,
   "metadataRestoreTablesComparedBeforePlayback": 11
 }

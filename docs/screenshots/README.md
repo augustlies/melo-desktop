@@ -75,3 +75,10 @@ Run `pnpm build && pnpm test:e2e` to refresh browser evidence and `pnpm test:des
 
 - `v2-now-playing-native-ci.png`: actual final CI 47832867219 artifact, downloaded and inspected after the native image assertion passed: sidebar marker gone (max channel mean 10), 18,878 bright lyric pixels. Earlier CI 47829786743 missed the cover click and its ordinary lyric-page image is excluded. Production app code matches the immutable signed v0.1.9 tag.
 - Public 0.1.9 NSIS discovery/download and production signature evidence: [v0.1.9 verification](../releases/v0.1.9-verification.json). Windows installation/restart and physical audio remain owner verification.
+
+
+### v0.1.12 Local folder import
+
+- `v2-local-folder-import.png`: Chromium with simulated IPC and two original synthetic tracks; Chinese dark glass, imported playlist and skipped corrupt-file count.
+- `v2-local-folder-import-light-solid.png`: Chromium simulated IPC, English 900×600 light/solid/reduced motion; active progress and cancellation control. Cancellation waits for the worker result.
+- `v2-local-folder-import-native.png` / `.json`: real Linux Tauri/WebKitGTK, private Xvfb/D-Bus/PulseAudio and GTK directory chooser; temporary original WAV files including a nested track, ordered SQLite metadata/canonical paths and corrupt MP3 rejection. No owner files/accounts, remote source matching or physical listening. Windows directory chooser remains owner verification.

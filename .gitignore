@@ -12,6 +12,8 @@ dist
 dist-ssr
 test-results
 playwright-report
+__pycache__/
+*.pyc
 src-tauri/target
 src-tauri/gen
 src-tauri/sidecars
