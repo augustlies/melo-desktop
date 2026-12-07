@@ -66,3 +66,11 @@
 - CI：main 上 tauri.conf 版本号变化时，自动打 tag、构建签名 NSIS、生成 latest.json、发 GitHub Release。每次有功能合入就递增补丁版本号。
 - 更新地址先写成可配置的 endpoints（占位 https://github.com/augustlies/melo-desktop/releases/latest/download/latest.json）；仓库目前私有，私有仓库的 Release 未登录下载不到，最终放哪等主人定，先别把任何仓库改公开。
 - 加单测/模拟服务器测试：旧版本能发现新版本、签名错误会拒绝。
+
+## 主人决定（12-07 15:31）：源码公开
+仓库 augustlies/melo-desktop 已改为公开。所以：
+- 自动更新地址就用 https://github.com/augustlies/melo-desktop/releases/latest/download/latest.json，Release 公开发布。
+- 补 LICENSE（选 MIT 或 Apache-2.0，与已有依赖许可兼容；若移植了 Kyant0 backdrop 的算法，用 Apache-2.0 并加 NOTICE 标注来源）。README 补安装说明和截图。
+- 公开后更要守住：任何密钥、cookie、token 不进仓库和 CI 日志；提交前自查。
+
+- [看护 16:40] 上一轮空转近两小时无提交、反复"Stopping work"。新一轮请直接：先 gh run list 看最近 CI 失败（settings modal 测试），修好提交推送，再继续 PROGRESS 未完成项；不要等待回应或自行宣布阻塞，遇到重连错误就重试。
