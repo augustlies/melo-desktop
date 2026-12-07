@@ -4,6 +4,7 @@ import { Check, Link2, LogOut, RefreshCw } from 'lucide-react'
 import { GlassAction } from '../components/glass/GlassSurface'
 import { beginYtmLogin, cancelAccount, getCredentialStatus, isDesktop, loginSpotify, onAccountLogin, removeCredential, storeCredential, syncSpotify, type CredentialId } from '../lib/ipc'
 import './AccountsPage.css'
+import { SelfHostedSources } from '../components/SelfHostedSources'
 
 export function AccountsPage({ solid }: { solid: boolean }) {
   const { t } = useLanguage()
@@ -113,5 +114,6 @@ export function AccountsPage({ solid }: { solid: boolean }) {
         <div className="account-actions"><GlassAction solid={solid} type="submit" disabled={disabled}>{t("加密保存")} {name}</GlassAction><GlassAction solid={solid} type="button" disabled={disabled || !configured.includes(id)} onClick={() => void run('remove', async () => { await removeCredential(id); return t(`${name} 凭据已移除。`, `${name} credentials removed.`) })} icon={<LogOut />}>{t("移除")} {name}</GlassAction></div>
       </form>
     </article>)}
+    <SelfHostedSources solid={solid} configured={configured} disabled={disabled} run={run} />
   </section>
 }

@@ -21,3 +21,7 @@
 .account-notice { border-radius:14px; background:#c0d9a412; border:1px solid var(--line); color:var(--muted); padding:14px 18px; font-size:13px; line-height:1.7; }
 .account-error { color:var(--error); border-color:#f3937829; background:#c8644c15; }
 .account-pending { display:flex; align-items:center; justify-content:space-between; gap:16px; color:var(--muted); font-size:13px; }
+
+.selfhost-import { border-top:1px solid var(--line); margin-top:24px; padding-top:6px; }
+.account-card .selfhost-insecure { display:flex; align-items:center; gap:10px; line-height:1.7; color:var(--muted); }
+.account-card .selfhost-insecure input { width:16px; height:16px; flex-shrink:0; }

@@ -47,8 +47,11 @@ pub async fn credential_store(
     id: SecretId,
     value: String,
 ) -> Result<CredentialAck, String> {
-    if id == SecretId::SpotifyTokens {
-        return Err("Spotify 凭据只能由授权流程写入".into());
+    if matches!(
+        id,
+        SecretId::SpotifyTokens | SecretId::SubsonicConfig | SecretId::HttpSourceConfig
+    ) {
+        return Err("该凭据只能由对应连接流程写入".into());
     }
     let session = match id {
         SecretId::YtmCookie => &jobs.ytm,
@@ -68,7 +71,9 @@ pub async fn credential_store(
                 crate::recs::lastfm::validate_key(value.trim())?;
                 Zeroizing::new(value.trim().to_string())
             }
-            SecretId::SpotifyTokens => return Err("请使用 Spotify 授权流程".into()),
+            SecretId::SpotifyTokens | SecretId::SubsonicConfig | SecretId::HttpSourceConfig => {
+                return Err("请使用对应连接流程".into())
+            }
         };
         session.check()?;
         vault.set(id, normalized).map_err(|e| e.to_string())
@@ -90,6 +95,7 @@ pub async fn credential_remove(
         SecretId::YtmCookie => &jobs.ytm,
         SecretId::SpotifyTokens => &jobs.spotify,
         SecretId::ListenbrainzToken | SecretId::LastfmKey => &jobs.recommendations,
+        SecretId::SubsonicConfig | SecretId::HttpSourceConfig => &jobs.selfhost,
     }
     .begin()?;
     let vault = vault(&app)?;

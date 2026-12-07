@@ -12,5 +12,8 @@
         "visible": false
       }
     ]
+  },
+  "bundle": {
+    "createUpdaterArtifacts": true
   }
 }

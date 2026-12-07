@@ -124,3 +124,10 @@ html[data-perf='low'] .app-shell { transition:none; }
 :root:has(.app-shell[data-theme="light"]) [data-tauri-plugin-decoration-root] [data-tauri-decoration-control] { color: #101813; }
 *[data-tauri-drag-region] { app-region: drag; }
 .top-actions, button, input { app-region: no-drag; }
+
+.update-notice { position:fixed; top:76px; right:28px; display:flex; align-items:center; gap:18px; max-width:min(480px, calc(100vw - 48px)); background:var(--surface); color:var(--text); border:1px solid var(--line); border-radius:18px; padding:14px 18px; box-shadow:0 8px 32px #0005; font-size:13px; z-index:20; }
+.update-notice small { color:var(--muted); }
+.update-settings { padding:12px 0 18px; border-top:1px solid var(--line); margin-top:18px; }
+.update-settings h3 { font-size:15px; }
+.update-settings label { display:flex; gap:10px; align-items:center; font-size:13px; margin:14px 0; }
+.update-error { color:var(--error); font-size:12px; overflow-wrap:anywhere; max-height:72px; overflow:auto; }

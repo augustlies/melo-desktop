@@ -2,6 +2,9 @@ name: Windows Release
 
 on:
   push:
+    branches: [main]
+    paths:
+      - src-tauri/tauri.conf.json
     tags:
       - 'v*'
   workflow_dispatch:
@@ -9,9 +12,34 @@ on:
 permissions:
   contents: write
 
+concurrency:
+  group: melo-release-${{ github.ref }}
+  cancel-in-progress: false
+
 jobs:
+  version:
+    runs-on: ubuntu-24.04
+    outputs:
+      tag: ${{ steps.version.outputs.tag }}
+      publish: ${{ steps.version.outputs.publish }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: node --test scripts/release-version.test.mjs
+      - id: version
+        name: Check package versions and create release tag when version increases
+        env:
+          RELEASE_BEFORE: ${{ github.event.before }}
+        run: node scripts/release-version.mjs
+
   release-windows:
-    name: Build and publish Windows NSIS installer
+    needs: version
+    if: needs.version.outputs.publish == 'true'
+    name: Build and publish signed Windows NSIS update
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
@@ -29,14 +57,25 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - name: Download yt-dlp and Deno sidecars
         run: node scripts/fetch-sidecars.mjs
-      - name: Build and attach NSIS installer to the GitHub Release
+      - name: Build signed NSIS and publish latest.json to the private release
         uses: tauri-apps/tauri-action@v0
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
         with:
-          tagName: ${{ github.ref_name }}
-          releaseName: 'Melo ${{ github.ref_name }}'
-          releaseBody: 'Windows NSIS installer for Melo ${{ github.ref_name }}.'
-          releaseDraft: true
+          tagName: ${{ needs.version.outputs.tag }}
+          releaseName: 'Melo ${{ needs.version.outputs.tag }}'
+          releaseBody: 'Signed Windows NSIS installer and automatic update manifest. Repository visibility remains private.'
+          releaseDraft: false
           prerelease: false
+          includeUpdaterJson: true
           args: --bundles nsis
+      - uses: actions/upload-artifact@v4
+        with:
+          name: melo-windows-signed-update
+          path: |
+            src-tauri/target/release/bundle/nsis/*.exe
+            src-tauri/target/release/bundle/nsis/*.sig
+          if-no-files-found: error
+          retention-days: 14

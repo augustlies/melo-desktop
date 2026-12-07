@@ -150,6 +150,19 @@ pub fn persist(path: &Path, mut batch: ImportBatch) -> Result<ImportSummary, Str
         } else {
             None
         };
+        if let (Some(mapped_id), Some(incoming_isrc)) = (&mapped, &track.isrc) {
+            let existing_isrc: Option<String> = tx
+                .query_row("SELECT isrc FROM tracks WHERE id=?", [mapped_id], |r| {
+                    r.get(0)
+                })
+                .map_err(err)?;
+            if existing_isrc
+                .as_ref()
+                .is_some_and(|isrc| isrc != incoming_isrc)
+            {
+                return Err("同一音源身份返回了冲突 ISRC；未改动曲库".into());
+            }
+        }
         let existing = mapped.or(tx.query_row("SELECT id FROM tracks WHERE (?1 IS NOT NULL AND isrc=?1) OR (norm_key=?2 AND abs(duration_ms-?3)<=3000 AND (?1 IS NULL OR isrc IS NULL)) ORDER BY created_at,id LIMIT 1",params![track.isrc,norm,track.duration_ms as i64],|r|r.get::<_,String>(0)).optional().map_err(err)?);
         let is_new = existing.is_none();
         let id = existing.unwrap_or_else(|| uuid::Uuid::now_v7().to_string());
@@ -212,7 +225,7 @@ pub struct CachedSource {
 }
 pub fn sources(path: &Path, id: &str) -> Result<Vec<CachedSource>, String> {
     let db = super::open(path)?;
-    let mut query=db.prepare("SELECT id,provider,source_id FROM track_sources WHERE track_id=? ORDER BY CASE WHEN provider='local' THEN 0 ELSE 1 END,fail_count,quality_score DESC,match_score DESC,id").map_err(err)?;
+    let mut query=db.prepare("SELECT id,provider,source_id FROM track_sources WHERE track_id=? ORDER BY CASE provider WHEN 'local' THEN 0 WHEN 'opensubsonic' THEN 1 WHEN 'http' THEN 2 ELSE 3 END,fail_count,quality_score DESC,match_score DESC,id").map_err(err)?;
     let rows = query
         .query_map([id], |r| {
             Ok(CachedSource {

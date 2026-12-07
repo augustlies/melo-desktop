@@ -274,6 +274,19 @@ def main():
                 command('scrot', '--overwrite', '--focused', 'docs/screenshots/p0-native-linux.png')
                 command('scrot', '--overwrite', '--focused', 'docs/screenshots/clean-home-native.png')
                 box = geometry(window)
+                command('xdotool', 'mousemove', str(box['X'] + 1118), str(box['Y'] + 35), 'click', '1')
+                time.sleep(1)
+                # Native WebKit focuses the first theme choice. Tab through
+                # the light choice to the labelled update checkbox, independent
+                # of diagnostic text changing the modal's height.
+                command('xdotool', 'key', 'Tab', 'Tab', 'space')
+                update_preference = database.parent / 'updates.json'
+                eventually(lambda: update_preference.exists() and json.loads(update_preference.read_text()) == {'enabled': False}, 'Native automatic-update opt-out did not persist')
+                command('scrot', '--overwrite', '--focused', 'docs/screenshots/p2-update-settings-native.png')
+                command('xdotool', 'key', 'Escape')
+                time.sleep(0.5)
+                print('PASS: native automatic-update preference is saved through the real settings/IPC path', flush=True)
+                box = geometry(window)
                 command('xdotool', 'mousemove', str(box['X'] + 85), str(box['Y'] + 303), 'click', '1')
                 time.sleep(1)
                 command('scrot', '--overwrite', '--focused', 'docs/screenshots/p1-accounts-native.png')
@@ -501,7 +514,9 @@ def main():
                 command('scrot', '--overwrite', '--focused', 'docs/screenshots/p2-library-2000-native.png')
                 print('PASS: real native 2000-track CSV import/virtual scrolling and restored Speed Dial order', flush=True)
                 close_native_window(window)
+                assert json.loads(update_preference.read_text()) == {'enabled': False}
                 print('PASS: deleted SQLite, restarted real Tauri, restored all 11 tables exactly including likes/bans/history/cooldowns/negative affinity and checkpoint', flush=True)
+                print('PASS: update opt-out survives real app restart and metadata restore', flush=True)
         except Exception:
             Path('test-results').mkdir(parents=True, exist_ok=True)
             if 'database' in locals() and database.exists():

@@ -60,6 +60,8 @@ pub enum SecretId {
     SpotifyTokens,
     ListenbrainzToken,
     LastfmKey,
+    SubsonicConfig,
+    HttpSourceConfig,
 }
 
 type Secrets = BTreeMap<SecretId, Zeroizing<String>>;

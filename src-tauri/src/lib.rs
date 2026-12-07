@@ -6,6 +6,7 @@ mod lyrics;
 mod media;
 mod recs;
 mod sources;
+mod updates;
 
 use std::{
     path::PathBuf,
@@ -208,12 +209,35 @@ async fn ytdlp_resolve_audio(
 
 #[tauri::command]
 fn player_load_url(
+    app: tauri::AppHandle,
     state: tauri::State<'_, Arc<AppState>>,
     request_id: u64,
     url: String,
     headers: Option<std::collections::BTreeMap<String, String>>,
     context: Option<recs::history::Context>,
 ) -> PlayerAck {
+    let command = if sources::selfhost::is_identity(&url) {
+        let result = sources::selfhost::identity(&url).and_then(|_| {
+            app.path()
+                .app_data_dir()
+                .map_err(|_| "应用目录不可用".to_string())
+        });
+        match result {
+            Ok(app_data) => PlayerCommand::LoadPrivate {
+                app_data,
+                identity: url,
+            },
+            Err(error) => {
+                return PlayerAck {
+                    request_id,
+                    accepted: false,
+                    error: Some(error),
+                }
+            }
+        }
+    } else {
+        PlayerCommand::LoadUrl(url, headers.unwrap_or_default())
+    };
     let mut session = state.session.lock().unwrap_or_else(|e| e.into_inner());
     *session = request_id;
     state.media.send(media::Message::Begin {
@@ -226,11 +250,7 @@ fn player_load_url(
             .history
             .send(recs::history::Message::Begin(request_id, context));
     }
-    dispatch_player_command(
-        &state,
-        request_id,
-        PlayerCommand::LoadUrl(url, headers.unwrap_or_default()),
-    )
+    dispatch_player_command(&state, request_id, command)
 }
 
 /// Speculation is local-only: never open the vault or perform provider matching.
@@ -409,7 +429,10 @@ fn forward_player_events(app: tauri::AppHandle, state: Arc<AppState>) {
 }
 
 pub fn run() {
-    let builder = tauri::Builder::default();
+    let builder = tauri::Builder::default()
+        .plugin(tauri_plugin_updater::Builder::new().build())
+        .plugin(tauri_plugin_process::init())
+        .manage(updates::Updates::default());
     #[cfg(windows)]
     let builder = builder.plugin(tauri_plugin_decoration::init());
     builder
@@ -489,6 +512,9 @@ pub fn run() {
             commands::recs::recommendations_ban,
             commands::recs::recommendations_dj,
             commands::recs::recommendations_dj_context,
+            updates::updater_preferences,
+            updates::updater_check,
+            updates::updater_install,
             app_status,
             window_decoration_ready,
             player_load,
@@ -509,7 +535,10 @@ pub fn run() {
             commands::accounts::ytm_login,
             commands::accounts::account_cancel,
             commands::accounts::spotify_login,
-            commands::accounts::spotify_sync
+            commands::accounts::spotify_sync,
+            commands::selfhost::selfhost_configure,
+            commands::selfhost::selfhost_check,
+            commands::selfhost::selfhost_import
         ])
         .build(tauri::generate_context!())
         .expect("error while building Melo")

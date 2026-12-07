@@ -30,6 +30,9 @@ pub struct ImportBatch {
 }
 /// Persist canonical page identities only, never signed stream URLs or URL credentials.
 pub fn page_source(value: &str) -> Result<Source, String> {
+    if super::selfhost::is_identity(value) {
+        return super::selfhost::identity(value);
+    }
     let url = url::Url::parse(value).map_err(|_| "音源链接无效")?;
     if url.scheme() != "https" || !url.username().is_empty() || url.password().is_some() {
         return Err("音源必须是无凭据的 HTTPS 平台链接".into());

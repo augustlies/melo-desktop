@@ -41,3 +41,12 @@ or reference-player source, and no provider lyrics archive, is bundled.
 - **ebur128 0.1.11** — Sebastian Dröge and contributors, MIT.
   <https://github.com/sdroege/ebur128>; license: [ebur128-MIT.txt](licenses/ebur128-MIT.txt).
   Uses Rust integrated loudness and true-peak analysis, without the optional C tests/API.
+
+- **md-5 0.10.6** — RustCrypto developers, MIT OR Apache-2.0 (MIT option used).
+  <https://github.com/RustCrypto/hashes>; license: [md-5-MIT.txt](licenses/md-5-MIT.txt).
+  Used only for Subsonic's specified salted token protocol, not for vault encryption.
+- **tauri-plugin-updater 2.14.1** / **tauri-plugin-process 2.4.0** — Tauri Programme
+  within The Commons Conservancy, Apache-2.0 OR MIT (Apache-2.0 option used).
+  <https://github.com/tauri-apps/plugins-workspace>; Apache-2.0 text included above.
+  Updater uses rustls without native TLS or OpenSSL. Self-hosted protocol adapters
+  and update fixtures are original Melo code/data.

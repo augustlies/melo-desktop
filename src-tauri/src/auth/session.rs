@@ -13,6 +13,7 @@ pub struct AccountJobs {
     pub ytm: Arc<Slot>,
     pub spotify: Arc<Slot>,
     pub recommendations: Arc<Slot>,
+    pub selfhost: Arc<Slot>,
 }
 pub struct Session {
     slot: Arc<Slot>,

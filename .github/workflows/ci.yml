@@ -26,6 +26,7 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - run: pnpm build
       - run: pnpm test
+      - run: node --test scripts/release-version.test.mjs
       - name: Install Chromium for browser acceptance tests
         run: pnpm exec playwright install --with-deps chromium
       - run: pnpm test:e2e
@@ -130,6 +131,9 @@ jobs:
       - name: Download yt-dlp and Deno sidecars
         run: node scripts/fetch-sidecars.mjs
       - name: Build NSIS installer
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
         run: pnpm tauri build --bundles nsis
       - name: Unit tests and credential vault restart with Windows Credential Manager
         run: |
@@ -139,6 +143,8 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: melo-windows-nsis
-          path: src-tauri/target/release/bundle/nsis/*.exe
+          path: |
+            src-tauri/target/release/bundle/nsis/*.exe
+            src-tauri/target/release/bundle/nsis/*.sig
           if-no-files-found: error
           retention-days: 14

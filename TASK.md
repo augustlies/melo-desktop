@@ -58,3 +58,11 @@
 - 文字对比度拉高：主文字纯白/近黑，次级文字别用灰褐色。
 - 封面示例图换成更鲜艳、对比更强的插画或纯色块，别用低饱和灰粉调。
 - 改完用 Playwright 截 docs/screenshots/clean-home.png 等，跟 Melo 截图并排自己看：整体要「黑底 + 鲜艳封面 + 少量清透玻璃」，不灰不雾才算过。
+
+## 主人要求 3（12-07 14:24，插队先做）：自动更新
+主人原话：「要能热更新，不要每次更新还要我自己拉一个安装包」。
+- 用 tauri-plugin-updater（+ process 插件重启）：启动时和每 6 小时后台检查，有新版自动下载，下完弹一个小提示「新版本已准备好，重启更新」，点一下即装（Windows installMode passive，不弹安装向导），也可设置里关自动更新。
+- 生成 updater 签名密钥对：公钥写进 tauri.conf.json；私钥和密码只放 GitHub Actions secrets（TAURI_SIGNING_PRIVATE_KEY / _PASSWORD），本机备份放 /root/work/md-secrets/（chmod 600），绝不进仓库、不打印。
+- CI：main 上 tauri.conf 版本号变化时，自动打 tag、构建签名 NSIS、生成 latest.json、发 GitHub Release。每次有功能合入就递增补丁版本号。
+- 更新地址先写成可配置的 endpoints（占位 https://github.com/augustlies/melo-desktop/releases/latest/download/latest.json）；仓库目前私有，私有仓库的 Release 未登录下载不到，最终放哪等主人定，先别把任何仓库改公开。
+- 加单测/模拟服务器测试：旧版本能发现新版本、签名错误会拒绝。

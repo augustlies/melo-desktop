@@ -7,3 +7,5 @@ pub mod recs;
 pub mod import_export;
 
 pub mod lyrics;
+
+pub mod selfhost;

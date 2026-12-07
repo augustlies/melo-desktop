@@ -1,6 +1,6 @@
 [package]
 name = "melo-desktop"
-version = "0.1.0"
+version = "0.1.1"
 description = "Melo desktop music player"
 authors = ["augustlies"]
 edition = "2021"
@@ -46,6 +46,9 @@ souvlaki = { version = "=0.9.3", default-features = false, features = ["use_zbus
 image = { version = "=0.25.9", default-features = false, features = ["png", "jpeg", "webp"] }
 rubato = { version = "=0.16.2", default-features = false }
 ebur128 = "=0.1.11"
+md-5 = "=0.10.6"
+tauri-plugin-updater = { version = "=2.14.1", default-features = false, features = ["rustls-tls"] }
+tauri-plugin-process = "=2.4.0"
 
 [target.'cfg(windows)'.dependencies]
 tauri-plugin-decoration = "=3.0.5"
@@ -68,3 +71,6 @@ overflow-checks = false
 # Only its Windows implementation is built; see vendor/PATCHES.md.
 [patch.crates-io]
 tauri-plugin-decoration = { path = "vendor/tauri-plugin-decoration" }
+
+[dev-dependencies]
+tauri = { version = "2", features = ["test"] }

@@ -19,6 +19,7 @@ use std::{
 pub enum PlayerCommand {
     Load(PathBuf),
     LoadUrl(String, std::collections::BTreeMap<String, String>),
+    LoadPrivate { app_data: PathBuf, identity: String },
     QueueNext(NextTrack),
     ClearNext { after_id: u64 },
     Normalize(Normalization),
@@ -143,7 +144,10 @@ impl PlayerHandle {
                                     },
                                 );
                             }
-                            Work::Command(PlayerCommand::LoadUrl(url, headers)) => {
+                            Work::Command(
+                                command @ (PlayerCommand::LoadUrl(..)
+                                | PlayerCommand::LoadPrivate { .. }),
+                            ) => {
                                 engine.reset(request_id);
                                 let loading_generation = worker_generation.clone();
                                 spawn_loader(
@@ -152,13 +156,26 @@ impl PlayerHandle {
                                     worker_generation.clone(),
                                     completion.clone(),
                                     move || {
-                                        let bytes = super::stream::download_with_headers(
-                                            &url,
-                                            headers,
-                                            loading_generation.clone(),
-                                            expected,
-                                        )
-                                        .map_err(|error| error.to_string())?;
+                                        let bytes = match command {
+                                            PlayerCommand::LoadUrl(url, headers) => {
+                                                super::stream::download_with_headers(
+                                                    &url,
+                                                    headers,
+                                                    loading_generation.clone(),
+                                                    expected,
+                                                )
+                                                .map_err(|e| e.to_string())?
+                                            }
+                                            PlayerCommand::LoadPrivate { app_data, identity } => {
+                                                crate::sources::selfhost::download(
+                                                    &app_data,
+                                                    &identity,
+                                                    loading_generation.clone(),
+                                                    expected,
+                                                )?
+                                            }
+                                            _ => unreachable!(),
+                                        };
                                         let mut audio = decoder::decode_cancellable(
                                             std::io::Cursor::new(bytes),
                                             loading_generation.clone(),
@@ -285,6 +302,7 @@ impl PlayerHandle {
             command,
             PlayerCommand::Load(_)
                 | PlayerCommand::LoadUrl(..)
+                | PlayerCommand::LoadPrivate { .. }
                 | PlayerCommand::Stop
                 | PlayerCommand::Shutdown
         ) {
@@ -294,6 +312,7 @@ impl PlayerHandle {
             command,
             PlayerCommand::Load(_)
                 | PlayerCommand::LoadUrl(..)
+                | PlayerCommand::LoadPrivate { .. }
                 | PlayerCommand::Stop
                 | PlayerCommand::Shutdown
                 | PlayerCommand::QueueNext(_)
@@ -307,6 +326,7 @@ impl PlayerHandle {
             command,
             PlayerCommand::Load(_)
                 | PlayerCommand::LoadUrl(..)
+                | PlayerCommand::LoadPrivate { .. }
                 | PlayerCommand::Stop
                 | PlayerCommand::Shutdown
         ) {
@@ -837,6 +857,10 @@ mod tests {
         engine.decoded = Some(audio());
         engine.control(PlayerCommand::Play);
         engine.pump();
+        // Under a busy test host the setup pump may already cross the periodic
+        // report interval and emit an initial zero. The regression starts when
+        // the output has consumed PCM; discard only the setup notifications.
+        receiver.try_iter().for_each(drop);
         output.consume();
         engine.report_position().unwrap();
         let first = engine.position_floor.get();

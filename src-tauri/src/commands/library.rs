@@ -38,8 +38,8 @@ fn path(app: &tauri::AppHandle) -> Result<PathBuf, String> {
 #[derive(serde::Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Response<T> {
-    request_id: u64,
-    data: T,
+    pub(super) request_id: u64,
+    pub(super) data: T,
 }
 #[tauri::command]
 pub async fn library_read(
@@ -280,16 +280,25 @@ pub async fn playlist_import_url(
     .map_err(|_| "歌单导入线程失败")??;
     Ok(Response { request_id, data })
 }
-fn providers(paths: crate::sources::ytdlp::SidecarPaths) -> [SidecarProvider; 2] {
-    [
-        SidecarProvider {
+fn providers(paths: crate::sources::ytdlp::SidecarPaths) -> Vec<Box<dyn AudioSourceProvider>> {
+    use crate::sources::selfhost::{Kind, Provider};
+    vec![
+        Box::new(Provider {
+            app_data: paths.app_data_dir.clone(),
+            kind: Kind::Opensubsonic,
+        }),
+        Box::new(Provider {
+            app_data: paths.app_data_dir.clone(),
+            kind: Kind::Http,
+        }),
+        Box::new(SidecarProvider {
             bilibili: false,
             paths: paths.clone(),
-        },
-        SidecarProvider {
+        }),
+        Box::new(SidecarProvider {
             bilibili: true,
             paths,
-        },
+        }),
     ]
 }
 #[tauri::command]
@@ -313,7 +322,8 @@ pub async fn library_resolve(
             library::failed(&path, &id, *last)?;
         }
         let providers = providers(paths);
-        provider::resolve(&path, &id, &excluded, &[&providers[0], &providers[1]])
+        let refs: Vec<&dyn AudioSourceProvider> = providers.iter().map(|p| p.as_ref()).collect();
+        provider::resolve(&path, &id, &excluded, &refs)
     })
     .await
     .map_err(|_| "匹配线程失败")??;
@@ -349,7 +359,7 @@ pub fn library_match_start(
         let total = ids.len();
         let mut completed = 0;
         let providers = providers(paths);
-        let refs: [&dyn AudioSourceProvider; 2] = [&providers[0], &providers[1]];
+        let refs: Vec<&dyn AudioSourceProvider> = providers.iter().map(|p| p.as_ref()).collect();
         let emit = |completed, running| {
             let _ = app.emit(
                 "library:match",

@@ -167,4 +167,23 @@ rubato 的有界 sinc 重采样代替最近邻取样，扣除滤波延迟、冲�
 
 Bounded rubato sinc resampling replaces nearest-frame sampling, compensates filter delay, flushes internal padding and preserves the exact rational output length. Mono/stereo input at 8–384 kHz is supported. One upcoming local queue item is predecoded, capped at 128 MiB PCM, and appended to the same CPAL stream when ready. Remote sources stay lazy. Queue changes and seeks cancel stale speculation; automatic transitions retain separate load IDs, history sessions and media metadata without a frontend reload. WebM trailing DiscardPadding remains a documented container limitation. `pnpm test:audio` records a real +0.2 → −0.3 synthetic probe through its isolated null sink and checks for inserted silent frames; `pnpm test:desktop` validates natural local auto-advance and durable completed history. Windows hardware listening remains pending.
 
-P2.4 后续仍需原生 rustypipe/BotGuard、OpenSubsonic/HTTP/plugin providers 和私有 GitHub/WebDAV 元数据同步。本轮没有把这些扩展标为完成。
+P2.4 后续仍需原创 YTM/BotGuard adapter、可选 JS plugin 与私有 GitHub/WebDAV 元数据同步；rustypipe/GPL 与内嵌 V8 的依赖限制见 PROGRESS.md。OpenSubsonic/HTTP 实现见下文，整项未标完成。
+
+自建音源 / Self-hosted sources：账号页现可连接 OpenSubsonic/Navidrome 与轻量 HTTP 源，
+搜索导入最多 50 首并参与懒匹配/播放兜底；配置加密、原始音频优先，备份只含不带凭据的稳定身份。
+协议、限制与英文说明见 [docs/SELF_HOSTED_SOURCES.md](docs/SELF_HOSTED_SOURCES.md)。
+Real server accounts and Windows listening remain pending owner verification.
+
+自动更新 / Automatic updates：启动时和每 6 小时自动检查，后台下载并验证签名；
+准备完成后点击“重启更新”安装。外观设置中可关闭自动更新。Windows 使用 passive NSIS，
+无需重新手动下载安装包。签名密钥不进仓库；main 的版本变化会触发签名 Release 和 latest.json。
+当前 endpoint 为私有 GitHub Release 占位，匿名客户端不能下载；主人确定可匿名读取的分发地址后，
+修改 `plugins.updater.endpoints` 即可，不应把 PAT 放进客户端或把仓库改公开。
+
+The app checks at startup and every six hours, downloads a signed update in the
+background, and waits for **Restart to update** before installing. Appearance
+settings can disable updates. Windows uses the passive NSIS installer and restarts
+after installation. Version changes on main publish signed releases with latest.json.
+The current private GitHub endpoint is a placeholder and is inaccessible to anonymous
+clients. Configure a distributable endpoint before claiming live automatic delivery.
+See [docs/UPDATES.md](docs/UPDATES.md) for release/key rotation and verification notes.

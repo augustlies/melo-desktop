@@ -23,6 +23,7 @@ pub enum Message {
     End(&'static str),
     Ban(String),
     Shutdown(mpsc::Sender<()>),
+    Flush(mpsc::Sender<()>),
 }
 pub struct HistoryHandle {
     sender: mpsc::Sender<(Message, u64)>,
@@ -38,7 +39,8 @@ impl HistoryHandle {
                 let mut recorder = Recorder::default();
                 while let Ok((message, at)) = receiver.recv() {
                     let exiting = matches!(message, Message::Shutdown(_));
-                    let ack = if let Message::Shutdown(ref ack) = message {
+                    let ack = if let Message::Shutdown(ref ack) | Message::Flush(ref ack) = message
+                    {
                         Some(ack.clone())
                     } else {
                         None
@@ -70,6 +72,11 @@ impl HistoryHandle {
         let _ = self
             .sender
             .send((message, self.epoch.elapsed().as_millis() as u64));
+    }
+    pub fn flush(&self) {
+        let (tx, rx) = mpsc::channel();
+        self.send(Message::Flush(tx));
+        let _ = rx.recv_timeout(Duration::from_secs(5));
     }
     pub fn shutdown(&self) {
         let (tx, rx) = mpsc::channel();
@@ -197,6 +204,7 @@ impl Recorder {
                 }
             }
             Message::Shutdown(_) => out.extend(self.end("stopped", at)),
+            Message::Flush(_) => {}
         }
         out
     }
@@ -226,6 +234,95 @@ mod tests {
             at,
             123,
         );
+    }
+    #[test]
+    fn update_flush_checkpoints_without_ending_history_if_installer_launch_fails() {
+        use crate::{
+            db::library,
+            sources::import::{ImportBatch, ImportTrack},
+        };
+        let root = tempfile::tempdir().unwrap();
+        let path = root.path().join("library.sqlite");
+        library::persist(
+            &path,
+            ImportBatch {
+                name: "Update fixture".into(),
+                platform: "csv".into(),
+                origin_id: None,
+                tracks: vec![ImportTrack {
+                    loved: false,
+                    title: "Original update song".into(),
+                    artist: "Melo Test".into(),
+                    album: None,
+                    duration_ms: 180000,
+                    isrc: None,
+                    source: None,
+                }],
+            },
+        )
+        .unwrap();
+        let id = library::read(&path, None).unwrap().tracks[0].id.clone();
+        let history = HistoryHandle::spawn(path.clone());
+        history
+            .sender
+            .send((
+                Message::Begin(
+                    10,
+                    Context {
+                        track_id: id,
+                        origin: "manual".into(),
+                    },
+                ),
+                0,
+            ))
+            .unwrap();
+        history
+            .sender
+            .send((
+                Message::Event(
+                    10,
+                    PlayerEvent::Ready {
+                        duration_ms: 180000,
+                    },
+                ),
+                0,
+            ))
+            .unwrap();
+        history
+            .sender
+            .send((Message::Event(10, PlayerEvent::Playing(true)), 0))
+            .unwrap();
+        let barrier = |at| {
+            let (tx, rx) = mpsc::channel();
+            history.sender.send((Message::Flush(tx), at)).unwrap();
+            rx.recv_timeout(Duration::from_secs(5)).unwrap();
+        };
+        barrier(2000);
+        let db = crate::db::open(&path).unwrap();
+        let row = || {
+            db.query_row(
+                "SELECT count(*), played_ms, end_reason FROM play_events",
+                [],
+                |r| {
+                    Ok((
+                        r.get::<_, i64>(0)?,
+                        r.get::<_, i64>(1)?,
+                        r.get::<_, String>(2)?,
+                    ))
+                },
+            )
+            .unwrap()
+        };
+        assert_eq!(row(), (1, 2000, "playing".into()));
+        // ShellExecute may fail after the updater's before-exit hook. The same
+        // history worker/session must still accept playback and final feedback.
+        history
+            .sender
+            .send((Message::End("stopped"), 5000))
+            .unwrap();
+        barrier(5001);
+        assert_eq!(row(), (1, 5000, "stopped".into()));
+        history.shutdown();
     }
     #[test]
     fn counts_only_actual_playing_time_ignores_stale_events_and_deduplicates_finish() {

@@ -19,6 +19,7 @@ import { GlassAction, GlassModal, GlassNavItem, GlassSurface } from './component
 import { TrackList } from './components/TrackList'
 import { LyricsPage } from './components/lyrics/LyricsPage'
 import { PlaybackTimeline } from './components/PlaybackTimeline'
+import { useAppUpdates, UpdateNotice, UpdateSettings } from './components/AppUpdates'
 import { AudioSettings } from './components/AudioSettings'
 import { usePlayer, type PlayableTrack } from './lib/usePlayer'
 import { chooseAudioFiles, importLocalLibrary, readLibrary, isDesktop, resolveYtDlp, searchYtDlp, loveTrack, stop } from './lib/ipc'
@@ -34,6 +35,7 @@ export default function App() {
   const [shell, setShell] = useState<HTMLElement | null>(null)
   const { english, t, toggleLanguage } = useLanguage()
   useEffect(() => { document.documentElement.lang = english ? 'en' : 'zh-CN' }, [english])
+  const updates = useAppUpdates()
   const player = usePlayer()
   const { playing } = player
   const [tracks, setTracks] = useState<PlayableTrack[]>(demoTracks.map((track, i) => ({ ...track, key: String(i), durationMs: [237000, 234000, 316000, 294000][i] })))
@@ -181,6 +183,7 @@ export default function App() {
         <div className="player-right"><button className="icon-button" aria-label={t("歌词")} aria-pressed={active === '歌词'} onClick={() => setActive(active === '歌词' ? '首页' : '歌词')}><Mic2 size={17} /></button><button className="icon-button queue-button" aria-label={t("播放队列")} onClick={() => setQueueOpen(true)}><ListMusic size={17} /></button><button className="icon-button" aria-label={t("音频设置")} onClick={() => setAudioOpen(true)}><Volume2 size={17} /></button></div>
       </GlassSurface></div>
       {player.error && <div role="alert" className="player-error"><span>{t("播放失败：")}{player.error}</span><button onClick={() => void player.select(current)}>{t("重试")}</button></div>}
+      <UpdateNotice solid={solid} updates={updates} />
       <AudioSettings solid={solid} open={audioOpen} onOpenChange={setAudioOpen} />
       <GlassModal solid={solid} open={queueOpen} onOpenChange={setQueueOpen} title={t("接下来播放")}>
         <p className="modal-intro">{t("让喜欢的旋律，陪你多停留一会儿。")}</p>
@@ -192,6 +195,7 @@ export default function App() {
           <button aria-pressed={colorTheme === 'dark'} onClick={() => selectColorTheme('dark')}>{t('深色')}</button>
           <button aria-pressed={colorTheme === 'light'} onClick={() => selectColorTheme('light')}>{t('浅色')}</button>
         </div>
+        <UpdateSettings solid={solid} updates={updates} />
         <div className="material-preview"><span className="preview-art" /><GlassSurface solid={solid} className="preview-lens"><Waves size={28} /><span>{t(solid ? '安静的纯色' : '通透的液态玻璃')}</span></GlassSurface></div>
         <div className="material-options"><GlassAction solid={solid} disabled={reducedEffects} icon={<Sparkles />} onClick={toggleAppearance}>{t(solid ? '切换液态玻璃' : '切换纯色')}</GlassAction><GlassAction solid={solid} icon={<Check />} onClick={() => setAppearanceOpen(false)}>{t("就这样听")}</GlassAction></div>
       </GlassModal>

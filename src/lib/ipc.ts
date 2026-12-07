@@ -135,7 +135,7 @@ export async function chooseAudioFiles(): Promise<string[]> {
   return selected ? (Array.isArray(selected) ? selected : [selected]) : []
 }
 
-export type CredentialId = 'ytm_cookie' | 'spotify_tokens' | 'listenbrainz_token' | 'lastfm_key'
+export type CredentialId = 'ytm_cookie' | 'spotify_tokens' | 'listenbrainz_token' | 'lastfm_key' | 'subsonic_config' | 'http_source_config'
 export interface CredentialAck { requestId: number }
 export interface CredentialStatus extends CredentialAck { configured: CredentialId[] }
 
@@ -284,4 +284,28 @@ export async function onMediaControl(callback: (event: MediaControl) => void): P
 export async function prepareWindowDecoration(): Promise<'custom' | 'native' | 'existing'> {
   if (!isDesktop()) return 'existing'
   return invoke('window_decoration_ready')
+}
+
+export type SelfhostKind = 'opensubsonic' | 'http'
+export interface SelfhostConfig { kind: SelfhostKind; baseUrl: string; username: string; password: string; headerName: string; headerValue: string; allowInsecure: boolean }
+export function configureSelfhost(config: SelfhostConfig): Promise<CredentialAck> {
+  return invoke('selfhost_configure', { requestId: ++requestSequence, config })
+}
+export function checkSelfhost(kind: SelfhostKind): Promise<CredentialAck> {
+  return invoke('selfhost_check', { requestId: ++requestSequence, kind })
+}
+export function importSelfhost(kind: SelfhostKind, query: string): Promise<LibraryResponse<ImportSummary>> {
+  return invoke('selfhost_import', { requestId: ++requestSequence, kind, query })
+}
+
+export interface UpdateStatus { requestId: number; enabled: boolean; readyVersion: string | null }
+export function getUpdatePreferences(enabled?: boolean): Promise<UpdateStatus> {
+  return invoke('updater_preferences', { requestId: ++requestSequence, enabled: enabled ?? null })
+}
+export function checkForUpdates(): Promise<UpdateStatus> {
+  return invoke('updater_check', { requestId: ++requestSequence })
+}
+export async function installPreparedUpdate(): Promise<void> {
+  await invoke<UpdateStatus>('updater_install', { requestId: ++requestSequence })
+  await invoke('plugin:process|restart')
 }
