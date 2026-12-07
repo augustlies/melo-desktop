@@ -1,5 +1,9 @@
 # UI evidence / 验收截图
 
+- `clean-home.png`, `clean-home-light.png`: current clean dark/white canvas, vivid original vector artwork, uncovered tiles and a small HCT corner glow. `clean-player-detail.png` shows the actual Chromium SVG lens over content. Visual comparison used Melo's reference home/player images outside this repository; none of their artwork or code was copied.
+- `clean-home-solid.png`, `clean-home-light-solid.png`: independent persisted color theme with glass unmounted. `clean-appearance-light.png`, `clean-queue.png`: real Chromium dialogs. `clean-library[-light].png`, `clean-accounts[-light].png`: semantic text and surface colors in both themes; browser native/account actions remain disabled.
+- `clean-home-native.png`, `clean-speed-dial-native.png`: actual Tauri/WebKitGTK in the driver's private Xvfb/Openbox/D-Bus/PulseAudio session, before/after synthetic playlist import and real persistent pin sorting. Linux remains the frost fallback, not Chromium refraction. The complete native regression also checks playback and 11-table restore.
+
 - `p0-home-glass.png`: 1280×820 Chromium production preview, default glass playback control.
 - `p0-home-solid.png`: the same preview with the persisted solid appearance; glass effects are unmounted and the playback button remains keyboard accessible.
 - `p0-native-linux.png`: actual Linux Tauri/WebKitGTK window captured by scrot after pointer-driven drag, maximize/restore and minimize/restore checks in an isolated Xvfb/Openbox/D-Bus session.

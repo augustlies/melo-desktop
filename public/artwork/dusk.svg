@@ -1,4 +1,10 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="1000" height="1000" viewBox="0 0 1000 1000">
-<defs><linearGradient id="sky" x2=".4" y2="1"><stop stop-color="#304958"/><stop offset=".44" stop-color="#dca780"/><stop offset=".7" stop-color="#b86c60"/><stop offset="1" stop-color="#263e46"/></linearGradient><linearGradient id="sea" x2="0" y2="1"><stop stop-color="#ae7872"/><stop offset="1" stop-color="#203d48"/></linearGradient><radialGradient id="sun"><stop stop-color="#fff4c9"/><stop offset=".6" stop-color="#f6ce9b"/><stop offset="1" stop-color="#f6ce9b" stop-opacity="0"/></radialGradient><filter id="soft"><feGaussianBlur stdDeviation="18"/></filter><pattern id="ripples" width="95" height="22" patternUnits="userSpaceOnUse"><path d="M0 10h48m15 2h22" stroke="#f4c6a4" stroke-width="2" opacity=".13"/></pattern></defs>
-<path fill="url(#sky)" d="M0 0h1000v1000H0z"/><circle cx="690" cy="340" r="160" fill="url(#sun)"/><circle cx="690" cy="340" r="78" fill="#f7dcb3"/><path d="M0 525 140 430 210 455 370 330 575 535 760 460 1000 550V1000H0" fill="#36515a"/><path d="m0 535 145-60 50 35 180-125 180 165 220-35 225 55V1000H0" fill="#293f4b"/><path d="M0 580q460-25 1000 0v420H0" fill="url(#sea)"/><path d="m640 590 110 0 155 410H470z" fill="#dfad88" opacity=".2" filter="url(#soft)"/><path d="M0 585h1000v415H0" fill="url(#ripples)"/><path d="M0 840q130-75 260-30t180 190H0" fill="#152f37"/><path d="M1000 730q-200 40-260 270h260" fill="#1e3441"/>
+<title>Solar coast — original Melo illustration</title>
+<path fill="#ff651b" d="M0 0h1000v1000H0z"/>
+<circle cx="710" cy="290" r="158" fill="#ffe84d"/>
+<path d="M0 490 185 310 350 450 530 220 810 510 1000 385V1000H0" fill="#6d26bc"/>
+<path d="m0 565 200-135 135 115 200-180 230 195 235-85v525H0" fill="#252cba"/>
+<path d="M0 610h1000v390H0z" fill="#005ce6"/>
+<path d="M0 650h195m80 0h180m95 0h280M80 710h230m75 0h310m110 0h195M0 785h170m90 0h300m110 0h220M95 860h280m105 0h295" stroke="#00dfd7" stroke-width="10"/>
+<path d="M0 900q170-160 345-80l185 180H0M1000 770q-190 40-270 230h270" fill="#101c56"/>
 </svg>

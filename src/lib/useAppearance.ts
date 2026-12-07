@@ -4,6 +4,10 @@ const storageKey = 'melo.appearance'
 const reducedEffectsQuery = '(prefers-reduced-motion: reduce), (prefers-reduced-transparency: reduce)'
 
 export function useAppearance() {
+  const [colorTheme, setColorTheme] = useState<'dark' | 'light'>(() => {
+    try { return localStorage.getItem('melo.colorTheme') === 'light' ? 'light' : 'dark' }
+    catch { return 'dark' }
+  })
   const [mode, setMode] = useState<'glass' | 'solid'>(() => {
     try {
       return localStorage.getItem(storageKey) === 'solid' ? 'solid' : 'glass'
@@ -27,6 +31,17 @@ export function useAppearance() {
     return () => { delete document.documentElement.dataset.perf }
   }, [solid])
 
+  useEffect(() => {
+    document.documentElement.dataset.theme = colorTheme
+    document.documentElement.style.colorScheme = colorTheme
+    return () => { delete document.documentElement.dataset.theme; document.documentElement.style.removeProperty('color-scheme') }
+  }, [colorTheme])
+
+  function selectColorTheme(theme: 'dark' | 'light') {
+    setColorTheme(theme)
+    try { localStorage.setItem('melo.colorTheme', theme) } catch { /* Keep the in-memory choice. */ }
+  }
+
   function toggleAppearance() {
     const next = mode === 'solid' ? 'glass' : 'solid'
     setMode(next)
@@ -37,5 +52,5 @@ export function useAppearance() {
     }
   }
 
-  return { solid, reducedEffects, toggleAppearance }
+  return { solid, reducedEffects, toggleAppearance, colorTheme, selectColorTheme }
 }

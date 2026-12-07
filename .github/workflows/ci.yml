@@ -97,6 +97,7 @@ jobs:
             docs/screenshots/p0-native-linux.png
             docs/screenshots/p1-*-native.png
             docs/screenshots/p2-*-native.png
+            docs/screenshots/clean-*-native.png
             test-results/native-failure.png
           retention-days: 7
       - name: Ensure OpenSSL is not in the dependency graph

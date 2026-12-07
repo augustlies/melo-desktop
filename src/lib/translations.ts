@@ -1,4 +1,8 @@
 export const translations: Record<string, string> = {
+  "底色": "Color theme",
+  "深色": "Dark",
+  "浅色": "Light",
+  "干净的底色，鲜明的封面。只留一角微光，让音乐透过玻璃。": "A clean canvas, vivid artwork. A little corner glow, with music shining through glass.",
   "发现": "Discover",
   "你的音乐": "Your music",
   "我喜欢的音乐": "Liked songs",

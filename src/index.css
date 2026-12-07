@@ -1,7 +1,8 @@
 @import url('https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Noto+Sans+SC:wght@400;500;600;700&display=swap');
 @import 'tailwindcss';
 
-:root { font-family: 'DM Sans', 'Noto Sans SC', sans-serif; color: #f3f0eb; background: #151615; font-synthesis: none; text-rendering: optimizeLegibility; font-smooth: always; font-optical-sizing: auto; font-weight: 400; }
+:root { --error:#ffaca1;--canvas:#080a09;--surface:#111513;--text:#fafcfb;--muted:#adb6b1;--faint:#8b9690;--green:#b2f4d3;--accent:var(--palette-dark,#b2f4d3);--line:#ffffff1c;--hover:#ffffff09; font-family: 'DM Sans', 'Noto Sans SC', sans-serif; color:var(--text);background:var(--canvas);font-synthesis: none; text-rendering: optimizeLegibility; font-smooth: always; font-optical-sizing: auto; font-weight: 400; }
+html[data-theme='light'] { --error:#a6241f;--canvas:#ffffff;--surface:#f4f7f5;--text:#101813;--muted:#526259;--faint:#65766b;--green:#176345;--accent:var(--palette-light,#176345);--line:#102b1b24;--hover:#102b1b08; }
 * { box-sizing: border-box; }
 body { margin: 0; min-width: 900px; min-height: 100vh; }
 button { font: inherit; color: inherit; cursor: pointer; }

@@ -105,7 +105,7 @@ export default function App() {
   const [libraryFilter, setLibraryFilter] = useState<string | null>(null)
   const [libraryRevision, setLibraryRevision] = useState(0)
   const [liked, setLiked] = useState(false)
-  const { solid, reducedEffects, toggleAppearance } = useAppearance()
+  const { solid, reducedEffects, toggleAppearance, colorTheme, selectColorTheme } = useAppearance()
   useEffect(() => { likeOperation.current++; setLiked(current.loved ?? false) }, [current.key, current.loved])
   async function likeCurrent() {
     const operation = ++likeOperation.current
@@ -117,8 +117,8 @@ export default function App() {
   }
 
   return (
-    <main ref={setShell} lang={english ? 'en' : 'zh-CN'} className="app-shell" data-theme="dark" style={{ '--current-artwork': `url("${artwork}")` } as CSSProperties}>
-      <div className="artwork-atmosphere" aria-hidden="true" /><div className="ambient ambient-one" /><div className="ambient ambient-two" />
+    <main ref={setShell} lang={english ? 'en' : 'zh-CN'} className="app-shell" data-theme={colorTheme} style={{ '--current-artwork': `url("${artwork}")` } as CSSProperties}>
+      <div className="artwork-atmosphere" aria-hidden="true" />
       <aside className="sidebar">
         <div className="brand"><span className="brand-mark"><Waves size={19} /></span><span>melo</span></div>
         <div className="side-label">{t("发现")}</div>
@@ -170,7 +170,11 @@ export default function App() {
         <div className="queue-list">{tracks.length > 50 ? <TrackList tracks={tracks} currentKey={current.key} liked={liked} onLike={() => setLiked(!liked)} onSelect={track => { void player.select(track); setQueueOpen(false) }} /> : tracks.map(track => <button className="queue-track" key={track.key} onClick={() => { void player.select(track); setQueueOpen(false) }}><span className={`cover ${track.art}`} /><span><strong>{track.title}</strong><small>{track.artist}</small></span>{track.key === current.key ? <AudioLines size={18} /> : <Play size={17} />}</button>)}</div>
       </GlassModal>
       <GlassModal solid={solid} open={appearanceOpen} onOpenChange={setAppearanceOpen} title={t("光影，随音乐流动")}>
-        <p className="modal-intro">{t("封面的颜色在空间里轻轻铺开。透过玻璃，让每一首歌都有自己的氛围。")}</p>
+        <p className="modal-intro">{t("干净的底色，鲜明的封面。只留一角微光，让音乐透过玻璃。")}</p>
+        <div className="theme-options" role="group" aria-label={t('底色')}>
+          <button aria-pressed={colorTheme === 'dark'} onClick={() => selectColorTheme('dark')}>{t('深色')}</button>
+          <button aria-pressed={colorTheme === 'light'} onClick={() => selectColorTheme('light')}>{t('浅色')}</button>
+        </div>
         <div className="material-preview"><span className="preview-art" /><GlassSurface solid={solid} className="preview-lens"><Waves size={28} /><span>{t(solid ? '安静的纯色' : '通透的液态玻璃')}</span></GlassSurface></div>
         <div className="material-options"><GlassAction solid={solid} disabled={reducedEffects} icon={<Sparkles />} onClick={toggleAppearance}>{t(solid ? '切换液态玻璃' : '切换纯色')}</GlassAction><GlassAction solid={solid} icon={<Check />} onClick={() => setAppearanceOpen(false)}>{t("就这样听")}</GlassAction></div>
       </GlassModal>

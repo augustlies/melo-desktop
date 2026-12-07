@@ -174,6 +174,7 @@ def main():
 
                 Path('docs/screenshots').mkdir(parents=True, exist_ok=True)
                 command('scrot', '--overwrite', '--focused', 'docs/screenshots/p0-native-linux.png')
+                command('scrot', '--overwrite', '--focused', 'docs/screenshots/clean-home-native.png')
                 box = geometry(window)
                 command('xdotool', 'mousemove', '--sync', str(box['X'] + 85), str(box['Y'] + 303), 'click', '1')
                 time.sleep(1)
@@ -251,6 +252,7 @@ def main():
                 command('xdotool', 'mousemove', '--sync', str(box['X'] + 1180), str(box['Y'] + 307), 'click', '1')
                 time.sleep(0.5)
                 command('scrot', '--overwrite', '--focused', 'docs/screenshots/p2-speed-dial-native.png')
+                command('scrot', '--overwrite', '--focused', 'docs/screenshots/clean-speed-dial-native.png')
                 print('PASS: actual native Speed Dial reorder persisted through IPC to SQLite', flush=True)
                 command('xdotool', 'mousemove', '--sync', str(box['X'] + 85), str(box['Y'] + 258), 'click', '1')
                 time.sleep(0.5)
@@ -270,7 +272,7 @@ def main():
                         connection.execute("INSERT INTO track_sources(track_id,provider,source_id,last_verified) VALUES (?,'local',?,0)", (track_id, str(tone)))
                 command('xdotool', 'mousemove', '--sync', str(box['X'] + 85), str(box['Y'] + 166), 'click', '1')
                 time.sleep(1)
-                command('xdotool', 'mousemove', '--sync', str(box['X'] + 1155), str(box['Y'] + 596), 'click', '1')
+                command('xdotool', 'mousemove', '--sync', str(box['X'] + 1155), str(box['Y'] + 643), 'click', '1')
                 def generated_queue():
                     with sqlite3.connect(database) as connection:
                         return connection.execute("SELECT COUNT(*) FROM rec_cooldowns WHERE entity_type='track' AND reason='exposed'").fetchone()[0] == 30
@@ -281,7 +283,7 @@ def main():
                 time.sleep(1)
                 command('scrot', '--overwrite', '--focused', 'docs/screenshots/p1-recommendations-native.png')
                 # The current scroll reveals the first recommendation row; actual geometry is asserted below.
-                command('xdotool', 'mousemove', '--sync', str(box['X'] + 650), str(box['Y'] + 600), 'click', '1')
+                command('xdotool', 'mousemove', '--sync', str(box['X'] + 650), str(box['Y'] + 647), 'click', '1')
                 time.sleep(4)
                 command('xdotool', 'mousemove', '--sync', str(box['X'] + 840), str(box['Y'] + box['HEIGHT'] - 75), 'click', '1')
                 def recorded_skip():

@@ -31,7 +31,7 @@ export function GlassModal({ solid, open, onOpenChange, title, children }:
   { solid: boolean; open: boolean; onOpenChange: (open: boolean) => void; title: string; children: ReactNode }) {
   if (solid) return <SolidModal open={open} onOpenChange={onOpenChange} title={title}>{children}</SolidModal>
   // Glisse owns the dialog's focus trap, top layer, Escape and focus restore.
-  return <Modal open={open} onOpenChange={onOpenChange} title={title} className="melo-modal" style={{ '--lg-blur': '18px' } as CSSProperties}>
+  return <Modal open={open} onOpenChange={onOpenChange} title={title} className="melo-modal" style={{ '--lg-blur': '10px' } as CSSProperties}>
     {children}
   </Modal>
 }

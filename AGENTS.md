@@ -49,6 +49,7 @@ Check an item only with recorded evidence in `PROGRESS.md`. Hardware/live-accoun
 
 ## Priority owner feedback (TASK.md, 2026-12-07 02:24)
 
+- [x] 10:28 clean visual pass: near-black/white canvas, small corner HCT glow, vivid original SVG covers without tile/cover overlays, clear small floating glass and neutral high-contrast text. Color theme persists independently of glass/solid in Appearance. Evidence: `docs/screenshots/clean-*.png`; details and checks in PROGRESS.md. Keep full-page artwork fog and translucent content panels removed.
 - [x] Liquid glass pass: actual Glisse SVG refraction/dispersion and rim on the playback capsule, top controls, selected navigation and tile hover; frosted queue/appearance dialogs, original cover artwork atmosphere, solid/reduced-effects fallback. Chromium evidence is `docs/screenshots/glass-*.png`; Linux WebKitGTK remains a frosted fallback. See PROGRESS.md for verification and remaining P0.3/P2 work.
 - `pnpm test:audio` uses a private PulseAudio server/socket and records its null sink; it never attaches to an existing desktop audio server. CI needs `pulseaudio` and `pulseaudio-utils`. Ordinary `cargo test` deliberately ignores the hardware-opening integration test; the audio driver runs it explicitly.
 - Playback events carry the initiating load request ID (including later Playing/Position/Error events). Preserve this session tag and keep the independent DOM playback clock outside React renders.

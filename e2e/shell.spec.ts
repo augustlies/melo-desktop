@@ -29,7 +29,7 @@ test('system reduced motion switches effects off and responds to changes', async
   await page.emulateMedia({ reducedMotion: 'reduce' })
   await page.goto('/')
   await expect(page.getByRole('button', { name: '纯色模式' })).toBeDisabled()
-  await expect(page.locator('.ambient-one')).toBeHidden()
+  await expect(page.locator('.artwork-atmosphere')).toBeHidden()
   await expect(page.getByRole('button', { name: '暂停', exact: true })).toHaveClass(/solid-play-button/)
   await page.emulateMedia({ reducedMotion: 'no-preference' })
   await expect(page.getByRole('button', { name: '纯色模式' })).toBeEnabled()

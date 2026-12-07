@@ -1,6 +1,18 @@
 # 施工进度 / Handoff
 
-Status: IN PROGRESS — P0.1/P0.2 与液态玻璃反馈已验收；其余物理音频/Windows/真实账号按清单待主人验证。P1.1–P1.4 实现与隔离自动化已完成：账号、导入/多源匹配、混合推荐和播放反馈。ListenBrainz/Last.fm 真实召回及 Windows 行为待主人验证；P1.5 离线备份/完整恢复与 P2.1 Speed Dial/HCT/长列表已完成 Linux 自动化验收；下一项 P2.2 歌词。Windows 硬件帧率仍待主人验证。
+Status: IN PROGRESS — P0.1/P0.2 与液态玻璃反馈已验收；其余物理音频/Windows/真实账号按清单待主人验证。P1.1–P1.4 实现与隔离自动化已完成：账号、导入/多源匹配、混合推荐和播放反馈。ListenBrainz/Last.fm 真实召回及 Windows 行为待主人验证；P1.5 离线备份/完整恢复与 P2.1 Speed Dial/HCT/长列表已完成 Linux 自动化验收；10:28「去灰雾」最高优先级视觉反馈已完成深浅色/Linux 自动化验证，见最新轮；下一项 P2.2 歌词。Windows 硬件帧率仍待主人验证。
+
+
+## 本轮完成（2026-12-07，北京时间：10:28 最高优先级「去灰雾」反馈）
+- 先读 TASK、PROGRESS、AGENTS 与 RESEARCH 第五章，确认上一轮修复 [CI 47732189735](https://github.com/augustlies/melo-desktop/actions/runs/47732189735) 和 owner TASK autosave [CI 47739452765](https://github.com/augustlies/melo-desktop/actions/runs/47739452765) 均 Frontend/Linux/Windows 全绿。本轮依 TASK 新增最高优先级反馈先修视觉，再接续 P2.2。沿用已安装 glisse skill；未使用子代理、真实凭据/音乐文件、付费接口，未修改其他 /root/work 服务。
+- 删除整屏封面 blur 背景、全屏渐变罩层及双 ambient 光斑，底色改为 **#080a09**，只保留右上角 **420×350 px** 的淡 HCT 光晕。保留独立 worker 量化、色板过渡/取消与滚动 idle 恢复逻辑；侧栏为实色，磁贴去底板/边框/封面叠层，封面比例更接近正方形，文字直接落在底色上。
+- 重绘仓库 4 张原创 SVG：橙日蓝海、蓝紫夜城、钴蓝橙花、青蓝海浪，使用实色几何插画，不依赖图片生成/第三方专辑素材。Glisse clear tint 从 12–18% 降至约 **2.5–3%**、blur 从 5px 降至 **3px**，saturate **1.75–1.8**，保留真实 SVG 边缘折射/色散与发丝亮边。只在浮动播放胶囊、按钮、选中态和弹窗使用；滚动内容/虚拟列表没有 backdrop。
+- 「外观设置」新增独立持久化深色/浅色选择，浅色底为 **#ffffff**；玻璃/纯色不覆盖底色选择，减少动态效果仍关光学与氛围。统一主文字 **#fafcfb / #101813**、中性次级字与实色表单/账号表面，简中/英文标签齐备。保留音乐元数据和原始后端诊断，不新增 IPC 或 DB 迁移。Solid 浅色下封面悬停播放按钮另用深色实底，保证白三角可读。
+- 实际查看 Melo 的 home.png / player.png，并将参考首页局部与新版首页在临时拼图中并排检查；不将参考专辑素材入库。Chromium 新证据为 **clean-home.png / clean-home-light.png / clean-home[-light]-solid.png / clean-player-detail.png / clean-queue.png / clean-appearance-light.png / clean-library[-light].png / clean-accounts[-light].png**。本轮截图明确呈现黑/白底、鲜艳封面和少量清透玻璃；旧 glass/p0/p1/p2 自动截图也随生产页面刷新。截图等待弹窗退出并禁用截图时的有限动画，避免把正在关闭的蒙层误记成浅色首页。
+- 已通过 `pnpm build`、**33 Vitest / 15 Chromium tests**（新增两项真实浏览器验收：干净底色/无覆盖层、真实 canvas 取样 4 封面平均 HSV saturation >0.65、SVG 折射，以及深浅色刷新持久化/玻璃与纯色独立/表单对比度/减少动态效果）；fmt、Clippy -D warnings、**91 Rust tests** 通过，3 个既有硬件/密钥环 helper 仍按规则 ignored。依赖树无 openssl-sys / FFmpeg；Vite 既有 >500kB chunk 提示仍存在。Linux `pnpm tauri build` 已产出 deb/rpm **90.29 MiB**；本轮未改 Rust/原生依赖，Windows 安装和实际观感仍待主人验证。
+- `pnpm test:desktop` 最终完整通过：私有 Xvfb/Openbox/D-Bus/PulseAudio，真实窗口拖拽/最大化/最小化、独立登录窗口、GTK CSV 导入与持久化固定排序，21/9 推荐和实际 **3,052 ms / manual_skip / rec_safe** 播放历史；GTK JSON 导出/确认、删除 SQLite 后重启逐字段恢复全部 11 表、再次真实导入 **2,000 首**并滚动。更接近方形的封面增加首页高度，驱动推荐按钮/首行点击 y 坐标同步调整 **+47 px**，SQLite/真实播放断言保留；`clean-home-native.png / clean-speed-dial-native.png` 已目视检查，仍明确为 WebKitGTK 磨砂降级。
+- 本轮 2,000 首 Chromium 回归仍仅 **20 DOM 行 / 126,000 px / 440 px**；在同时本机打包的实际负载下记录 p50 **21.7 ms**、p95 **80.8 ms**，120 帧中 17 帧 >50 ms，滚动期间 **0 帧**恢复完整折射，filter 为 `blur(3px) saturate(1.75)`。这些是本次主机采样，不能当作与上轮同负载性能比较或 Windows 60 FPS 验收；完整数据随截图在 p2-scroll-metrics.json。
+- 已更新 AGENTS / README / 截图来源说明，P0–P2 勾选状态不扩大；**下一块仍是 P2.2 完整歌词级联与零 React 逐词时钟**。P0.3/P0.4/P1.1–P1.4 的物理音频、Windows/真实账号验证仍保留待主人验证。提交后远端 CI 结果在下文补录。
 
 
 ## 本轮完成（2026-12-07，北京时间：P2.1 Speed Dial、HCT 与长列表）
@@ -211,7 +223,7 @@ Status: IN PROGRESS — P0.1/P0.2 与液态玻璃反馈已验收；其余物理�
 - P0.3 尚未完成；P0.4 仅已铺设基础 CI/release 工作流，仍未完成验收。所有 P1/P2 项均未开始/未验收。未引入音频测试素材或第三方专有素材，无密钥、Cookie、token，也未添加 LICENSE。
 
 ## 下一轮
-1. 最高优先级 02:24 液态玻璃反馈已经处理，见本轮截图；不要回退成不透明底色。P0.3 剩余 live YTM/哔哩哔哩验证需要账号/上游允许，物理声卡与 Windows 实机需主人验证，按 AGENTS.md 不阻塞后续代码建设。
+1. 最高优先级 02:24 液态玻璃与 10:28「去灰雾」反馈已经处理，见 clean-*.png。保持近黑/白底、鲜艳无遮挡封面、小范围角落 HCT 光晕和清透浮动玻璃，不要恢复整屏 blur/渐变罩层或半透明内容面板。P0.3 剩余 live YTM/哔哩哔哩验证需要账号/上游允许，物理声卡与 Windows 实机需主人验证，按 AGENTS.md 不阻塞后续代码建设。
 2. P1.1–P1.4 实现和隔离自动化已完成（见最新轮记录），真实账号/Windows/远端延迟待主人验证。**P1.5 已完成并勾选**：完整 JSON/CSV/M3U8、原生 GTK 保存/读取确认、删除 SQLite 后重启逐字段恢复 schema 4 全 11 表，详见最新轮。**P2.1 已完成**：持久化固定/排序、HCT worker、2,000 首原生导入与浏览器虚拟滚动、三层隔离/滚动降级及简中/英文。下一块按顺序推进 **P2.2** 歌词级联与逐词独立时钟。
 3. P0.3 后续专项：做真实 Tauri UI 文件选择→点播的端到端验收（本轮已有 frontend session 测试 + 独立生产 CPAL 录音）；逐步替换整轨下载/解码为渐进有界管线，持续维护 load ID 和取消语义。WebM DiscardPadding、rubato 和更精确设备时钟属于 P2 音频打磨，勿把当前基础帧映射当作完成。
 4. P2.1 的实现、Linux 与浏览器证据见最新轮；Windows 硬件帧率/观感待验证，不能把 headless p50/p95 当作稳定 60 FPS。P2.2 歌词页尚未实现，不能用现有播放器截图充当歌词证据。Windows Snap Layout/多 DPI、WASAPI 继续待主人实机验证。

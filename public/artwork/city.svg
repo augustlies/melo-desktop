@@ -1,1 +1,11 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="1000" height="1000" viewBox="0 0 1000 1000"><defs><linearGradient id="n" x2="0" y2="1"><stop stop-color="#283650"/><stop offset=".55" stop-color="#be8279"/><stop offset="1" stop-color="#40384b"/></linearGradient><pattern id="w" width="55" height="70" patternUnits="userSpaceOnUse"><path d="M12 12h14v25H12z" fill="#dfb78b" opacity=".5"/></pattern></defs><path fill="url(#n)" d="M0 0h1000v1000H0z"/><circle cx="700" cy="300" r="100" fill="#e9b78c"/><path d="M0 730V450h150v280h75V300h175v430h65V520h190v210h70V370h180v360h95v270H0" fill="#253247"/><path d="M0 730V450h150v280h75V300h175v430h65V520h190v210h70V370h180v360h95v270H0" fill="url(#w)"/><path d="m400 1000 200-270 200 270" fill="#b67e77" opacity=".4"/><path d="m575 1000 25-220 25 220" fill="#edc8a1" opacity=".5"/></svg>
+<svg xmlns="http://www.w3.org/2000/svg" width="1000" height="1000" viewBox="0 0 1000 1000">
+<title>Electric midnight — original Melo illustration</title>
+<defs><pattern id="windows" width="65" height="82" patternUnits="userSpaceOnUse"><path d="M16 14h15v30H16z" fill="#35edff"/></pattern></defs>
+<path fill="#2339e5" d="M0 0h1000v1000H0z"/>
+<circle cx="725" cy="255" r="145" fill="#ff408d"/>
+<path d="M0 650V430h145v220h65V230h175v420h70V460h190v190h70V340h185v310h100v350H0" fill="#0d174c"/>
+<path d="M0 650V430h145v220h65V230h175v420h70V460h190v190h70V340h185v310h100v350H0" fill="url(#windows)"/>
+<path d="m265 1000 265-330h110l270 330" fill="#9225d8"/>
+<path d="m460 1000 110-330h34l64 330" fill="#ff3c9f"/>
+<path d="M0 940h210m-110-95h100m620 40h180" stroke="#00ffe1" stroke-width="8"/>
+</svg>
