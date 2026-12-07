@@ -2,8 +2,10 @@ import { useEffect, useState } from 'react'
 import { GlassModal, GlassAction } from './glass/GlassSurface'
 import { isDesktop, setNormalization, type Normalization } from '../lib/ipc'
 import { useLanguage } from '../lib/useLanguage'
+import { VolumeControls } from './VolumeControls'
+import type { VolumeControl } from '../lib/useVolume'
 
-export function AudioSettings({ solid, open, onOpenChange }: { solid: boolean; open: boolean; onOpenChange: (open: boolean) => void }) {
+export function AudioSettings({ solid, open, onOpenChange, volume }: { solid: boolean; open: boolean; onOpenChange: (open: boolean) => void; volume: VolumeControl }) {
   const { t } = useLanguage()
   const [mode, setMode] = useState<Normalization>(() => localStorage.getItem('melo-normalization') === 'off' ? 'off' : 'track')
   const [error, setError] = useState<string | null>(null)
@@ -17,6 +19,9 @@ export function AudioSettings({ solid, open, onOpenChange }: { solid: boolean; o
     return () => { cancelled = true }
   }, [mode])
   return <GlassModal solid={solid} open={open} onOpenChange={onOpenChange} title={t('音频设置')}>
+    <div className="audio-volume-heading"><strong>{t('输出音量')}</strong><span>{t('记住音量与静音状态')}</span></div>
+    <VolumeControls volume={volume} solid={solid} expanded />
+    {volume.error && <p role="alert">{volume.error} <button onClick={volume.retry}>{t('重试')}</button></p>}
     <p className="modal-intro">{t('优先使用本地 ReplayGain / R128 标签；无标签时测量至 −18 LUFS，并保留峰值余量。')}</p>
     <div className="theme-options" role="group" aria-label={t('曲目响度均衡')}>
       <GlassAction solid={solid} aria-pressed={mode === 'track'} onClick={() => setMode('track')}>{t('曲目响度均衡')}</GlassAction>

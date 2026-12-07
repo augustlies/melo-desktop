@@ -1,6 +1,17 @@
 # 施工进度 / Handoff
 
-Status: IN PROGRESS — 按TASK第二阶段持续打磨至2026-12-20，不写DONE。P0.1/P0.2、P1.5、P2.1 与 P2.2 已完成 Linux/浏览器自动化验收；P1.1–P1.4/P2.3 的 Windows/真实账号/硬件仍待主人。P2.4 DSP/rubato/本地 gapless、OpenSubsonic/HTTP 与原创 Rust YTM 匿名搜索/player + yt-dlp/Deno fallback 已实现；独立 BotGuard/PO-token、可选插件及轻量同步仍待做。v0.1.4公开签名发行与Frontend/Linux/Windows CI全绿，真实匿名0.1.1→0.1.4发现/下载/生产验签成功；Windows真正安装/重启仍待主人。
+Status: IN PROGRESS — 按TASK第二阶段持续打磨至2026-12-20，不写DONE。P0.1/P0.2、P1.5、P2.1 与 P2.2 已完成 Linux/浏览器自动化验收；P1.1–P1.4/P2.3 的 Windows/真实账号/硬件仍待主人。P2.4 DSP/rubato/本地 gapless、OpenSubsonic/HTTP 与原创 Rust YTM 匿名搜索/player + yt-dlp/Deno fallback 已实现；独立 BotGuard/PO-token、可选插件及轻量同步仍待做。v0.1.4公开发行与CI全绿；本轮0.1.5新增实际音量/静音记忆，正在完成原生/发行验证。Windows真正安装/重启仍待主人。
+
+## 本轮完成（2026-12-07：第二阶段 0.1.5 实际音量与静音记忆）
+- 先读 TASK、PROGRESS、AGENTS 与 RESEARCH 5.1–5.4，确认最近 **47791234081 CI / 47791233830 Release 全绿**。按主人 TASK **17:25 第二阶段「播放体验」优先**，本轮做完整实际音量控制；原创 BotGuard/PO-token、可选 JS 插件和轻量同步仍明确待办。使用已安装 Glisse skill / 现有封装，无子代理、GPL 提取器、真实账号凭据、付费接口或其他 /root/work 服务操作。
+- **播放条直接调音量/静音，音频设置显示百分比**，简中/英文、Glisse/纯色/减少动态效果均可用。独立 `useVolume.ts` 保存 `level / muted / lastAudible` 到本机 localStorage，重开继续保留；拖动取消静音，调到0再取消静音恢复上次非零音量。保存只含数值/布尔，不改 schema4/JSON v1、vault 或备份；串行 IPC、合并过时待发值、递增 request ID、迟到错误/卸载 guards 和同值重试防止快拖覆盖/错误乱序。
+- Rust `audio/dsp.rs::Volume` 校验 **0–100**，平方音量曲线只衰减、不放大；独立共享 master ramp 在响度均衡之后作用于 PCM，变化约 **10ms** 平滑，左右声道相同。切歌、Seek/Stop/Load、gapless新身份保留音量/静音，首样本即使用启动设置；不动加载 generation、预解码槽、历史会话、播放器身份或独立 DOM 时钟。已有有界队列仍播放完后生效，不虚称零延迟/系统设备音量。
+- 新增 **5 Rust / 5 Vitest / 2 Chromium** 行为用例及独立真实 CPAL 录音测试：启动静音、响度独立、双声道、增益平滑、gapless/Seek/重载、快速操作合并、迟到失败、卸载、损坏偏好/输入边界、重试、键盘/重开/深浅色/900×600均有覆盖。当前 **fmt / Clippy -D warnings / 145 Rust tests / 50 Vitest / 22 Chromium / 2 Node tests** 全部通过；普通套件仍显式跳过7个硬件/keyring/live/release helper，没有把它们算通过。
+- **pnpm test:audio实际通过**：四格式暂停/seek/切换与既有gapless探针仍 **0静音帧 / 270,144 active samples / RMS 0.2274**。单独新录音验证原创 **+0.4 DC** 经 **50%→25%→静音→静音中改50%→取消静音→100%** 后，实际幅度 **0.1→0.025→0→0.1→0.4**；**61,987静音帧（1.291秒）**，最大相邻帧变化 **0.00064087**、双声道一致、load ID始终102，首段无unity音量泄漏。证据 `docs/screenshots/v2-volume-audio.json`；独占私人PulseAudio/socket，未附着现有服务或真实设备。
+- **Windows MSVC cargo-xwin --all-targets通过**，仅既有 vendored decoration 两处fetch_update弃用warning；首次命令缺少llvm-rc搜索路径，沿用既有 `/root/.local/bin` PATH 后通过，没有改第三方源。**v2-volume-dark/light/compact-solid.png** 已目视检查：黑/白纯净底、鲜艳原画、小浮层；900×600全部播放控件在胶囊内。浏览器截图不产生音频，不冒充真实provider/Windows听感。
+- 原生新增用例第一次Tab焦点未落到range、第二次10ms连续注入按键丢事件，均由失败截图/临时origin存储证实，未放宽42%断言。驱动改为实际鼠标聚焦、Home归零、逐次方向键后检查真实WebKit localStorage再下一步；已实际得到 **42% / muted** 并截 **v2-volume-native.png**，目视确认Linux磨砂fallback、百分比静音文案与胶囊一致。完整native结果见下一条；保留本轮v2证据，不用自动刷新的旧截图覆盖历史证据。
+- **pnpm test:desktop完整通过**：独占Xvfb/Openbox/D-Bus/PulseAudio，实际滑杆归零→逐次方向键42%→静音，检查临时WebKit origin存储；重启/11表恢复后仍为42%＋静音。窗口控件/拖动、更新opt-out、YTM独立窗口重试、GTK CSV/排序、21/9推荐与**3,113ms manual_skip、46,266ms completed** 自然gapless/MPRIS/歌词、JSON保存/确认、删SQLite重启逐字段恢复11表、2,000首导入/滚动均通过。一次执行会话约120秒被终止后，改用独立日志进程实际跑完整套，退出码0，没有跳过项目或放宽时长/数据断言。**pnpm tauri build** 实际产出 **0.1.5 deb 92.50MiB / rpm 92.51MiB**；最终MSVC all-targets复验亦通过。依赖树无openssl-sys/FFmpeg/deno_core/rustypipe。准备提交推送，随后补录精确CI/Release与真实匿名发现/生产验签。
+- 应用版本统一递增 **0.1.5**（package/Cargo/lock/Tauri），README/截图说明/AGENTS同步维护。**下一块建议**：按TASK第二阶段继续播放记忆（曲目/队列/位置，恢复默认暂停、旧音源/旧async隔离）或睡眠定时；BotGuard/PO-token仅在独立Deno边界做原创实现，不能拿EJS签名处理冒充。P0.3 live音频、P0.4/P1/P2 Windows实机/账号/听感继续待主人，不写STATUS:DONE。
 
 ## 本轮完成（2026-12-07：P2.4 原创 YTM 原生路径与挑战回退）
 - 施工中发现 TASK 新增主人 **17:25 第二阶段**：P0–P2之后继续打磨到 **2026-12-20**，不写STATUS:DONE，每轮补丁发布并记录v2截图。本轮原生搜歌属于搜索提速改进；按新要求追加浏览器搜索契约/失败重试验收和原创合成数据的 `v2-search-fixture.png`。之后仍优先播放体验，不能将待主人实机项目当成停止后续实施的理由。
@@ -338,6 +349,6 @@ Status: IN PROGRESS — 按TASK第二阶段持续打磨至2026-12-20，不写DON
 
 ## 下一轮
 1. 最高优先级 02:24 液态玻璃与 10:28「去灰雾」反馈已经处理，见 clean-*.png。保持近黑/白底、鲜艳无遮挡封面、小范围角落 HCT 光晕和清透浮动玻璃，不要恢复整屏 blur/渐变罩层或半透明内容面板。P0.3 剩余 live YTM/哔哩哔哩验证需要账号/上游允许，物理声卡与 Windows 实机需主人验证，按 AGENTS.md 不阻塞后续代码建设。
-2. P1.1–P1.4 实现和隔离自动化已完成（见最新轮记录），真实账号/Windows/远端延迟待主人验证。**P1.5 已完成并勾选**：完整 JSON/CSV/M3U8、原生 GTK 保存/读取确认、删除 SQLite 后重启逐字段恢复 schema 4 全 11 表，详见最新轮。**P2.1 已完成**：持久化固定/排序、HCT worker、2,000 首原生导入与浏览器虚拟滚动、三层隔离/滚动降级及简中/英文。**P2.2 已完成**：歌词四级级联实现、独立词时钟、Rust/Profiler/Chromium/native 证据详见最新轮；真实上游覆盖与 Windows 待主人验证。**P2.3 实现/自动化已完成**，Windows SMTC/Snap/多 DPI 待主人验证；P2.4 音频 DSP/rubato/gapless、自建 provider 与原创原生YTM匿名搜索/player/fallback现均有实现/证据。下一块继续独立Deno边界的原创BotGuard/PO-token helper，再做可选JS插件与轻量同步；不能把现有EJS当作PO-token已实现。
+2. P1.1–P1.4 实现和隔离自动化已完成（见最新轮记录），真实账号/Windows/远端延迟待主人验证。**P1.5 已完成并勾选**：完整 JSON/CSV/M3U8、原生 GTK 保存/读取确认、删除 SQLite 后重启逐字段恢复 schema 4 全 11 表，详见最新轮。**P2.1 已完成**：持久化固定/排序、HCT worker、2,000 首原生导入与浏览器虚拟滚动、三层隔离/滚动降级及简中/英文。**P2.2 已完成**：歌词四级级联实现、独立词时钟、Rust/Profiler/Chromium/native 证据详见最新轮；真实上游覆盖与 Windows 待主人验证。**P2.3 实现/自动化已完成**，Windows SMTC/Snap/多 DPI 待主人验证；P2.4 音频 DSP/rubato/gapless、自建 provider 与原创原生YTM匿名搜索/player/fallback现均有实现/证据。按17:25第二阶段优先继续播放记忆/睡眠定时等播放体验；P2.4独立Deno边界原创BotGuard/PO-token helper、可选JS插件与轻量同步仍待做，不能把现有EJS当作PO-token已实现。
 3. P0.3 后续专项：做真实 Tauri UI 文件选择→点播的端到端验收（本轮已有 frontend session 测试 + 独立生产 CPAL 录音）；逐步替换整轨下载/解码为渐进有界管线，持续维护 load ID 和取消语义。WebM DiscardPadding、rubato 和更精确设备时钟属于 P2 音频打磨，勿把当前基础帧映射当作完成。
 4. P2.1 的实现、Linux 与浏览器证据见最新轮；Windows 硬件帧率/观感待验证，不能把 headless p50/p95 当作稳定 60 FPS。P2.2 已有独立歌词页及标注来源的 browser/native 截图，不能把合成歌词证据当作真实上游覆盖验收。Windows Snap Layout/多 DPI、WASAPI 继续待主人实机验证。

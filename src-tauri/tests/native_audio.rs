@@ -72,9 +72,8 @@ fn native_cpal_flac_mp3_ogg_webm_play_pause_seek_switch_and_finish() {
     }
 }
 
-fn dc_wav(path: &std::path::Path, value: i16) {
+fn dc_wav(path: &std::path::Path, value: i16, frames: u32) {
     use std::io::Write;
-    let frames = 48000_u32;
     let mut file = std::fs::File::create(path).unwrap();
     file.write_all(b"RIFF").unwrap();
     file.write_all(&(36 + frames * 2).to_le_bytes()).unwrap();
@@ -103,8 +102,8 @@ fn native_gapless_preserves_one_cpal_stream_and_load_identity() {
     let dir = tempfile::tempdir().unwrap();
     let first = dir.path().join("positive.wav");
     let next = dir.path().join("negative.wav");
-    dc_wav(&first, 6554);
-    dc_wav(&next, -9830);
+    dc_wav(&first, 6554, 48000);
+    dc_wav(&next, -9830, 48000);
     let player = PlayerHandle::spawn();
     player
         .send(100, PlayerCommand::Normalize(Normalization::Off))
@@ -156,4 +155,60 @@ fn native_gapless_preserves_one_cpal_stream_and_load_identity() {
     }
     wait(&player, 102, |e| *e == PlayerEvent::Finished);
     println!("PASS: native gapless +0.2 → -0.3 DC probe; 48,000 + 48,000 frames in one CPAL stream, identities 101 → 102");
+}
+
+#[test]
+#[ignore = "requires the isolated PulseAudio null sink from pnpm test:audio"]
+fn native_volume_changes_real_pcm_without_reloading_or_unmuting_early() {
+    use melo_desktop_lib::audio::dsp::{Normalization, Volume};
+    assert_eq!(
+        std::env::var("MELO_TEST_AUDIO_ISOLATED").as_deref(),
+        Ok("1")
+    );
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("volume.wav");
+    dc_wav(&path, 13107, 48000 * 7); // Original constant +0.4 PCM probe.
+    let player = PlayerHandle::spawn();
+    player
+        .send(100, PlayerCommand::Normalize(Normalization::Off))
+        .unwrap();
+    player
+        .send(101, PlayerCommand::Volume(Volume::new(50, false).unwrap()))
+        .unwrap();
+    player.send(102, PlayerCommand::Load(path)).unwrap();
+    wait(&player, 102, |e| matches!(e, PlayerEvent::Ready { .. }));
+    player.send(103, PlayerCommand::Play).unwrap();
+    wait(&player, 102, |e| *e == PlayerEvent::Playing(true));
+    for (id, level, muted, milliseconds) in [
+        (104, 50, false, 800),
+        (105, 25, false, 800),
+        (106, 25, true, 800),
+        (107, 50, true, 500),
+        (108, 50, false, 800),
+        (109, 100, false, 800),
+    ] {
+        player
+            .send(
+                id,
+                PlayerCommand::Volume(Volume::new(level, muted).unwrap()),
+            )
+            .unwrap();
+        let until = Instant::now() + Duration::from_millis(milliseconds);
+        while Instant::now() < until {
+            while let Ok(n) = player.try_event() {
+                assert_eq!(n.request_id, 102);
+                assert!(
+                    !matches!(
+                        n.event,
+                        PlayerEvent::Error(_) | PlayerEvent::Playing(false) | PlayerEvent::Finished
+                    ),
+                    "{n:?}"
+                );
+            }
+            thread::sleep(Duration::from_millis(2));
+        }
+    }
+    player.send(110, PlayerCommand::Stop).unwrap();
+    wait(&player, 102, |e| *e == PlayerEvent::Playing(false));
+    println!("PASS: real CPAL volume 50 → 25 → mute → change while muted → unmute 50 → 100; load identity stays 102");
 }

@@ -101,6 +101,8 @@ jobs:
             docs/screenshots/p2-media-mpris.json
             docs/screenshots/p2-audio-gapless.json
             docs/screenshots/p2-gapless-native.json
+            docs/screenshots/v2-*.png
+            docs/screenshots/v2-*.json
             docs/screenshots/clean-*-native.png
             test-results/native-failure.png
           retention-days: 7

@@ -217,6 +217,22 @@ def choose_native_file(title, file):
     time.sleep(0.5)
 
 
+def saved_volume(scratch):
+    # Read only this driver's temporary WebKit origin storage, never user data.
+    for file in Path(scratch).rglob('*'):
+        if file.name != 'localstorage.sqlite3' and file.suffix != '.localstorage':
+            continue
+        try:
+            with sqlite3.connect(file) as connection:
+                row = connection.execute("SELECT value FROM ItemTable WHERE key='melo-volume'").fetchone()
+            if row:
+                value = row[0].decode('utf-16-le') if isinstance(row[0], bytes) else row[0]
+                return json.loads(value)
+        except (sqlite3.Error, ValueError, UnicodeError):
+            continue
+    return None
+
+
 def main():
     children = []
     with tempfile.TemporaryDirectory(prefix='melo-desktop-smoke-') as scratch:
@@ -290,6 +306,24 @@ def main():
                 # clicking Accounts before close() silently hits the backdrop.
                 time.sleep(2.5)
                 print('PASS: native automatic-update preference is saved through the real settings/IPC path', flush=True)
+                # Focus the actual range by pointer; WebKit's Tab preference can
+                # skip buttons. Then use native keyboard changes, never injected JS.
+                command('xdotool', 'mousemove', str(box['X'] + 1159), str(box['Y'] + box['HEIGHT'] - 63), 'click', '1')
+                time.sleep(1)
+                command('xdotool', 'mousemove', str(box['X'] + 600), str(box['Y'] + 380), 'click', '1', 'key', 'Home')
+                eventually(lambda: (saved_volume(scratch) or {}).get('level') == 0, 'Native Home key did not reach the actual volume input')
+                for level in range(1, 43):
+                    command('xdotool', 'key', 'Right')
+                    eventually(lambda: (saved_volume(scratch) or {}).get('level') == level, f'Native volume did not reach {level}%')
+                command('xdotool', 'mousemove', str(box['X'] + 415), str(box['Y'] + 380), 'click', '1')
+                expected_volume = {'level': 42, 'muted': True, 'lastAudible': 42}
+                eventually(lambda: saved_volume(scratch) == expected_volume, 'Native volume keyboard changes did not persist in WebKit origin storage')
+                command('xdotool', 'mousemove', str(box['X'] + 640), str(box['Y'] + 40))
+                time.sleep(0.5)
+                command('scrot', '--overwrite', '--focused', 'docs/screenshots/v2-volume-native.png')
+                command('xdotool', 'key', 'Escape')
+                time.sleep(2.5)
+                print('PASS: real native volume slider and mute persist 42% / muted in isolated WebKit storage', flush=True)
                 box = geometry(window)
                 command('xdotool', 'mousemove', str(box['X'] + 85), str(box['Y'] + 303), 'click', '1')
                 time.sleep(1)
@@ -423,7 +457,7 @@ def main():
                 command('xdotool', 'mousemove', str(box['X'] + 795), str(box['Y'] + box['HEIGHT'] - 75), 'click', '1')
                 time.sleep(1)
                 # Real lyric button -> Rust sidecar lookup -> persistent cache, with native playback paused.
-                command('xdotool', 'mousemove', str(box['X'] + 1086), str(box['Y'] + box['HEIGHT'] - 63), 'click', '1')
+                command('xdotool', 'mousemove', str(box['X'] + 978), str(box['Y'] + box['HEIGHT'] - 63), 'click', '1')
                 def lyrics_cached():
                     with sqlite3.connect(database) as connection:
                         return connection.execute("SELECT COUNT(*) FROM lyrics_cache WHERE provider='local' AND format='elrc' AND content LIKE '%把光%'").fetchone()[0] == 1
@@ -495,6 +529,7 @@ def main():
                 command('xdotool', 'windowactivate', '--sync', window)
                 time.sleep(2)
                 box = geometry(window)
+                eventually(lambda: saved_volume(scratch) == expected_volume, 'Volume or mute was lost across real native restart and library restore')
                 command('xdotool', 'mousemove', str(box['X'] + 85), str(box['Y'] + 258), 'click', '1')
                 time.sleep(1)
                 command('scrot', '--overwrite', '--focused', 'docs/screenshots/p1-portability-restored-native.png')
@@ -521,8 +556,10 @@ def main():
                 assert json.loads(update_preference.read_text()) == {'enabled': False}
                 print('PASS: deleted SQLite, restarted real Tauri, restored all 11 tables exactly including likes/bans/history/cooldowns/negative affinity and checkpoint', flush=True)
                 print('PASS: update opt-out survives real app restart and metadata restore', flush=True)
+                print('PASS: 42% volume and mute survive real app restart and all-table metadata restore', flush=True)
         except Exception:
             Path('test-results').mkdir(parents=True, exist_ok=True)
+            print('Failure synthetic volume preference:', saved_volume(scratch), flush=True)
             if 'database' in locals() and database.exists():
                 with sqlite3.connect(database) as connection:
                     print('Failure playback history:', connection.execute("SELECT t.title,e.played_ms,e.duration_ms,e.end_reason FROM play_events e JOIN tracks t ON t.id=e.track_id ORDER BY e.id DESC LIMIT 5").fetchall(), flush=True)

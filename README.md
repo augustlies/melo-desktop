@@ -16,6 +16,10 @@ Download `Melo_<version>_x64-setup.exe` from the [latest release](https://github
 
 Versions 0.1.1 and later check for updates at startup and every six hours. Click **Restart to update** after the download is verified; Appearance settings can disable updates. Version 0.1.0 needs one manual upgrade. Build Linux deb/rpm locally using the commands below; automated releases currently publish Windows NSIS only.
 
+音量 / Volume（0.1.5）：播放条可直接调音量或静音，「音频设置」显示百分比。音量与静音状态独立于响度均衡，重开应用继续保留；拖动滑杆会取消静音，调到零后点取消静音会回到上次非零音量。支持方向键、Home / End 和纯色/减少动态效果模式。音量在原生引擎平滑应用，已入队的少量音频播放完后生效。
+
+Adjust volume or mute directly in the playback bar; Audio settings shows the percentage. Volume and mute persist independently of loudness normalization. Moving the slider unmutes; unmuting at zero restores your last audible level. Arrow keys, Home / End, solid mode and reduced motion are supported. The native engine smooths changes after its short existing audio queue drains.
+
 ## Screenshots / 截图
 
 ![深色首页 / Dark home](docs/screenshots/clean-home.png)

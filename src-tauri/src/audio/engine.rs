@@ -1,6 +1,6 @@
 use super::{
     decoder::{self, DecodedAudio},
-    dsp::{self, GainRamp, Normalization, PcmStream},
+    dsp::{self, GainRamp, Normalization, PcmStream, Volume},
     output::{AudioOutput, OutputError},
 };
 use std::{
@@ -23,6 +23,7 @@ pub enum PlayerCommand {
     QueueNext(NextTrack),
     ClearNext { after_id: u64 },
     Normalize(Normalization),
+    Volume(Volume),
     Play,
     Pause,
     SeekMs(u64),
@@ -458,6 +459,8 @@ struct Engine<O, F> {
     chunk: Vec<f32>,
     gain: GainRamp,
     normalization: Normalization,
+    volume: Volume,
+    master_gain: GainRamp,
     next: Option<QueuedAudio>,
 }
 impl<O: PlaybackOutput, F: Fn() -> Result<O, OutputError>> Engine<O, F> {
@@ -477,6 +480,8 @@ impl<O: PlaybackOutput, F: Fn() -> Result<O, OutputError>> Engine<O, F> {
             chunk: Vec::new(),
             gain: GainRamp::new(1.0),
             normalization: Normalization::default(),
+            volume: Volume::default(),
+            master_gain: GainRamp::new(1.0),
             next: None,
         }
     }
@@ -526,6 +531,14 @@ impl<O: PlaybackOutput, F: Fn() -> Result<O, OutputError>> Engine<O, F> {
         match command {
             PlayerCommand::Normalize(mode) => {
                 self.normalization = mode;
+            }
+            PlayerCommand::Volume(volume) => {
+                self.volume = volume;
+                // Before the first PCM (or after Stop/Seek), start at the saved
+                // volume. Never leak an initial full-volume ramp on startup.
+                if self.output.is_none() {
+                    self.master_gain = GainRamp::new(volume.linear());
+                }
             }
             PlayerCommand::Play if self.decoded.is_some() => {
                 if self.output.is_none() {
@@ -633,6 +646,7 @@ impl<O: PlaybackOutput, F: Fn() -> Result<O, OutputError>> Engine<O, F> {
                 .map_err(OutputError::Dsp)?,
             );
             self.gain = GainRamp::new(audio.loudness.linear(self.normalization));
+            self.master_gain = GainRamp::new(self.volume.linear());
         }
         let total = self.pcm.as_ref().unwrap().total();
         // Fill the bounded output queue, including the next track immediately
@@ -672,6 +686,14 @@ impl<O: PlaybackOutput, F: Fn() -> Result<O, OutputError>> Engine<O, F> {
                 gain.apply(
                     chunk,
                     source.loudness.linear(self.normalization),
+                    output.sample_rate(),
+                    output.channels(),
+                );
+                // One shared master ramp spans both sides of a gapless boundary.
+                // Already queued PCM stays bounded by the existing output queue.
+                self.master_gain.apply(
+                    chunk,
+                    self.volume.linear(),
                     output.sample_rate(),
                     output.channels(),
                 );
@@ -1071,6 +1093,118 @@ mod tests {
         assert!(!events
             .iter()
             .any(|n| n.event == PlayerEvent::Playing(false)));
+    }
+    #[test]
+    fn saved_volume_applies_from_first_sample_across_gapless_seek_and_new_load() {
+        for muted in [false, true] {
+            let output = TestOutput(Arc::default());
+            let (events, receiver) = mpsc::channel();
+            let mut engine = Engine::new(|| Ok(output.clone()), events);
+            engine.control(PlayerCommand::Volume(Volume::new(50, muted).unwrap()));
+            engine.reset(10);
+            engine.decoded = Some(dc(0.4, 800, 48000));
+            engine.next = Some(staged(dc(-0.6, 1400, 48000)));
+            engine.control(PlayerCommand::Play);
+            let mut captured = vec![];
+            for _ in 0..20 {
+                engine.pump();
+                captured.extend(output.0.lock().unwrap().queue.drain(..));
+                if !engine.playing {
+                    break;
+                }
+            }
+            let expected = if muted {
+                vec![0.0; 4400]
+            } else {
+                [vec![0.1; 1600], vec![-0.15; 2800]].concat()
+            };
+            assert_eq!(captured, expected);
+            assert!(receiver.try_iter().any(|n| n.request_id == 11
+                && matches!(
+                    n.event,
+                    PlayerEvent::Transition {
+                        from_request_id: 10,
+                        ..
+                    }
+                )));
+            // Explicit loads and seeks must keep the app preference, including mute.
+            engine.reset(12);
+            engine.decoded = Some(dc(0.4, 48000, 48000));
+            engine.control(PlayerCommand::SeekMs(100));
+            engine.control(PlayerCommand::Play);
+            engine.pump();
+            assert!(output
+                .0
+                .lock()
+                .unwrap()
+                .queue
+                .iter()
+                .all(|s| *s == if muted { 0.0 } else { 0.1 }));
+            assert_eq!(engine.request_id, 12);
+        }
+    }
+    #[test]
+    fn live_volume_change_ramps_to_silence_without_changing_transport_or_load_id() {
+        let output = TestOutput(Arc::default());
+        let (events, receiver) = mpsc::channel();
+        let mut engine = Engine::new(|| Ok(output.clone()), events);
+        engine.reset(10);
+        engine.decoded = Some(dc(0.4, 48000, 48000));
+        engine.control(PlayerCommand::Play);
+        engine.pump();
+        engine.control(PlayerCommand::Volume(Volume::new(50, true).unwrap()));
+        let mut captured: Vec<f32> = vec![];
+        for _ in 0..6 {
+            captured.extend(output.0.lock().unwrap().queue.drain(..));
+            engine.pump();
+        }
+        assert!(captured[..4096].iter().all(|s| *s == 0.4)); // Existing bounded tail.
+        assert!(captured.last().is_some_and(|s| *s == 0.0));
+        assert!(captured.windows(2).all(|s| (s[1] - s[0]).abs() < 0.001));
+        assert!(captured.as_chunks::<2>().0.iter().all(|s| s[0] == s[1]));
+        assert!(engine.playing);
+        assert!(receiver.try_iter().all(|n| n.request_id == 10
+            && !matches!(n.event, PlayerEvent::Playing(false) | PlayerEvent::Error(_))));
+    }
+    #[test]
+    fn volume_does_not_invalidate_loading_or_the_speculative_slot() {
+        let player = PlayerHandle::with_output(|| Err::<TestOutput, _>(OutputError::NoDevice));
+        player
+            .send(10, PlayerCommand::Load("synthetic.wav".into()))
+            .unwrap();
+        let generation = player.generation.load(Ordering::Acquire);
+        let preload = player.preload_generation.load(Ordering::Acquire);
+        player
+            .send(11, PlayerCommand::Volume(Volume::new(25, true).unwrap()))
+            .unwrap();
+        assert_eq!(player.generation.load(Ordering::Acquire), generation);
+        assert_eq!(player.preload_generation.load(Ordering::Acquire), preload);
+    }
+    #[test]
+    fn user_volume_remains_independent_of_loudness_normalization() {
+        for (mode, expected) in [(Normalization::Off, 0.1), (Normalization::Track, 0.2)] {
+            let output = TestOutput(Arc::default());
+            let (events, _) = mpsc::channel();
+            let mut engine = Engine::new(|| Ok(output.clone()), events);
+            engine.reset(10);
+            let mut audio = dc(0.4, 4800, 48000);
+            audio.loudness = dsp::Loudness {
+                gain_db: 20.0 * 2.0_f64.log10(),
+                peak: 0.4,
+            };
+            engine.decoded = Some(audio);
+            engine.control(PlayerCommand::Normalize(mode));
+            engine.control(PlayerCommand::Volume(Volume::new(50, false).unwrap()));
+            engine.control(PlayerCommand::Play);
+            engine.pump();
+            assert!(output
+                .0
+                .lock()
+                .unwrap()
+                .queue
+                .iter()
+                .all(|s| (*s - expected).abs() < 1e-6));
+        }
     }
     #[test]
     fn pause_and_queue_cancellation_cannot_replay_speculatively_queued_samples() {

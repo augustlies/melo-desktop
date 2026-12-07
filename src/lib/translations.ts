@@ -30,6 +30,12 @@ export const translations: Record<string, string> = {
   '搜索并导入': 'Search and import',
 
   '音频设置': 'Audio settings',
+  '音量': 'Volume',
+  '输出音量': 'Output volume',
+  '静音': 'Mute',
+  '取消静音': 'Unmute',
+  '已静音': 'Muted',
+  '记住音量与静音状态': 'Remembers volume and mute',
   '曲目响度均衡': 'Track loudness normalization',
   '关闭响度均衡': 'Normalization off',
   '优先使用本地 ReplayGain / R128 标签；无标签时测量至 −18 LUFS，并保留峰值余量。': 'Uses local ReplayGain / R128 tags first; otherwise measures to −18 LUFS, with peak headroom.',

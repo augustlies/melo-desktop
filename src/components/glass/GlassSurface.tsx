@@ -1,5 +1,5 @@
 import { useLanguage } from '../../lib/useLanguage'
-import { Button, Glass, Modal } from 'glisse'
+import { Button, Glass, Modal, Slider } from 'glisse'
 import { useEffect, useRef } from 'react'
 import { X } from 'lucide-react'
 import type { ButtonHTMLAttributes, CSSProperties, HTMLAttributes, ReactNode } from 'react'
@@ -17,6 +17,11 @@ export function GlassAction({ solid = false, icon, children, className = '', ...
   ButtonHTMLAttributes<HTMLButtonElement> & { solid?: boolean; icon?: ReactNode }) {
   if (solid) return <button {...props} className={`solid-action ${className}`}>{icon}{children}</button>
   return <Button {...props} size="sm" icon={icon} className={`melo-glass-action ${className}`}>{children}</Button>
+}
+
+export function GlassSlider({ solid, label, value, onValueChange }: { solid: boolean; label: string; value: number; onValueChange: (value: number) => void }) {
+  if (solid) return <input className="solid-slider" aria-label={label} type="range" min={0} max={100} step={1} value={value} onChange={event => onValueChange(Number(event.target.value))} />
+  return <Slider aria-label={label} min={0} max={100} step={1} value={value} onValueChange={onValueChange} />
 }
 
 export function GlassNavItem({ solid, selected, children, ...props }:

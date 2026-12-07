@@ -3,7 +3,7 @@ import { useEffect, useRef, useState, type CSSProperties } from 'react'
 import {
   AudioLines, Disc3, Heart, Home, Library, ListMusic, MoreHorizontal,
   Pause, Play, Plus, Search, SkipBack, SkipForward, SlidersHorizontal,
-  Volume2, Waves, Sparkles, FolderOpen, Check, Settings, Mic2,
+  Waves, Sparkles, FolderOpen, Check, Settings, Mic2,
 } from 'lucide-react'
 import './App.css'
 import { LibraryPage, libraryPlayable } from './pages/LibraryPage'
@@ -21,6 +21,8 @@ import { LyricsPage } from './components/lyrics/LyricsPage'
 import { PlaybackTimeline } from './components/PlaybackTimeline'
 import { useAppUpdates, UpdateNotice, UpdateSettings } from './components/AppUpdates'
 import { AudioSettings } from './components/AudioSettings'
+import { VolumeControls } from './components/VolumeControls'
+import { useVolume } from './lib/useVolume'
 import { usePlayer, type PlayableTrack } from './lib/usePlayer'
 import { chooseAudioFiles, importLocalLibrary, readLibrary, isDesktop, resolveYtDlp, searchYtDlp, loveTrack, stop } from './lib/ipc'
 
@@ -37,6 +39,7 @@ export default function App() {
   useEffect(() => { document.documentElement.lang = english ? 'en' : 'zh-CN' }, [english])
   const updates = useAppUpdates()
   const player = usePlayer()
+  const volume = useVolume()
   const { playing } = player
   const [tracks, setTracks] = useState<PlayableTrack[]>(demoTracks.map((track, i) => ({ ...track, key: String(i), durationMs: [237000, 234000, 316000, 294000][i] })))
   const [queueOpen, setQueueOpen] = useState(false)
@@ -180,11 +183,11 @@ export default function App() {
       <div className="player-wrap"><GlassSurface solid={solid} className="player-bar">
         <div className="now-playing"><span className={`cover now-cover ${current.art}`} /><div className="now-copy"><strong>{current.title}</strong><small>{player.loading ? t('正在准备音乐…') : current.artist}</small></div><button className={`like-button ${liked ? 'liked' : ''}`} aria-label={t("喜欢当前歌曲")} onClick={() => void likeCurrent()}><Heart size={16} fill={liked ? 'currentColor' : 'none'} /></button></div>
         <div className="player-center"><div className="transport"><button aria-label={t("上一首")} onClick={() => skip(-1)}><SkipBack size={16} fill="currentColor" /></button><GlassPlayButton solid={solid} loading={player.loading} disabled={isDesktop() && !player.current} label={t(playing ? '暂停' : '播放')} onClick={player.toggle}>{playing ? <Pause fill="currentColor" /> : <Play fill="currentColor" />}</GlassPlayButton><button aria-label={t("下一首")} onClick={() => skip(1)}><SkipForward size={16} fill="currentColor" /></button></div><PlaybackTimeline clock={player.clock} onSeek={player.seek} disabled={player.loading || (isDesktop() && !player.current)} /></div>
-        <div className="player-right"><button className="icon-button" aria-label={t("歌词")} aria-pressed={active === '歌词'} onClick={() => setActive(active === '歌词' ? '首页' : '歌词')}><Mic2 size={17} /></button><button className="icon-button queue-button" aria-label={t("播放队列")} onClick={() => setQueueOpen(true)}><ListMusic size={17} /></button><button className="icon-button" aria-label={t("音频设置")} onClick={() => setAudioOpen(true)}><Volume2 size={17} /></button></div>
+        <div className="player-right"><button className="icon-button" aria-label={t("歌词")} aria-pressed={active === '歌词'} onClick={() => setActive(active === '歌词' ? '首页' : '歌词')}><Mic2 size={17} /></button><button className="icon-button queue-button" aria-label={t("播放队列")} onClick={() => setQueueOpen(true)}><ListMusic size={17} /></button><VolumeControls volume={volume} solid={solid} /><button className="icon-button" aria-label={t("音频设置")} onClick={() => setAudioOpen(true)}><SlidersHorizontal size={17} /></button></div>
       </GlassSurface></div>
       {player.error && <div role="alert" className="player-error"><span>{t("播放失败：")}{player.error}</span><button onClick={() => void player.select(current)}>{t("重试")}</button></div>}
       <UpdateNotice solid={solid} updates={updates} />
-      <AudioSettings solid={solid} open={audioOpen} onOpenChange={setAudioOpen} />
+      <AudioSettings solid={solid} open={audioOpen} onOpenChange={setAudioOpen} volume={volume} />
       <GlassModal solid={solid} open={queueOpen} onOpenChange={setQueueOpen} title={t("接下来播放")}>
         <p className="modal-intro">{t("让喜欢的旋律，陪你多停留一会儿。")}</p>
         <div className="queue-list">{tracks.length > 50 ? <TrackList tracks={tracks} currentKey={current.key} liked={liked} onLike={() => setLiked(!liked)} onSelect={track => { void player.select(track); setQueueOpen(false) }} /> : tracks.map(track => <button className="queue-track" key={track.key} onClick={() => { void player.select(track); setQueueOpen(false) }}><span className={`cover ${track.art}`} /><span><strong>{track.title}</strong><small>{track.artist}</small></span>{track.key === current.key ? <AudioLines size={18} /> : <Play size={17} />}</button>)}</div>

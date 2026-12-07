@@ -345,6 +345,21 @@ fn player_normalization(
 }
 
 #[tauri::command]
+fn player_volume(
+    state: tauri::State<'_, Arc<AppState>>,
+    request_id: u64,
+    level: u8,
+    muted: bool,
+) -> Result<PlayerAck, String> {
+    let volume = audio::dsp::Volume::new(level, muted)?;
+    Ok(dispatch_player_command(
+        &state,
+        request_id,
+        PlayerCommand::Volume(volume),
+    ))
+}
+
+#[tauri::command]
 fn player_play(state: tauri::State<'_, Arc<AppState>>, request_id: u64) -> PlayerAck {
     dispatch_player_command(&state, request_id, PlayerCommand::Play)
 }
@@ -525,6 +540,7 @@ pub fn run() {
             player_queue_next,
             player_clear_next,
             player_normalization,
+            player_volume,
             player_load_url,
             player_play,
             player_pause,

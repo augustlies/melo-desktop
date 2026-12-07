@@ -19,6 +19,36 @@ pub enum Normalization {
     Track,
 }
 
+/// App volume is independent of per-track loudness and never boosts above unity.
+#[derive(Debug, Clone, Copy)]
+pub struct Volume {
+    level: u8,
+    muted: bool,
+}
+impl Default for Volume {
+    fn default() -> Self {
+        Self {
+            level: 100,
+            muted: false,
+        }
+    }
+}
+impl Volume {
+    pub fn new(level: u8, muted: bool) -> Result<Self, String> {
+        if level > 100 {
+            return Err("Volume must be between 0 and 100".into());
+        }
+        Ok(Self { level, muted })
+    }
+    pub fn linear(self) -> f32 {
+        if self.muted {
+            0.0
+        } else {
+            (self.level as f32 / 100.0).powi(2)
+        }
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Loudness {
     pub gain_db: f64,
@@ -344,6 +374,20 @@ mod tests {
         assert!(pcm[0] > 0.49);
         assert!((pcm[1000] - 0.25).abs() < 1e-5);
         assert!(pcm.chunks(2).all(|s| s[0] == s[1]));
+    }
+    #[test]
+    fn volume_is_bounded_perceptual_and_mute_ramps_to_exact_zero() {
+        assert!(Volume::new(101, false).is_err());
+        assert_eq!(Volume::default().linear(), 1.0);
+        assert_eq!(Volume::new(50, false).unwrap().linear(), 0.25);
+        assert_eq!(Volume::new(0, false).unwrap().linear(), 0.0);
+        let mut ramp = GainRamp::new(0.25);
+        let mut pcm = vec![0.4; 2048];
+        ramp.apply(&mut pcm, Volume::new(50, true).unwrap().linear(), 48000, 2);
+        assert!(pcm[0] > 0.099);
+        assert!(pcm[960..].iter().all(|s| *s == 0.0));
+        assert!(pcm.as_chunks::<2>().0.iter().all(|s| s[0] == s[1]));
+        assert!(pcm.windows(2).all(|s| (s[1] - s[0]).abs() < 0.001));
     }
     #[test]
     fn real_local_replaygain_and_r128_tags_override_measurement() {

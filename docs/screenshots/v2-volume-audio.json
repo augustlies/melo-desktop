@@ -1,0 +1,17 @@
+{
+  "host": "real CPAL / isolated Linux PulseAudio null sink monitor",
+  "sampleRate": 48000,
+  "sourceAmplitude": 0.4,
+  "observedPlateaus": [
+    0.1,
+    0.025,
+    0,
+    0.1,
+    0.4
+  ],
+  "mutedFrames": 61987,
+  "largestAdjacentFrameStep": 0.00064087,
+  "stereoChannelsEqual": true,
+  "loadIdentity": 102,
+  "physicalAudioAndWindows": "pending owner verification"
+}

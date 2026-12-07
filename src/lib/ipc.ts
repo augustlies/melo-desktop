@@ -128,6 +128,7 @@ export function beginQueueNext(afterId: number, track: { path?: string; libraryI
 export const clearQueueNext = (afterId: number) => sendPlayerCommand('player_clear_next', { afterId })
 export type Normalization = 'track' | 'off'
 export const setNormalization = (mode: Normalization) => sendPlayerCommand('player_normalization', { mode })
+export const setVolume = (level: number, muted: boolean) => sendPlayerCommand('player_volume', { level, muted })
 
 export async function chooseAudioFiles(): Promise<string[]> {
   if (!isDesktop()) return []
