@@ -1,5 +1,6 @@
 pub mod http;
 pub mod import;
+pub mod local;
 pub mod matcher;
 pub mod provider;
 pub mod selfhost;

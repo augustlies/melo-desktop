@@ -152,3 +152,29 @@ test('metadata export and checked restore confirmation with an explicitly simula
   await page.screenshot({ path: 'docs/screenshots/p1-portability-fixture.png' })
   expect(await page.locator('.content-scroll [data-glisse-backdrop]').count()).toBe(0)
 })
+
+test('local folder import keeps metadata-only progress and reports skipped files (simulated IPC)', async ({ page }) => {
+  await page.addInitScript(() => {
+    let imported = false
+    Object.defineProperty(globalThis, '__TAURI_INTERNALS__', { value: {
+      metadata: { currentWindow: { label: 'main' } }, transformCallback: () => 1,
+      invoke: async (command: string, args: Record<string, unknown>) => {
+        if (command === 'plugin:event|listen') return 1
+        if (command === 'library_playlists') return { requestId: args.requestId, data: [] }
+        if (command === 'metadata_restore_pending') return { requestId: args.requestId, data: null }
+        if (command === 'plugin:dialog|open') return '/synthetic/Originals'
+        if (command === 'library_import_local') { imported = true; return { requestId: args.requestId, data: { playlistId: 'local', tracks: 23, skipped: 1, warnings: ['bad.mp3'] } } }
+        if (command === 'library_read') return { requestId: args.requestId, data: imported ? { tracks: [], playlists: [{ id: 'local', name: 'Originals', platform: 'local', count: 23, pinned: false }] } : { tracks: [], playlists: [] } }
+        return null
+      },
+    } })
+    Object.defineProperty(globalThis, '__TAURI_EVENT_PLUGIN_INTERNALS__', { value: { unregisterListener: () => {} } })
+  })
+  await page.goto('/')
+  await page.getByRole('button', { name: '曲库', exact: true }).click()
+  await page.getByRole('button', { name: '导入本地文件夹' }).click()
+  await expect(page.getByText('已导入 23 首本地音乐，跳过 1 个无法读取的文件')).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Originals23' })).toBeVisible()
+  await page.screenshot({ path: 'docs/screenshots/v2-local-folder-import.png', animations: 'disabled' })
+  expect(await page.locator('.content-scroll [data-glisse-backdrop]').count()).toBe(0)
+})

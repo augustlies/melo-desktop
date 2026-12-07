@@ -486,6 +486,7 @@ pub fn run() {
         .plugin(tauri_plugin_opener::init())
         .manage(auth::session::AccountJobs::default())
         .manage(commands::library::MatchJobs::default())
+        .manage(Arc::new(commands::local_import::Jobs::default()))
         .manage(lyrics::Jobs::default())
         .setup(|app| {
             let database_path = app
@@ -548,7 +549,8 @@ pub fn run() {
             commands::library::library_playlists,
             commands::library::playlist_import_file,
             commands::library::playlist_import_url,
-            commands::library::library_import_local,
+            commands::local_import::library_import_local,
+            commands::local_import::library_import_local_cancel,
             commands::library::library_resolve,
             commands::library::library_match_start,
             commands::library::library_match_cancel,

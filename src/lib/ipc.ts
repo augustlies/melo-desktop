@@ -212,8 +212,33 @@ export function importPlaylistFile(file: string): Promise<LibraryResponse<Import
 export function importPlaylistUrl(url: string): Promise<LibraryResponse<ImportSummary>> {
   return invoke('playlist_import_url', { requestId: ++requestSequence, url })
 }
-export function importLocalLibrary(files: string[]): Promise<LibraryResponse<ImportSummary>> {
-  return invoke('library_import_local', { requestId: ++requestSequence, files })
+export interface LocalImportProgress {
+  requestId: number; discovered: number; processed: number; imported: number; skipped: number
+}
+export interface LocalImportSummary extends ImportSummary { skipped: number; warnings: string[] }
+export async function chooseLocalImportPaths(): Promise<string[]> {
+  if (!isDesktop()) return []
+  const selected = await open({ title: t('导入本地音乐'), multiple: true, directory: false, filters: [{ name: t('音乐'), extensions: ['flac', 'mp3', 'wav', 'ogg', 'opus', 'webm', 'm4a', 'aac'] }] })
+  return selected ? (Array.isArray(selected) ? selected : [selected]) : []
+}
+export async function chooseLocalImportFolder(): Promise<string | null> {
+  if (!isDesktop()) return null
+  const selected = await open({ title: t('选择音乐文件夹'), multiple: false, directory: true })
+  return typeof selected === 'string' ? selected : null
+}
+export function beginLocalLibraryImport(files: string[]) {
+  const requestId = ++requestSequence
+  return { requestId, result: invoke<LibraryResponse<LocalImportSummary>>('library_import_local', { requestId, files }) }
+}
+export function importLocalLibrary(files: string[]): Promise<LibraryResponse<LocalImportSummary>> {
+  return beginLocalLibraryImport(files).result
+}
+export function cancelLocalImport(requestId: number): Promise<void> {
+  return invoke('library_import_local_cancel', { importId: requestId })
+}
+export async function onLocalImportProgress(callback: (event: LocalImportProgress) => void): Promise<UnlistenFn | null> {
+  if (!isDesktop()) return null
+  return listen<LocalImportProgress>('library:local-import', ({ payload }) => callback(payload))
 }
 export function resolveLibraryTrack(id: string, excluded: number[]): Promise<LibraryResponse<LibrarySource>> {
   return invoke('library_resolve', { requestId: ++requestSequence, id, excluded })

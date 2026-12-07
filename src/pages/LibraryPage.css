@@ -1,4 +1,5 @@
 .library-page { padding-top: 30px; }
+.library-import-actions { display:flex; gap:10px; flex-wrap:wrap; align-items:center; }
 .library-heading { display:flex; align-items:center; justify-content:space-between; gap:24px; margin:14px 0 26px; }
 .library-heading h1 { margin:0 0 12px; font-size:clamp(28px,3.2vw,42px); font-weight:650; letter-spacing:-1.5px;color:var(--text); }
 .library-heading h1 em { font-style:normal; color:var(--accent); }
@@ -30,3 +31,5 @@
 .backup-counts { display:flex; flex-wrap:wrap; justify-content:space-between; gap:18px; margin:24px 0; }
 .backup-counts dt { font-size:12px; color:var(--muted); }
 .backup-counts dd { margin:8px 0 0; font-size:27px; color:var(--text); }
+
+.inline-cancel { border:1px solid var(--line); border-radius:9px; padding:4px 8px; background:none; color:var(--text); font-size:11px; }

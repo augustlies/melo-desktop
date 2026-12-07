@@ -3,18 +3,20 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import * as ipc from '../lib/ipc'
 import { LibraryPage } from './LibraryPage'
 vi.mock('../lib/ipc', () => ({
-  isDesktop: () => true, readLibrary: vi.fn(), loveTrack: vi.fn(), choosePlaylistFile: vi.fn(),
+  isDesktop: () => true, readLibrary: vi.fn(), loveTrack: vi.fn(), choosePlaylistFile: vi.fn(), chooseLocalImportFolder: vi.fn(), beginLocalLibraryImport: vi.fn(), cancelLocalImport: vi.fn(), onLocalImportProgress: vi.fn(),
   importPlaylistFile: vi.fn(), importPlaylistUrl: vi.fn(), onMatchProgress: vi.fn(),
   beginBackgroundMatch: vi.fn(), cancelBackgroundMatch: vi.fn(), pendingRestore: vi.fn(),
 }))
 const track: ipc.LibraryTrack = { id: 'one', title: 'Song', artist: 'Artist', album: 'Album', durationMs: 180000, isrc: 'USAAA1234567', loved: false, matchStatus: 'unmatched' }
 const library: ipc.LibraryData = { playlists: [{ id: 'list', name: 'Imported', platform: 'csv', count: 1, pinned: false }], tracks: [track] }
 let progress: (event: ipc.MatchProgress) => void
+let localProgress: (event: ipc.LocalImportProgress) => void
 const props = { solid: true, currentKey: '', onSelect: vi.fn(), onQueue: vi.fn(), previewTracks: [] }
 beforeEach(() => {
   vi.resetAllMocks()
   vi.mocked(ipc.pendingRestore).mockResolvedValue({ requestId: 1, data: null })
   vi.mocked(ipc.readLibrary).mockResolvedValue({ requestId: 1, data: library })
+  vi.mocked(ipc.onLocalImportProgress).mockImplementation(async callback => { localProgress = callback; return vi.fn<() => void>() })
   vi.mocked(ipc.onMatchProgress).mockImplementation(async callback => { progress = callback; return vi.fn<() => void>() })
   vi.mocked(ipc.loveTrack).mockResolvedValue({ requestId: 2, data: null })
 })
@@ -62,4 +64,39 @@ describe('persistent library', () => {
     await act(async () => progress({ requestId: 20, completed: 2, total: 2, running: false }))
     expect(ipc.readLibrary).toHaveBeenCalledTimes(2)
   })
+})
+
+it('imports a local folder with bounded progress and preserves the playlist response', async () => {
+  vi.mocked(ipc.chooseLocalImportFolder).mockResolvedValue('/music/Originals')
+  vi.mocked(ipc.beginLocalLibraryImport).mockImplementation(() => ({ requestId: 31, result: (async () => {
+    localProgress?.({ requestId: 31, discovered: 120, processed: 24, imported: 23, skipped: 1 })
+    return { requestId: 31, data: { playlistId: 'local', tracks: 23, skipped: 1, warnings: ['bad.mp3'] } }
+  })() }))
+  vi.mocked(ipc.readLibrary).mockResolvedValue({ requestId: 1, data: { playlists: [{ id: 'local', name: '本地音乐', platform: 'local', count: 23, pinned: false }], tracks: [] } })
+  render(<LibraryPage {...props} />)
+  await screen.findByRole('heading', { name: '你的音乐，在这里。' })
+  fireEvent.click(screen.getByRole('button', { name: '导入本地文件夹' }))
+  await waitFor(() => expect(ipc.beginLocalLibraryImport).toHaveBeenCalledWith(['/music/Originals']))
+  expect(screen.getByText(/已导入 23 首本地音乐/)).toBeVisible()
+  await act(async () => localProgress({ requestId: 30, discovered: 800, processed: 800, imported: 800, skipped: 0 }))
+  expect(screen.getByText(/已导入 23 首本地音乐/)).toBeVisible()
+  expect(ipc.readLibrary).toHaveBeenCalledWith('local')
+})
+
+it('cancels the active native import by its exact IPC request ID', async () => {
+  vi.mocked(ipc.chooseLocalImportFolder).mockResolvedValue('/music/Long Import')
+  vi.mocked(ipc.cancelLocalImport).mockResolvedValue(undefined)
+  let finish!: (value: ipc.LibraryResponse<ipc.LocalImportSummary>) => void
+  vi.mocked(ipc.beginLocalLibraryImport).mockReturnValue({ requestId: 47, result: new Promise(resolve => { finish = resolve }) })
+  render(<LibraryPage {...props} />)
+  await screen.findByRole('heading', { name: '你的音乐，在这里。' })
+  fireEvent.click(screen.getByRole('button', { name: '导入本地文件夹' }))
+  await waitFor(() => expect(ipc.beginLocalLibraryImport).toHaveBeenCalledWith(['/music/Long Import']))
+  await act(async () => localProgress({ requestId: 47, discovered: 2000, processed: 30, imported: 30, skipped: 0 }))
+  fireEvent.click(screen.getByRole('button', { name: '停止导入' }))
+  expect(ipc.cancelLocalImport).toHaveBeenCalledWith(47)
+  expect(screen.getByText('已取消本地导入，曲库未改动。')).toBeVisible()
+  expect(screen.getByRole('button', { name: '导入本地文件夹' })).toBeEnabled()
+  await act(async () => finish({ requestId: 47, data: { playlistId: 'cancelled', tracks: 0, skipped: 0, warnings: [] } }))
+  expect(ipc.readLibrary).not.toHaveBeenCalledWith('cancelled')
 })

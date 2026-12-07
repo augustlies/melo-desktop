@@ -113,7 +113,16 @@ pub fn get(path: &Path, id: &str) -> Result<Track, String> {
         )
         .map_err(|_| "曲目不存在".into())
 }
-pub fn persist(path: &Path, mut batch: ImportBatch) -> Result<ImportSummary, String> {
+pub fn persist(path: &Path, batch: ImportBatch) -> Result<ImportSummary, String> {
+    persist_checked(path, batch, &|| Ok(()))
+}
+/// The importer may cancel while validating or writing; dropping the transaction rolls back.
+pub fn persist_checked(
+    path: &Path,
+    mut batch: ImportBatch,
+    check: &dyn Fn() -> Result<(), String>,
+) -> Result<ImportSummary, String> {
+    check()?;
     if batch.tracks.is_empty()
         || batch.tracks.len() > MAX_TRACKS
         || batch.name.trim().is_empty()
@@ -122,6 +131,7 @@ pub fn persist(path: &Path, mut batch: ImportBatch) -> Result<ImportSummary, Str
         return Err("歌单名称或曲目数量无效".into());
     }
     for track in &mut batch.tracks {
+        check()?;
         crate::sources::import::validate_track(track)?;
     }
     let mut db = super::open(path)?;
@@ -140,6 +150,7 @@ pub fn persist(path: &Path, mut batch: ImportBatch) -> Result<ImportSummary, Str
     .map_err(err)?;
     let mut seen = HashSet::new();
     for track in &batch.tracks {
+        check()?;
         let norm = format!(
             "{}::{}",
             normalize(track.artist.trim()),
@@ -181,6 +192,7 @@ pub fn persist(path: &Path, mut batch: ImportBatch) -> Result<ImportSummary, Str
             tx.execute("INSERT INTO playlist_tracks(playlist_id,track_id,position,added_at) VALUES (?1,?2,?3,?4)",params![playlist_id,id,seen.len() as i64-1,now]).map_err(err)?;
         }
     }
+    check()?;
     tx.commit().map_err(err)?;
     Ok(ImportSummary {
         playlist_id,

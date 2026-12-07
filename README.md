@@ -36,6 +36,8 @@ Click the playback cover to expand Now Playing. The existing transport, word clo
 
 Open help from the top-bar keyboard button or `?`. Space plays/pauses; Left/Right seek five seconds; Ctrl/Cmd + Left/Right switch tracks; Down/Up change volume by 5%; M mutes; L opens lyrics; Q opens the queue; Ctrl/Cmd + K focuses search. These shortcuts work inside the focused Melo window and leave typing, controls and dialogs to their native keyboard behavior. Help has a persistent opt-out; OS media keys work independently.
 
+本地文件夹导入 / Local folder import（0.1.11）：从原生文件夹选择器递归读取 FLAC、MP3、WAV、OGG、Opus、WebM、M4A、AAC 的标签与时长，跳过损坏文件并显示进度；导入前完整扫描、单事务提交，保留已有红心、屏蔽、播放历史与音源健康。只保存绝对本地路径，不上传音频或凭据。
+
 搜索 / Search（0.1.10）：最近 12 个成功搜索词只保存在本机，输入时筛选历史，点击记录或按 Enter 才搜索。可逐条删除、清空或关闭；关闭立即清空，链接不进入历史，搜索词也不进入曲库备份。失败保留上一组结果并支持重试；修改输入后，过时响应不会覆盖结果或写回历史。
 
 Keeps 12 successful search terms on this device. Typing filters recent searches locally; click a term or press Enter to search. Remove individual terms, clear history or turn remembering off to erase it. Links are excluded, and history stays out of library backups. Failed requests retain the previous results with retry; editing the input prevents abandoned responses from replacing results or repopulating history.

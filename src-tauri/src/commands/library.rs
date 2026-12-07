@@ -111,50 +111,6 @@ pub async fn playlist_import_file(
     .map_err(|_| "导入线程失败")??;
     Ok(Response { request_id, data })
 }
-#[tauri::command]
-pub async fn library_import_local(
-    app: tauri::AppHandle,
-    request_id: u64,
-    files: Vec<String>,
-) -> Result<Response<library::ImportSummary>, String> {
-    if files.len() > 10_000 {
-        return Err("一次最多导入 10,000 个文件".into());
-    }
-    let path = path(&app)?;
-    let data = tauri::async_runtime::spawn_blocking(move || {
-        let tracks = files
-            .into_iter()
-            .map(|file| ImportTrack {
-                loved: false,
-                title: std::path::Path::new(&file)
-                    .file_stem()
-                    .and_then(|v| v.to_str())
-                    .unwrap_or("本地音乐")
-                    .into(),
-                artist: "本地音乐".into(),
-                album: None,
-                duration_ms: 0,
-                isrc: None,
-                source: Some(crate::sources::import::Source {
-                    provider: "local".into(),
-                    source_id: file,
-                }),
-            })
-            .collect();
-        library::persist(
-            &path,
-            ImportBatch {
-                name: "本地音乐".into(),
-                platform: "local".into(),
-                origin_id: None,
-                tracks,
-            },
-        )
-    })
-    .await
-    .map_err(|_| "导入线程失败")??;
-    Ok(Response { request_id, data })
-}
 /// Strict playlist URL whitelist, not a general URL downloader. Strip tracking
 /// parameters before dispatch and do not let playlists carry credential material.
 fn remote_url(value: &str) -> Result<(String, String), String> {

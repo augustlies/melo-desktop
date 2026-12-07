@@ -1,6 +1,6 @@
 import { useLanguage } from '../lib/useLanguage'
 import { useEffect, useRef, useState } from 'react'
-import { Download, FolderOpen, Link, Search } from 'lucide-react'
+import { Download, FolderOpen, Link, Search, Upload } from 'lucide-react'
 import * as ipc from '../lib/ipc'
 import { LibraryPortability } from '../components/LibraryPortability'
 import { TrackList } from '../components/TrackList'
@@ -26,6 +26,10 @@ export function LibraryPage({ solid, currentKey, onSelect, onQueue, previewTrack
   const [notice, setNotice] = useState('')
   const [error, setError] = useState('')
   const [progress, setProgress] = useState<ipc.MatchProgress | null>(null)
+  const [localProgress, setLocalProgress] = useState<ipc.LocalImportProgress | null>(null)
+  const [localBusy, setLocalBusy] = useState(false)
+  const localOperation = useRef(0)
+  const localImportId = useRef(0)
   const operation = useRef(0)
   const readOperation = useRef(0)
   const matchId = useRef(0)
@@ -44,17 +48,36 @@ export function LibraryPage({ solid, currentKey, onSelect, onQueue, previewTrack
   useEffect(() => { void refresh(playlist) }, [playlist, revision]) // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     let disposed = false; let unlisten: (() => void) | null = null
+    let localUnlisten: (() => void) | null = null
+    void ipc.onLocalImportProgress(event => {
+      if (!disposed && event.requestId === localImportId.current) setLocalProgress(event)
+    }).then(dispose => { if (disposed) dispose?.(); else localUnlisten = dispose }).catch(cause => { if (!disposed) setError(String(cause)) })
     void ipc.onMatchProgress(event => {
       if (disposed || event.requestId < matchId.current) return
       matchId.current = event.requestId; setProgress(event)
       if (!event.running) void refresh()
     }).then(dispose => { if (disposed) dispose?.(); else unlisten = dispose }).catch(cause => { if (!disposed) setError(String(cause)) })
-    return () => { disposed = true; unlisten?.() }
+    return () => { disposed = true; unlisten?.(); localUnlisten?.() }
   }, []) // eslint-disable-line react-hooks/exhaustive-deps
   async function startMatch() {
     setError('')
     const task = ipc.beginBackgroundMatch(); matchId.current = task.requestId
     try { await task.result } catch (cause) { if (mounted.current) setError(String(cause)) }
+  }
+  async function importLocal() {
+    const id = ++localOperation.current
+    setLocalProgress(null); setLocalBusy(true); setError(''); setNotice('')
+    try {
+      const folder = await ipc.chooseLocalImportFolder()
+      if (!folder || !mounted.current || id !== localOperation.current) return
+      const task = ipc.beginLocalLibraryImport([folder])
+      localImportId.current = task.requestId
+      const response = await task.result
+      if (!mounted.current || id !== localOperation.current || task.requestId !== localImportId.current) return
+      setNotice(t(`已导入 ${response.data.tracks} 首本地音乐${response.data.skipped ? `，跳过 ${response.data.skipped} 个无法读取的文件` : ''}。`, `Imported ${response.data.tracks} local tracks${response.data.skipped ? `; skipped ${response.data.skipped} unreadable files` : ''}.`))
+      setPlaylist(response.data.playlistId); await refresh(response.data.playlistId)
+    } catch (cause) { if (mounted.current && id === localOperation.current) setError(String(cause)) }
+    finally { if (mounted.current && id === localOperation.current) setLocalBusy(false) }
   }
   async function importList(kind: 'file' | 'url') {
     const sequence = ++operation.current; setBusy(true); setError(''); setNotice('')
@@ -85,7 +108,7 @@ export function LibraryPage({ solid, currentKey, onSelect, onQueue, previewTrack
   }
   return <section className="library-page">
     <div className="eyebrow"><span className="eyebrow-line" /> KEEP WHAT MOVES YOU</div>
-    <div className="library-heading"><div><h1>{t("你的音乐，")}<em>{t("在这里。")}</em></h1><p>{t("从任何地方带来，留在自己的曲库。")}</p></div><GlassAction solid={solid} icon={<Download />} disabled={!ipc.isDesktop() || busy} onClick={() => void importList('file')}>{t("导入 CSV / M3U")}</GlassAction></div>
+    <div className="library-heading"><div><h1>{t("你的音乐，")}<em>{t("在这里。")}</em></h1><p>{t("从任何地方带来，留在自己的曲库。")}</p></div><div className="library-import-actions"><GlassAction solid={solid} icon={<Download />} disabled={!ipc.isDesktop() || busy || localBusy} onClick={() => void importList('file')}>{t("导入 CSV / M3U")}</GlassAction><GlassAction solid={solid} icon={<Upload />} disabled={!ipc.isDesktop() || busy || localBusy} onClick={() => void importLocal()}>{t("导入本地文件夹")}</GlassAction></div></div>
     <form className="playlist-import" onSubmit={event => { event.preventDefault(); void importList('url') }}><Link size={18} /><input aria-label={t("歌单链接")} placeholder={t("粘贴 Spotify / YouTube 歌单或 B 站收藏夹链接")} value={url} onChange={event => setUrl(event.target.value)} disabled={busy || !ipc.isDesktop()} /><button disabled={busy || !ipc.isDesktop() || !url.trim()}>{busy ? '正在读取歌单…' : t('带入曲库')}</button></form>
     <p className="library-hint">{t("Spotify 链接需先在「账号」连接自己的 Client ID；也可从文件迁入。原有红心、屏蔽和播放记录会保留。")}</p>
     <LibraryPortability solid={solid} playlist={playlist} />
@@ -93,6 +116,7 @@ export function LibraryPage({ solid, currentKey, onSelect, onQueue, previewTrack
     {!ipc.isDesktop() && <p className="empty-note">{t("当前为界面预览。在桌面应用中导入并保存你的歌单。")}</p>}
     <div className="playlist-tabs" aria-label={t("曲库歌单")}><button aria-pressed={playlist === null} onClick={() => setPlaylist(null)}>{t("全部音乐")}</button><button aria-pressed={playlist === 'loved'} onClick={() => setPlaylist('loved')}>{t("我喜欢的")}</button>{data.playlists.map(list => <button key={list.id} aria-pressed={playlist === list.id} onClick={() => setPlaylist(list.id)}>{list.name}<small>{list.count}</small></button>)}</div>
     <div className="library-tools"><label><Search size={17} /><input aria-label={t("筛选曲库")} placeholder={t("在这些旋律中寻找")} value={query} onChange={event => setQuery(event.target.value)} /></label><span>{filtered.length} {t('首')}</span><button disabled={!ipc.isDesktop()} onClick={() => void refresh()}>{t("刷新")}</button><button disabled={!ipc.isDesktop() || progress?.running} onClick={() => void startMatch()}>{t("后台补齐音源")}</button>{progress?.running && <button onClick={() => void ipc.cancelBackgroundMatch().catch(cause => setError(String(cause)))}>{t("停止补齐")}</button>}</div>
+    {localProgress && <p className="library-hint" role="status">{localBusy ? <>{t(`本地导入中 · 已处理 ${localProgress.processed} / ${localProgress.discovered} 首`, `Importing local music · ${localProgress.processed} / ${localProgress.discovered}`)} <button className="inline-cancel" onClick={() => { localOperation.current++; const requestId = localImportId.current; localImportId.current = 0; setLocalBusy(false); setLocalProgress(null); setNotice(t('已取消本地导入，曲库未改动。', 'Local import cancelled; your library was not changed.')); void ipc.cancelLocalImport(requestId).catch(cause => setError(String(cause))) }}>{t('停止导入')}</button></> : t(`本地导入完成 · ${localProgress.imported} 首`, `Local import complete · ${localProgress.imported} tracks`)}</p>}
     {progress && <p className="library-hint" role="status">{progress.running ? t('静默匹配中') : t('本次补齐已结束')} · {progress.completed} / {progress.total}{t('（未找到的曲目仍可在点播时重试）')}</p>}
     {loading && <p role="status" className="library-hint">{t("正在读取曲库…")}</p>}
     {!loading && !tracks.length && <div className="library-empty"><FolderOpen size={36} /><h2>{t("把喜欢的音乐带过来")}</h2><p>{t("导入歌单后即可浏览、收藏与播放。音源会在点播时匹配。")}</p></div>}
