@@ -4,16 +4,22 @@ import { useEffect } from 'react'
 export function useScrollingEffects(shell: HTMLElement | null) {
   useEffect(() => {
     if (!shell) return
-    let timer: ReturnType<typeof setTimeout> | undefined
+    let frame = 0, lastScroll = 0, idleFrames = 0
+    const checkIdle = (now: number) => {
+      idleFrames++
+      if (idleFrames >= 3 && now - lastScroll >= 180) {
+        shell.removeAttribute('data-scrolling'); frame = 0
+      } else frame = requestAnimationFrame(checkIdle)
+    }
     const onScroll = () => {
       if (!shell.hasAttribute('data-scrolling')) shell.setAttribute('data-scrolling', '')
-      clearTimeout(timer)
-      timer = setTimeout(() => shell.removeAttribute('data-scrolling'), 180)
+      lastScroll = performance.now(); idleFrames = 0
+      if (!frame) frame = requestAnimationFrame(checkIdle)
     }
     shell.addEventListener('scroll', onScroll, { capture: true, passive: true })
     return () => {
       shell.removeEventListener('scroll', onScroll, true)
-      clearTimeout(timer); shell.removeAttribute('data-scrolling')
+      cancelAnimationFrame(frame); shell.removeAttribute('data-scrolling')
     }
   }, [shell])
 }
