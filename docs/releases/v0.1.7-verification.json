@@ -1,0 +1,63 @@
+{
+  "source": "Real public GitHub Release; anonymous Node HTTPS download and actual Rust Tauri updater helper",
+  "verifiedAtUtc": "2026-12-07T11:13:21.572606+00:00",
+  "fromVersion": "0.1.1",
+  "version": "0.1.7",
+  "installerBytes": 61200873,
+  "sha256": "338ed46ff0dca02f4652b4de766880eb28ee9f45fef560e34220e8524ea15994",
+  "anonymous": true,
+  "installed": false,
+  "tagCommit": "655506ced51b04f1722ff5f1f5cee756bf8e11e5",
+  "manifestUrl": "https://github.com/augustlies/melo-desktop/releases/latest/download/latest.json",
+  "installerUrl": "https://github.com/augustlies/melo-desktop/releases/download/v0.1.7/Melo_0.1.7_x64-setup.exe",
+  "checksPassed": [
+    "manifest version and both platform aliases match tag/filename",
+    "standalone sig equals manifest signature",
+    "real updater discovers 0.1.1 -> 0.1.7 anonymously",
+    "production public key verifies installer and signed version",
+    "one-byte installer tamper rejected",
+    "forged manifest version rejected",
+    "SHA-256 equals GitHub asset digest",
+    "temporary downloads removed"
+  ],
+  "pendingOwnerVerification": [
+    "Windows 10/11 passive NSIS installation, UAC and restart",
+    "physical WASAPI playback and Windows media controls",
+    "System suspend/hibernate sleep-timer behavior and Windows physical timing"
+  ],
+  "verifiedOn": [
+    "Linux development host",
+    "Windows GitHub Actions release runner"
+  ],
+  "releaseWorkflow": "https://github.com/augustlies/melo-desktop/actions/runs/47806452528",
+  "releaseWorkflowResult": "success",
+  "ciWorkflow": "https://github.com/augustlies/melo-desktop/actions/runs/47806452475",
+  "ciWorkflowResult": "success",
+  "ciCommit": "655506ced51b04f1722ff5f1f5cee756bf8e11e5",
+  "ciTests": {
+    "rustLinux": 148,
+    "rustWindows": 143,
+    "vitest": 65,
+    "chromium": 26,
+    "node": 2
+  },
+  "linuxNativeResume": {
+    "queueCount": 30,
+    "savedPositionMs": 12000,
+    "resumedPositionUs": 12000000,
+    "freshPlayingMs": 509,
+    "metadataTablesRestored": 11
+  },
+  "linuxNativeSleepTimer": {
+    "source": "real Tauri/WebKitGTK, private Xvfb/D-Bus/PulseAudio, synthetic local tracks",
+    "timerMinutes": 1,
+    "elapsedSeconds": 62.519,
+    "pausedForFirstSeconds": 35,
+    "minimizedAtExpiry": true,
+    "pausedPositionUs": 25093000,
+    "historyPlayedMs": 27758,
+    "historyEndReason": "playing",
+    "trackAndPositionRetained": true,
+    "explicitMediaPlayResumed": true
+  }
+}
