@@ -289,5 +289,8 @@ export const translations: Record<string, string> = {
   "请在桌面应用中使用睡眠定时。": "Use the desktop app for the sleep timer.",
   "拖入音乐文件或文件夹，留在自己的曲库。": "Drop music files or folders into your library.",
   "松开，带入你的音乐": "Drop to bring your music in",
+  "迷你播放器": "Mini player",
+  "返回完整窗口": "Return to full window",
+  "窗口置顶": "Always on top",
   "支持音乐文件和文件夹，不会打断当前播放。": "Music files and folders welcome. Your music keeps playing."
 }

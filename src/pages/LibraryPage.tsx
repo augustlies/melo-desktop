@@ -13,10 +13,10 @@ import './LibraryPage.css'
 export function libraryPlayable(track: ipc.LibraryTrack, i = 0): PlayableTrack {
   return { key: track.id, libraryId: track.id, title: track.title, artist: track.artist || '未知艺人', album: track.album || undefined, durationMs: track.durationMs, loved: track.loved, matchStatus: track.matchStatus, art: ['art-sunset', 'art-city', 'art-ocean', 'art-flower'][i % 4] }
 }
-export function LibraryPage({ solid, currentKey, onSelect, onQueue, previewTracks, onLove, revision = 0, initialPlaylist = null }: {
+export function LibraryPage({ solid, currentKey, onSelect, onQueue, previewTracks, onLove, revision = 0, initialPlaylist = null, suspended = false }: {
   solid: boolean; currentKey: string; onSelect: (track: PlayableTrack) => void
   onQueue: (tracks: PlayableTrack[]) => void; previewTracks: PlayableTrack[]
-  onLove?: (track: PlayableTrack, loved: boolean) => void; revision?: number; initialPlaylist?: string | null
+  onLove?: (track: PlayableTrack, loved: boolean) => void; revision?: number; initialPlaylist?: string | null; suspended?: boolean
 }) {
   const { t } = useLanguage()
   const [data, setData] = useState<ipc.LibraryData>({ playlists: [], tracks: [] })
@@ -127,7 +127,7 @@ export function LibraryPage({ solid, currentKey, onSelect, onQueue, previewTrack
     } catch (cause) { if (mounted.current && sequence === operation.current) setError(String(cause)) }
     finally { if (mounted.current && sequence === operation.current) { importBusy.current = false; setBusy(false) } }
   }
-  const dragging = useNativeFileDrop(paths => { void importLocal(paths) }, setError, busy || localBusy)
+  const dragging = useNativeFileDrop(paths => { void importLocal(paths) }, setError, busy || localBusy || suspended)
   const tracks = ipc.isDesktop() ? data.tracks.map(libraryPlayable) : previewTracks
   const filtered = tracks.filter(track => `${track.title} ${track.artist}`.toLowerCase().includes(query.trim().toLowerCase()))
   async function like(track: PlayableTrack) {

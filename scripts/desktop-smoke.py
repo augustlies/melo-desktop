@@ -180,6 +180,80 @@ def drag_titlebar(window):
     raise AssertionError('Dragging the custom titlebar did not move the window')
 
 
+def mini_player_acceptance(database, window):
+    original = geometry(window)
+    metadata = mpris_property('Metadata')
+    paused = mpris_property('Position')
+    with sqlite3.connect(database) as connection:
+        sessions = connection.execute('SELECT COUNT(*) FROM play_events').fetchone()[0]
+    assert 'Paused' in mpris_property('PlaybackStatus')
+    assert '_NET_WM_STATE_ABOVE' not in command('xprop', '-id', window, '_NET_WM_STATE')
+
+    def enter():
+        click(window, 390)
+        eventually(lambda: (geometry(window)['WIDTH'], geometry(window)['HEIGHT']) == (420, 260), 'Mini player did not resize the real main window')
+    enter()
+    compact = geometry(window)
+    assert mpris_property('Metadata') == metadata and mpris_property('Position') == paused
+    command('xdotool', 'mousemove', str(compact['X'] + 264), str(compact['Y'] + 35), 'click', '1')
+    eventually(lambda: '_NET_WM_STATE_ABOVE' in command('xprop', '-id', window, '_NET_WM_STATE'), 'Mini player pin did not set native always-on-top')
+    command('scrot', '--overwrite', '--focused', 'docs/screenshots/v2-mini-player-native.png')
+    # The compact titlebar remains draggable.
+    command('xdotool', 'mousemove', str(compact['X'] + 90), str(compact['Y'] + 35), 'mousedown', '1', 'sleep', '0.4',
+            'mousemove', str(compact['X'] + 110), str(compact['Y'] + 45), 'sleep', '0.3',
+            'mousemove', str(compact['X'] + 130), str(compact['Y'] + 55), 'sleep', '0.3', 'mouseup', '1')
+    eventually(lambda: geometry(window)['X'] >= compact['X'] + 20, 'Mini titlebar did not move the real window')
+    compact = geometry(window)
+    # Pointer Play/Pause must use the existing real engine session, not reload.
+    command('xdotool', 'mousemove', str(compact['X'] + 85), str(compact['Y'] + 178), 'click', '1')
+    eventually(lambda: 'Playing' in mpris_property('PlaybackStatus'), 'Mini Play did not resume native playback')
+    old_us = int(re.search(r'int64 (\d+)', paused).group(1))
+    eventually(lambda: int(re.search(r'int64 (\d+)', mpris_property('Position')).group(1)) > old_us + 500000, 'Mini playback clock did not advance')
+    command('xdotool', 'click', '1')
+    eventually(lambda: 'Paused' in mpris_property('PlaybackStatus'), 'Mini Pause did not pause native playback')
+    time.sleep(0.4)
+    mini_paused = mpris_property('Position')
+    command('xdotool', 'key', 'Escape')
+    eventually(lambda: geometry(window) == original, 'Leaving mini did not restore original native geometry')
+    assert '_NET_WM_STATE_ABOVE' not in command('xprop', '-id', window, '_NET_WM_STATE')
+    assert mpris_property('Metadata') == metadata and mpris_property('Position') == mini_paused
+    # A maximized entry must restore both maximization and the original normal bounds.
+    set_maximized(window, True)
+    enter()
+    command('xdotool', 'key', 'Escape')
+    eventually(lambda: maximized(window), 'Leaving mini did not restore maximized mode')
+    set_maximized(window, False)
+    eventually(lambda: geometry(window) == original, 'Mini overwrote normal bounds of the maximized window')
+    assert mpris_property('Metadata') == metadata and mpris_property('Position') == mini_paused
+    with sqlite3.connect(database) as connection:
+        assert connection.execute('SELECT COUNT(*) FROM play_events').fetchone()[0] == sessions
+    Path('docs/screenshots/v2-mini-player-native.json').write_text(json.dumps({
+        'source': 'real Linux Tauri / dedicated Xvfb, Openbox, D-Bus and private PulseAudio',
+        'original': original, 'compact': compact, 'restored': geometry(window),
+        'pausedBefore': paused, 'pausedAfterPlayPause': mini_paused,
+        'sameMprisMetadata': True, 'sameHistorySessionCount': sessions,
+        'passed': ['420x260 native resize', 'always-on-top then reset', 'pointer drag', 'pointer Play/Pause', 'Escape restores geometry', 'maximized then normal bounds restored'],
+    }, indent=2) + '\n')
+    print('PASS: real compact window/pin/drag/Play/Pause/Escape/maximized restore preserve native media and history session', flush=True)
+
+
+def mini_window_acceptance(window):
+    original = geometry(window)
+    for from_maximized in (False, True):
+        if from_maximized:
+            set_maximized(window, True)
+        click(window, 390)
+        eventually(lambda: (geometry(window)['WIDTH'], geometry(window)['HEIGHT']) == (420, 260), 'Mini actual X11 geometry did not resize')
+        command('xdotool', 'key', 'Escape')
+        if from_maximized:
+            eventually(lambda: maximized(window), 'Mini did not restore maximized state')
+            set_maximized(window, False)
+        time.sleep(0.5)
+        print('Mini bounds restore:', {'fromMaximized': from_maximized, 'before': original, 'after': geometry(window)}, flush=True)
+        eventually(lambda: geometry(window) == original, 'Mini normal bounds changed after restore')
+    print('PASS: isolated actual X11 mini normal/maximized geometry round-trip', flush=True)
+
+
 def window_closed():
     return subprocess.run(['xdotool', 'search', '--onlyvisible', '--name', '^Melo$'], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL).returncode == 1
 
@@ -416,6 +490,10 @@ def main():
                 command('scrot', '--overwrite', '--focused', 'docs/screenshots/p0-native-linux.png')
                 command('scrot', '--overwrite', '--focused', 'docs/screenshots/clean-home-native.png')
                 box = geometry(window)
+                if '--mini-window-only' in sys.argv:
+                    mini_window_acceptance(window)
+                    close_native_window(window)
+                    return
                 if '--local-folder-only' in sys.argv:
                     local_folder_acceptance(database, window, box, scratch)
                     local_drop_acceptance(database, window, box, scratch, env)
@@ -630,6 +708,7 @@ def main():
                 time.sleep(0.5)
                 assert mpris_property('Position') == immersive_position, 'Collapsing Now Playing sought the engine'
                 print('PASS: real native Now Playing expand/Escape preserves paused MPRIS session/position; screenshot recorded', flush=True)
+                mini_player_acceptance(database, window)
                 with sqlite3.connect(database) as connection:
                     first = connection.execute("SELECT track_id FROM play_events ORDER BY id LIMIT 1").fetchone()[0]
                     connection.execute("INSERT INTO track_tags VALUES (?, 'native-test-tag')", (first,))

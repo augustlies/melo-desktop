@@ -88,3 +88,8 @@ Run `pnpm build && pnpm test:e2e` to refresh browser evidence and `pnpm test:des
 - `v2-local-drop-hover.png` / `v2-local-drop-imported.png`: Chromium with explicitly simulated native IPC; Chinese dark drop target and ordered synthetic result. No player load/seek/stop/play is dispatched.
 - `v2-local-drop-light-solid.png`: Chromium simulated IPC, English 900×600 light/solid/reduced motion; clear drop target with the same mounted transport.
 - `v2-local-drop-native-hover.png` / `v2-local-drop-native.png` / `.json`: actual Linux GTK URI-list drag into Tauri/WebKitGTK, private Xvfb/D-Bus/PulseAudio and synthetic WAVs. Unicode/space folder plus a separate file and duplicate nested path yield three ordered canonical sources, corrupt MP3 skipped, no new playback/history. Windows Explorer and physical listening remain owner verification.
+
+### v0.1.14 Mini player
+
+- `v2-mini-player.png` / `v2-mini-player-light-solid.png`: Chromium browser preview, 420×260, Chinese dark glass and English light/solid/reduced motion with original long metadata. The same mounted transport retains paused progress, queue and likes; browser pinning is disabled. Separate simulated Windows-clearance and IPC tests do not establish Windows native behavior.
+- `v2-mini-player-native.png` / `.json`: the real Linux Tauri main window in the driver's private Xvfb/Openbox/D-Bus/PulseAudio. Native 420×260 geometry, actual always-on-top then reset, pointer dragging/Play/Pause, Escape and maximized/normal-bound restoration are checked against real MPRIS and temporary SQLite history identity. Linux uses the frost fallback. Windows pinning, Snap/mixed DPI, fullscreen and physical listening remain owner verification.

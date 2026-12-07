@@ -173,3 +173,17 @@ it('ignores native drops while choosing a playlist and browser drops never start
   expect(drop.defaultPrevented).toBe(true)
   expect(ipc.beginLocalLibraryImport).not.toHaveBeenCalled()
 })
+
+it('suspends native drops in mini mode while retaining the current library filter and mounted state', async () => {
+  const view = render(<LibraryPage {...props} />)
+  await screen.findByText('Song')
+  const filter = screen.getByRole('textbox', { name: '筛选曲库' })
+  fireEvent.change(filter, { target: { value: 'Artist' } })
+  view.rerender(<LibraryPage {...props} suspended />)
+  await act(async () => { nativeDrop({ type: 'enter' }); nativeDrop({ type: 'drop', paths: ['/music/one.wav'] }) })
+  expect(ipc.beginLocalLibraryImport).not.toHaveBeenCalled()
+  expect(screen.queryByText('松开，带入你的音乐')).not.toBeInTheDocument()
+  view.rerender(<LibraryPage {...props} />)
+  expect(screen.getByRole('textbox', { name: '筛选曲库' })).toBe(filter)
+  expect(filter).toHaveValue('Artist')
+})

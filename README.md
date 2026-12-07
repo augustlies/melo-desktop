@@ -32,6 +32,10 @@ Open **Audio settings → Sleep timer** to pause after 15/30/45/60 minutes or a 
 
 Click the playback cover to expand Now Playing. The existing transport, word clock and queue keep running. Collapse or press `Esc` to return; dialogs take Escape first. Lyrics remain offline until you explicitly request an online lookup. Missing covers use original Melo illustrations. Light/dark, solid and reduced motion are supported.
 
+迷你播放器 / Mini player（0.1.14）：点击顶栏小窗图标，把当前窗口收成420×260的小播放器；可置顶、拖动、调整大小、切歌、暂停、调音量和进度。按 `Esc`、点击展开或封面恢复原窗口/页面，队列和音频设置会先展开再打开。播放会话与队列继续保留，退出小窗恢复原来的窗口尺寸、位置、最大化与置顶状态。小窗状态仅在本次运行中有效。
+
+Use the top-bar mini-player button for a compact 420×260 window with optional always-on-top, transport, volume and seeking. Press `Esc`, expand or click the cover to restore your window and page. Queue/audio dialogs expand first. The same playback session and queue continue; original geometry, maximization and pinning return on exit. Compact mode lasts for this session only.
+
 键盘快捷键 / Keyboard shortcuts（0.1.8）：顶栏键盘按钮或 `?` 打开帮助。空格播放/暂停，`←` / `→` 后退/前进 5 秒，`Ctrl` / `⌘` + `←` / `→` 切歌，`↓` / `↑` 调整音量 5%，`M` 静音，`L` 歌词，`Q` 队列，`Ctrl` / `⌘` + `K` 打开并聚焦搜索。仅在 Melo 窗口内生效；输入文字、操作控件和打开弹窗时保留原有按键行为。帮助里可关闭快捷键并记住选择，系统媒体键独立可用。
 
 Open help from the top-bar keyboard button or `?`. Space plays/pauses; Left/Right seek five seconds; Ctrl/Cmd + Left/Right switch tracks; Down/Up change volume by 5%; M mutes; L opens lyrics; Q opens the queue; Ctrl/Cmd + K focuses search. These shortcuts work inside the focused Melo window and leave typing, controls and dialogs to their native keyboard behavior. Help has a persistent opt-out; OS media keys work independently.

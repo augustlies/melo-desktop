@@ -3,6 +3,8 @@ import { invoke } from '@tauri-apps/api/core'
 import { listen, type UnlistenFn } from '@tauri-apps/api/event'
 import { open, save } from '@tauri-apps/plugin-dialog'
 import { getCurrentWindow } from '@tauri-apps/api/window'
+import { LogicalSize, PhysicalSize, PhysicalPosition } from '@tauri-apps/api/dpi'
+import { createWindowPresentation } from './windowPresentation'
 
 let requestSequence = 0
 let sleepRevision = 0
@@ -13,6 +15,42 @@ export type WindowAction = 'minimize' | 'toggleMaximize' | 'close'
 export async function controlWindow(action: WindowAction): Promise<void> {
   if (!isDesktop()) return
   await getCurrentWindow()[action]()
+}
+
+let windowPresentation: ReturnType<typeof createWindowPresentation> | null = null
+export interface MiniPlayerWindow { mini: boolean; pinned: boolean; error: string | null }
+let previewMini = false
+let previewPinned = false
+/** Main capability only. Browser mode previews presentation without native IO. */
+export async function miniPlayerWindow(action: 'enter' | 'exit' | 'pin' | 'unpin'): Promise<MiniPlayerWindow> {
+  if (!isDesktop()) {
+    if (action === 'enter') previewMini = true
+    else if (action === 'exit') { previewMini = false; previewPinned = false }
+    else previewPinned = action === 'pin'
+    return { mini: previewMini, pinned: previewPinned, error: null }
+  }
+  if (!windowPresentation) {
+    const native = getCurrentWindow()
+    windowPresentation = createWindowPresentation({
+      innerSize: () => native.innerSize(), outerPosition: () => native.outerPosition(),
+      isMaximized: () => native.isMaximized(), isFullscreen: () => native.isFullscreen(),
+      isAlwaysOnTop: () => native.isAlwaysOnTop(), isResizable: () => native.isResizable(),
+      unmaximize: () => native.unmaximize(), maximize: () => native.maximize(),
+      setFullscreen: value => native.setFullscreen(value),
+      setAlwaysOnTop: value => native.setAlwaysOnTop(value), setResizable: value => native.setResizable(value),
+      setPosition: value => native.setPosition(new PhysicalPosition(value.x, value.y)),
+      setPhysicalSize: value => native.setSize(new PhysicalSize(value.width, value.height)),
+      setLogicalSize: (width, height) => native.setSize(new LogicalSize(width, height)),
+      setLogicalMinSize: (width, height) => native.setMinSize(new LogicalSize(width, height)),
+    })
+  }
+  try {
+    if (action === 'enter' || action === 'exit') await windowPresentation.mode(action === 'enter')
+    else await windowPresentation.pin(action === 'pin')
+    return { ...windowPresentation.state(), error: null }
+  } catch (cause) {
+    return { ...windowPresentation.state(), error: String(cause) }
+  }
 }
 
 export interface AppStatus {
