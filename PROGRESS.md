@@ -10,6 +10,7 @@ Status: IN PROGRESS — 按TASK第二阶段持续打磨至2026-12-20，不写DON
 - 原生driver新增独占display上的原创GTK URI-list drag source（python3-gi/GTK3，CI依赖同步），不用注入JS/模拟native事件冒充拖放。**原生专项退出0**：真实目录chooser导入根/子目录两首WAV，时长100/200ms；真实拖入中文/空格folder+单文件+重复路径→三首ordered SQLite，100/200/300ms与3条canonical local sources、坏MP3跳过、无新增播放history。已目视 **v2-local-folder-import-native.png / v2-local-drop-native-hover.png / v2-local-drop-native.png**及各JSON，Linux为WebKitGTK磨砂fallback，未当作Windows/物理听感。
 - 目录chooser原驱动点击落在Open按钮下方；Return重试又误选nested子目录，均如实失败、未放宽2首/根目录断言。最终改为路径输入仍聚焦时按GTK Open助记键 **Alt+O**，保留真实原生chooser→IPC→SQLite链路。GTK drag helper首试因系统同时装GTK4而加载错误Gdk版本，显式require Gdk3并传递同一临时XDG环境后通过。第一次完整native至sleep/恢复/2,000首均通过但末尾chooser失败，不记整套通过；修正后完整回归在跑，最终CI/Release/匿名生产验签结果在下方补录。
 
+- **最终完整 `pnpm test:desktop`退出0**：真实GTK目录选择/拖放、2,000首滚动、11表删库重启逐字段恢复、更新opt-out、42%mute、30首队列12秒恢复（新历史仅503ms）、**3,124ms manual_skip / 46,506ms自然completed**、MPRIS/歌词/正在播放、最小化真实1分钟timer **60.183秒 / 22,731,000µs** 保持position且不计skip均通过。本轮保留新增拖放/目录chooser PNG与JSON；其余自动刷新的历史截图还原，未将旧证据冒充本轮新增功能。已提交推送 **a836cf0**，远端 CI **47880001901** / Windows Release **47880001611** 正在运行，Frontend已成功；下一步核对全部jobs/公开实际发行验签并更新最终交付记录。
 
 ## 本轮完成（2026-12-07：第二阶段 0.1.12 本地文件夹导入收尾与真实取消反馈）
 - 开工先读 TASK、PROGRESS、AGENTS 与 RESEARCH 5.1–5.4。HEAD 是上一轮自动保存 **75182b9 / 0.1.11**，并非已完整验收的交付；其 CI **47852021671** / Release **47852021450** 当时仍在运行。先收尾现有文件夹导入，不另开迷你播放器；沿用 glisse skill 与现有封装，无子代理、真实账号/用户音乐或其他服务操作。保留所有 Windows/live/物理项目 pending，不写 DONE。
