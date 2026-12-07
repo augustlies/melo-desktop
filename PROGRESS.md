@@ -4,6 +4,12 @@ Status: IN PROGRESS — P0.1/P0.2、P1.5、P2.1 与 P2.2 已完成 Linux/浏览�
 
 
 
+## 本轮施工（2026-12-07：CI 验签修复与公开发行验收）
+- 先读 TASK、完整 PROGRESS、AGENTS 与 RESEARCH 5.1–5.4，执行主人 16:40 看护要求先查失败 CI。`47767941021` 的 Frontend / Linux 均已成功（含 settings modal 后完整 native 验收），实际剩余为 Windows 两个 updater 测试 `Minisign(InvalidSignature)`，不是继续猜测 modal 时序。
+- 本机用独立临时 Git index 和 `core.autocrlf=true checkout-index` 复现：已签名的原创 payload 从 **39 字节 LF → 40 字节 CRLF**。新增 `.gitattributes` 将 updater fixture 全部标为 `-text`，相同 checkout 复跑保持 **39 字节完全一致**；现有生产 verifier 回归测试追加断言 CRLF 改写必定拒签，没有归一化签名内容、关闭验签或跳过 Windows 测试。
+- 修复本地检查已通过：`pnpm build`、**45 Vitest**、release-version Node 测试、fmt、Clippy **-D warnings**、**129 Rust tests**；4 个原生 helper 和1个真实 Release helper 仍显式 ignored（真实 Release helper 随后单独执行）。仅测试/Git 属性修复不变更应用版本，先提交推送让 Windows runner 验证，继续处理主人 **15:31 公开源码 + LICENSE/安装截图**要求。
+- `gh repo view` 确认已经是 **PUBLIC**，未操作仓库可见性。无 Authorization/PAT 的 curl 已实际下载公开 latest.json 和 **61,160,770-byte v0.1.1 NSIS**；SHA-256 **37c00b5192d420f6227f22824c2b99f4fa969960a6d1b6768b559e0fe1753154** 与 GitHub asset digest 相等。生产公钥/版本绑定验签结果及新公开版本的最终 CI/Release 结果待本节补录。后续原生 YTM/BotGuard、可选 JS 插件、GitHub/WebDAV 同步仍未实现，整项 P2.4 与 STATUS: DONE 不勾选。
+
 ## 本轮完成（2026-12-07，北京时间：14:24 自动更新优先 + P2.4 自建源）
 - 开工先读 TASK、PROGRESS、AGENTS 与 RESEARCH 第五章，确认上一音频提交 CI **47753231082** 全绿，随后 autosave CI **47762810134** 也全绿。按交接先做独立的 OpenSubsonic/HTTP，施工中检测到 TASK 新增 **14:24 自动更新**最高优先级要求，立即并入本轮。已读并沿用 Glisse skill/现有 wrapper；没有子代理、GPL 播放器源码、付费接口、真实用户音乐或其他服务操作。版本统一递增为 **0.1.1**，P2.4 整项和 STATUS: DONE 继续不勾选。
 - 自动更新锁定 **tauri-plugin-updater 2.14.1**（只开 rustls，不开默认 TLS/zip）与 **process 2.4.0**。`updates.rs` 保存独立 `updates.json` 偏好，原子写入；一个后台操作槽和 revision fence 阻止重复检查/下载与关闭后迟到的 Ready。App 级 hook 启动与每 **6 小时**检查；外观设置里可关闭或立即检查。准备完成只显示小提示“新版本已准备好，重启更新”，显式点击才安装；不在下载完成时中断音乐。所有 invoke 仍只在 ipc.ts。

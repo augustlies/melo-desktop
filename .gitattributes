@@ -1,0 +1,3 @@
+# Signed fixtures are byte sequences, even when the payload looks like text.
+# core.autocrlf must never rewrite them on Windows checkout.
+src-tauri/tests/fixtures/updater/* -text

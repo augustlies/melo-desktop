@@ -97,6 +97,12 @@ fn bad_signature_version_mismatch_and_non_newer_manifests_are_rejected() {
         .unwrap()
         .unwrap();
     update.verify(PAYLOAD).unwrap();
+    // Windows checkout used to convert this signed LF payload to CRLF.
+    // Git must preserve the fixture bytes; the verifier must reject any rewrite.
+    let crlf = String::from_utf8(PAYLOAD.to_vec())
+        .unwrap()
+        .replace('\n', "\r\n");
+    assert!(update.verify(crlf.as_bytes()).is_err());
     let mut forged = manifest("https://example.invalid", SIGNATURE);
     forged["version"] = json!("10.0.0");
     assert!(updater
