@@ -137,7 +137,9 @@ jobs:
         run: pnpm tauri build --bundles nsis
       - name: Unit tests and credential vault restart with Windows Credential Manager
         run: |
-          cargo test --release --manifest-path src-tauri/Cargo.toml --lib
+          # Include the unchanged <3s cold-import acceptance without competing
+          # with every SQLite migration/restore and DSP test on the same runner.
+          cargo test --release --manifest-path src-tauri/Cargo.toml --lib -- --test-threads=1
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           cargo test --release --manifest-path src-tauri/Cargo.toml --test native_vault -- --ignored --exact native_keyring_restart --nocapture
       - uses: actions/upload-artifact@v4

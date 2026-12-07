@@ -19,6 +19,9 @@ Status: IN PROGRESS — P0.1/P0.2、P1.5、P2.1 与 P2.2 已完成 Linux/浏览�
 - **下一步（本轮提交后）**：盯 `4ec16f2` 的 Windows 验签回归和0.1.2新 CI/Release，下载真实公开新包并执行线上发现/验签脚本；修到绿后补精确 run/tag/sha256。之后回到 P2.4 原创 Rust Innertube + 独立 Deno/yt-dlp BotGuard 边界，再做可选 JS 插件和 GitHub/WebDAV 轻量元数据同步；不要把这些仍未实现的扩展或 Windows 实机勾选完成。
 
 
+- `4ec16f2` 的远端 CI **47783266151**：Frontend/Linux 全绿，Windows **四个 updater 单测全部通过**，证明固定 fixture 字节修复有效。Windows 全量剩余两项是旧曲库 `<3s` 计时断言（千曲 **3.4377s**；同轮 SQLite 恢复/大量迁移等并发运行，总单测34.4s），不是验签回归。把 Windows 单元套件改为 `--test-threads=1`，让原有冷初始化/导入计时不和整套重I/O/DSP测试争用共享 runner；**不改3秒门槛、不删或忽略任何测试、不动生产导入逻辑**。本地按同样单线程命令复验，随后追加测试专用提交；05b0444 已创建的 v0.1.2 tag 保持不可移动。
+
+
 ## 本轮完成（2026-12-07，北京时间：14:24 自动更新优先 + P2.4 自建源）
 - 开工先读 TASK、PROGRESS、AGENTS 与 RESEARCH 第五章，确认上一音频提交 CI **47753231082** 全绿，随后 autosave CI **47762810134** 也全绿。按交接先做独立的 OpenSubsonic/HTTP，施工中检测到 TASK 新增 **14:24 自动更新**最高优先级要求，立即并入本轮。已读并沿用 Glisse skill/现有 wrapper；没有子代理、GPL 播放器源码、付费接口、真实用户音乐或其他服务操作。版本统一递增为 **0.1.1**，P2.4 整项和 STATUS: DONE 继续不勾选。
 - 自动更新锁定 **tauri-plugin-updater 2.14.1**（只开 rustls，不开默认 TLS/zip）与 **process 2.4.0**。`updates.rs` 保存独立 `updates.json` 偏好，原子写入；一个后台操作槽和 revision fence 阻止重复检查/下载与关闭后迟到的 Ready。App 级 hook 启动与每 **6 小时**检查；外观设置里可关闭或立即检查。准备完成只显示小提示“新版本已准备好，重启更新”，显式点击才安装；不在下载完成时中断音乐。所有 invoke 仍只在 ipc.ts。
