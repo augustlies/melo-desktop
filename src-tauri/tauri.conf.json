@@ -26,6 +26,6 @@
     "active": true,
     "targets": ["deb", "rpm"],
     "icon": ["icons/icon.png"],
-    "resources": ["sidecars/*", "../docs/THIRD_PARTY_NOTICES.md", "../docs/licenses/Apache-2.0.txt", "../docs/licenses/souvlaki-MIT.txt", "../docs/licenses/tauri-plugin-decoration-MIT.txt"]
+    "resources": ["sidecars/*", "../docs/THIRD_PARTY_NOTICES.md", "../docs/licenses/Apache-2.0.txt", "../docs/licenses/souvlaki-MIT.txt", "../docs/licenses/tauri-plugin-decoration-MIT.txt", "../docs/licenses/rubato-MIT.txt", "../docs/licenses/ebur128-MIT.txt"]
   }
 }

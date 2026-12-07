@@ -60,7 +60,7 @@ Linux 自动化测试不会连接现有桌面 keyring；Windows 测试只使用�
 
 `pnpm test:audio` starts a private PulseAudio server and records the null sink monitor while the production CPAL engine plays original FLAC, MP3, Ogg Opus and WebM Opus fixtures. It checks play/pause/seek/switch/finish and validates non-silent PCM energy. It never connects to an existing desktop audio server. Physical PipeWire/WASAPI listening is separate owner verification.
 
-`pnpm test:audio` 使用独立 PulseAudio socket 与空设备，录音确认生产 CPAL 管线确实输出 PCM，不会接触正在运行的桌面声音服务。音源和 PCM 暂为各 512 MiB 上限的整轨加载，尚非渐进播放；重采样为基础帧映射，WebM 尾部 padding 与高质量重采样/无缝衔接留待 P2。仅为 opus-decoder 0.1.1 关闭开发/测试构建的整数溢出检查，使其依赖的移位运算与 release 一致，应用代码仍保留检查和解码 panic 边界。
+`pnpm test:audio` 使用独立 PulseAudio socket 与空设备，录音确认生产 CPAL 管线确实输出 PCM，不会接触正在运行的桌面声音服务。音源和 PCM 暂为各 512 MiB 上限的整轨加载，尚非渐进播放；rubato sinc 重采样和本地预解码无缝衔接已实现，下一首 PCM 上限为 128 MiB；超限/未准备好时正常按需加载。Symphonia MKV 0.6.1 未透传 WebM DiscardPadding，WebM 末包可能仍留少于 20ms padding，不宣称所有容器均达到采样级无缝。仅为 opus-decoder 0.1.1 关闭开发/测试构建的整数溢出检查，使其依赖的移位运算与 release 一致，应用代码仍保留检查和解码 panic 边界。
 
 
 账号连接 / Account connections（P1.2）:
@@ -155,3 +155,16 @@ The native app uses souvlaki 0.9.3 for Linux MPRIS2 and Windows SMTC metadata, a
 Windows-only tauri-plugin-decoration 3.0.5 owns measured Snap Layout controls, starts hidden with native decorations, activates after frontend mount, and restores/reveals a native frame on failure. A ten-second startup watchdog also reveals the window if hydration fails. Linux retains its verified custom controls. A vendored MIT package changes only its incompatible Linux GTK manifest pin; see `src-tauri/vendor/PATCHES.md`. Windows 10/11 lock screen/SMTC artwork, Snap hover and 100/125/150/200% mixed-DPI monitor moves remain **pending owner verification**; cross-compilation and CI builds do not establish those hardware checks.
 
 Windows 装饰插件只在主窗口获得能力；YTM 远端登录窗口不使用该能力。真实锁屏/媒体浮窗、Snap Layout 和多 DPI 尚待主人实机验证。
+
+
+音频处理 / Audio processing（P2.4 第一部分）:
+
+播放条的「音频设置」可开关曲目响度均衡，偏好本地保存，默认开启。本地 ReplayGain track gain 优先，随后读取 R128 Q7.8 标签（从 −23 LUFS 基准换算到 −18 LUFS）；没有标签时在加载线程用 EBU R128 / BS.1770 integrated gating 测量到 −18 LUFS。增益上限 +20 dB，以测得的过采样真峰值保留 −1 dB 余量，并限制最终数字样本；这不是带 lookahead 的真峰值砖墙限幅器。静音、短片段和无效标签不产生无限增益；开关平滑约 10ms。测量只留内存，不修改音频或 schema-4 / JSON-v1 元数据。
+
+The playback bar's **Audio settings** toggles per-track normalization, enabled by default and persisted locally. Local ReplayGain tags take precedence, then R128 Q7.8 tags are adjusted from the −23 LUFS reference to −18 LUFS. Untagged PCM is analyzed on the loading worker with integrated EBU R128 gating. Gain is bounded to +20 dB and constrained by measured true peak with −1 dB headroom; final samples are clipped to the digital range. This is static peak protection, not a lookahead true-peak limiter. Silence, short clips and malformed tags receive safe fallbacks. A 10ms gain ramp smooths mode changes. Files and portable library metadata are unchanged.
+
+rubato 的有界 sinc 重采样代替最近邻取样，扣除滤波延迟、冲洗内部尾部、按有理帧数输出；支持单/双声道 8–384 kHz 输入，本轮不新增环绕声 downmix。当前本地队列预解码一首（128 MiB 上限），接在同一 CPAL 输出流尾部，准备好才无缝衔接；换队列、暂停、Seek、停止与陈旧回包有独立保护。在线源保持按需加载，不在后台读 Cookie/匹配/下载。自动衔接先完成旧 history session，再登记新 load ID 与 MPRIS/SMTC 元数据；高频播放钟仍不进 React。
+
+Bounded rubato sinc resampling replaces nearest-frame sampling, compensates filter delay, flushes internal padding and preserves the exact rational output length. Mono/stereo input at 8–384 kHz is supported. One upcoming local queue item is predecoded, capped at 128 MiB PCM, and appended to the same CPAL stream when ready. Remote sources stay lazy. Queue changes and seeks cancel stale speculation; automatic transitions retain separate load IDs, history sessions and media metadata without a frontend reload. WebM trailing DiscardPadding remains a documented container limitation. `pnpm test:audio` records a real +0.2 → −0.3 synthetic probe through its isolated null sink and checks for inserted silent frames; `pnpm test:desktop` validates natural local auto-advance and durable completed history. Windows hardware listening remains pending.
+
+P2.4 后续仍需原生 rustypipe/BotGuard、OpenSubsonic/HTTP/plugin providers 和私有 GitHub/WebDAV 元数据同步。本轮没有把这些扩展标为完成。

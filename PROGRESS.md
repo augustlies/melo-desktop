@@ -1,8 +1,23 @@
 # 施工进度 / Handoff
 
-Status: IN PROGRESS — P0.1/P0.2、P1.5、P2.1 与 P2.2 已完成 Linux/浏览器自动化验收。P1.1–P1.4 实现和隔离自动化已完成；物理音频、Windows 安装/硬件与真实账号/远端覆盖继续待主人验证。P2.3 系统媒体会话、PNG 封面与 Windows 窗口集成已实现并通过 Linux 自动化；Windows 实机仍待验证。下一项 P2.4 音频 DSP/无缝与扩展。
+Status: IN PROGRESS — P0.1/P0.2、P1.5、P2.1 与 P2.2 已完成 Linux/浏览器自动化验收。P1.1–P1.4 实现和隔离自动化已完成；物理音频、Windows 安装/硬件与真实账号/远端覆盖继续待主人验证。P2.3 系统媒体会话、PNG 封面与 Windows 窗口集成已实现并通过 Linux 自动化；Windows 实机仍待验证。P2.4 的 ReplayGain/EBU R128、rubato 与本地预解码无缝已实现，已通过 Linux/浏览器自动化验收；下一块是原生 rustypipe/BotGuard 与扩展音源/轻量同步。
 
 
+
+## 本轮完成（2026-12-07，北京时间：P2.4 音频 DSP 与本地预解码衔接）
+- 先读 TASK、PROGRESS、AGENTS、RESEARCH 5.1–5.4，确认上一代码 CI **47747610363** Frontend / Linux / Windows 三项全绿，继续交接指定的 P2.4 音频部分。使用现有 Glisse skill 和封装组件新增音频弹窗，没有子代理、付费接口、真实账号/用户音乐、GPL 播放器代码或其他 /root/work 服务操作。**P2.4 是音频 + 多组扩展的集合项，本轮不勾选整项，不写 STATUS: DONE。**
+- 新增 `audio/dsp.rs`，锁定纯 Rust **rubato 0.16.2**（关闭 FFT 默认特性）与 **ebur128 0.1.11**（不启用 C tests/API）。本地 Lofty ReplayGain track gain 优先，随后 R128 Q7.8 gain（−23 → −18 LUFS 换算 +5 dB，OpusHead output gain 仍只由解码器应用一次）；无标签时在加载 worker 测量 EBU R128 / BS.1770 integrated gating，目标 **−18 LUFS**。Histogram 有界内存、逐块取消、非有限 PCM 拒绝、静音/不足门限片段安全退回，增益限定 −60…+20 dB；过采样 true-peak 约束增益保留 −1 dB 余量，最终样本防数字溢出。这里是静态峰值保护，**不是 lookahead 真峰值砖墙限幅器**。
+- 设备采样率转换替换最近邻帧映射：rubato windowed sinc 抗混叠，1,024-frame 工作块，扣除滤波延迟、内部冲洗尾部并截取精确有理输出帧数；保留单声道复制/双声道合并、44.1/48/96/192 kHz、最后一个源帧和向后 Seek。只支持 mono/stereo 输入和输出，输入 8–384 kHz；不在本轮伪称环绕声 downmix。增益开关约 10ms 平滑，共用每帧增益保持声道同步。
+- 引擎增加一个独立 generation 的本地 next 槽：当前 PCM 仍最多 512 MiB，next 最多 **128 MiB**，超限/失败/来不及准备均回到原有按需加载；没有无限预加载整队列。SQLite 只挑现有 local source，并检查屏蔽；预解码不匹配/下载远端、不读取 vault。load 身份 + 单调 queue request ID 拒绝迟到 SQLite/解码回包；Pause 保留候选，Seek/Stop/Load 取消；换队列时清掉已提交的 next 尾部，避免候选删除后继续播放。
+- 准备好的 next PCM 直接附在同一个 CPAL 输出流尾部，旧音频真正被消费完才更换 load ID，期间不 pause/clear/reopen，也不等待前端 Finished→Stop→Load。事件桥先为旧 history session 发 Finished，再注册新 media/history Begin，随后 Ready/Playing/Position；用短同步 session fence 防止迟到 Transition 覆盖显式 Stop/Load，锁内无 await。前端只接受已登记的 next ID / from ID，并直接更新曲目与低频时钟；单曲重复循环也重新准备下一次，不新增 React 高频位置状态。
+- 长曲目原生验收发现了旧管线实际问题：PulseAudio 默认 callback 可一次索取数秒，而应用队列只有 250ms，导致反复填静音、真实播放和位置远慢于墙钟。生产配置现在按设备声明范围请求 **1,024-frame** period，队列至少容纳两个 period（常规仍 250ms），而非靠录音端恰好降低服务器延迟。CPAL callback 错误用 atomic 标记送回引擎，只产生当前 load 的一次 Error；Ready 后仍不触发网络换源风暴。没有更改第三方 CPAL 源码。
+- 播放条原占位音量装饰替换成真实「音频设置」按钮；沿用 Glisse Modal / Solid fallback，提供中英、可访问按下状态和独立持久化的响度开关，默认开启。标签/测量/PCM 不写入音频文件或 SQLite；继续兼容 **schema 4 / JSON v1** 的全部备份表，不新增需要隐式转换的列。MIT notices 和许可全文已记录并随安装包资源打包。
+- 已通过 fmt、Clippy **-D warnings**、**117 Rust tests / 42 Vitest**；普通 Cargo 测试明确跳过 4 个音频/keyring helper。Windows MSVC `PATH=/root/.local/bin:$PATH cargo xwin check --all-targets` 通过，依赖树无 openssl-sys / FFmpeg。新增行为测试覆盖实写 MP3 ReplayGain / Ogg R128 标签、不同原始响度的等响结果、静音/异常值、真峰值增益上限、35kHz 下采样抗混叠、精确尾部帧数、平滑/声道关系、精确连续 PCM、暂停/已提交候选撤销、迟到 queue IPC、一次设备错误，以及前端过期 transition / 不重复 Stop/Play / 同曲循环重新准备。
+- `pnpm test:audio` 已实际复跑四格式播放/暂停/Seek/结束，并增加同一生产 CPAL 流的 **+0.2 → −0.3** 原创 DC 探针。私有 PulseAudio monitor 录音在边界测得 **0 静音帧 / 48kHz**，**271,142 non-silent samples / active RMS 0.2271**；结果 `docs/screenshots/p2-audio-gapless.json`。此证据仅针对本地合成波形和本机空设备，不冒充物理耳听、Windows 或所有容器 padding 验收。
+- 最终 `pnpm build && pnpm test:e2e` **18 项 Chromium 全通过**，包含音频设置持久化/简中与英文；截图 `p2-audio-settings.png` 已目视检查。`pnpm test:desktop` **完整通过**：真实 CSV chooser / 21:9 推荐 / **3,094ms manual_skip**、MPRIS PNG/暂停/双向 Seek/Next/Previous/Stop→Play 后，自然等完 45 秒曲目，以 **46,443ms / completed** 结束旧 history session，下一首 Native Radio 02 已发布独立 Playing 元数据与 durable checkpoint。`p2-gapless-native.png/.json`、`p2-media-mpris.json` 和后续实际歌词截图均已目视/字段核对；暂停位置 **864,000µs** 不回退。修正音频按钮改变布局后的歌词指针位置后，真实 ELRC、JSON 导出/确认→删除 SQLite→重启恢复 **11 表逐字段一致**、2,000 首真实导入/虚拟滚动也全部通过，未跳过任何断言。
+- 验收驱动还修复了两个真实时序坑：点击后固定等 4 秒不等于已有 4 秒音频（现在先等真实 Playing，再听 3 秒）；`xdotool mousemove --sync` 在指针本来就在目标时可能无限等待（去掉该选项，保留 X11 顺序与真实 UI/SQLite 断言，外部命令加 10 秒超时）。自然完播历史要求 **44,000…48,000ms**，防止只在很长欠载后勉强推进。既有 WebKit 登录窗口销毁/portal 诊断没有被隐藏；所有桌面/音频检查仍只用自己的显示、D-Bus 与 PulseAudio。
+- 最终 `pnpm tauri build` 成功生成 Linux deb / rpm，均约 **91.74 MiB**，并从 deb 内容确认 rubato/ebur128 MIT 全文与 notices 已打包。最终 2,000 首 Chromium 仍只有 **20 DOM 行 / 126,000px / 440px**，p50 **17.1ms** / p95 **37.4ms** / 120 帧 4 次 >50ms、滚动中 0 帧提前恢复光学；这是本机负载采样，不是 Windows 性能认证。代码和证据即将提交推送，远端 CI 结果待推送后补录。
+- **未完成/下一块**：Windows 10/11 物理 WASAPI、不同设备/采样率硬件听感和长期性能仍待主人。Symphonia MKV 0.6.1 未透传 WebM `DiscardPadding`，WebM 最后包可能保留 <20ms padding；本轮没有伪造按容器时长剪裁，不能宣称所有 WebM 采样级无缝。后续按 P2.4 接 **rustypipe + rustypipe-botguard / yt-dlp fallback**，然后 OpenSubsonic、HTTP、可选 JS plugin 槽及私有 GitHub / ETag WebDAV 元数据同步；新增 DB 列/墓碑时必须显式升级 schema-4 JSON v1，而非静默丢历史。
 
 ## 本轮完成（2026-12-07，北京时间：P2.3 系统媒体会话、PNG 封面与 Windows Snap）
 - 开工读取 TASK、PROGRESS、AGENTS 和 RESEARCH 5.1–5.4，确认上一代码 CI 47743751702 三项全绿，按交接推进 P2.3。沿用已安装 Glisse skill 的导入/浮动效果/无障碍边界；没有子代理、付费接口、真实凭据/音乐、其他 /root/work 服务、GPL 播放器源码或仓库公开操作。

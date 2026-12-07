@@ -227,6 +227,7 @@ impl Session {
             return false;
         }
         match event {
+            PlayerEvent::Transition { .. } | PlayerEvent::NextReady { .. } => {}
             PlayerEvent::Ready { duration_ms } => {
                 self.duration = *duration_ms;
                 self.ready = true;

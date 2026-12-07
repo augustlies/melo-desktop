@@ -1,5 +1,6 @@
 use super::{
     decoder::{self, DecodedAudio},
+    dsp::{self, GainRamp, Normalization, PcmStream},
     output::{AudioOutput, OutputError},
 };
 use std::{
@@ -14,17 +15,27 @@ use std::{
     time::{Duration, Instant},
 };
 
-const CHUNK_FRAMES: usize = 1024;
-
 #[derive(Debug)]
 pub enum PlayerCommand {
     Load(PathBuf),
     LoadUrl(String, std::collections::BTreeMap<String, String>),
+    QueueNext(NextTrack),
+    ClearNext { after_id: u64 },
+    Normalize(Normalization),
     Play,
     Pause,
     SeekMs(u64),
     Stop,
     Shutdown,
+}
+
+#[derive(Debug, Clone)]
+pub struct NextTrack {
+    pub request_id: u64,
+    pub after_id: u64,
+    pub path: PathBuf,
+    pub track_id: Option<String>,
+    pub origin: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
@@ -37,6 +48,18 @@ pub enum PlayerEvent {
     PositionMs(u64),
     Playing(bool),
     Finished,
+    NextReady {
+        #[serde(rename = "nextId")]
+        next_id: u64,
+    },
+    Transition {
+        #[serde(rename = "fromRequestId")]
+        from_request_id: u64,
+        #[serde(rename = "trackId")]
+        track_id: Option<String>,
+        origin: String,
+        path: PathBuf,
+    },
     Error(String),
 }
 
@@ -54,10 +77,16 @@ struct Message {
     request_id: u64,
     generation: u64,
     command: Work,
+    preload_token: u64,
 }
 enum Work {
     Command(PlayerCommand),
     Loaded(Result<DecodedAudio, String>),
+    Preloaded {
+        next: NextTrack,
+        token: u64,
+        result: Result<DecodedAudio, String>,
+    },
 }
 
 pub struct PlayerHandle {
@@ -65,6 +94,8 @@ pub struct PlayerHandle {
     events: Receiver<PlayerNotification>,
     worker: Option<JoinHandle<()>>,
     generation: Arc<AtomicU64>,
+    preload_generation: Arc<AtomicU64>,
+    queue_sequence: AtomicU64,
 }
 impl PlayerHandle {
     pub fn spawn() -> Self {
@@ -78,6 +109,8 @@ impl PlayerHandle {
         let (event_tx, events) = mpsc::channel();
         let generation = Arc::new(AtomicU64::new(0));
         let worker_generation = generation.clone();
+        let preload_generation = Arc::new(AtomicU64::new(0));
+        let worker_preload = preload_generation.clone();
         let completion = commands.clone();
         let worker = thread::Builder::new()
             .name("melo-audio-engine".into())
@@ -89,6 +122,7 @@ impl PlayerHandle {
                             request_id,
                             generation: expected,
                             command,
+                            preload_token,
                         }) => match command {
                             Work::Command(PlayerCommand::Shutdown) => break,
                             Work::Command(PlayerCommand::Load(path)) => {
@@ -100,14 +134,12 @@ impl PlayerHandle {
                                     worker_generation.clone(),
                                     completion.clone(),
                                     move || {
-                                        let file = std::fs::File::open(path)
-                                            .map_err(|error| error.to_string())?;
-                                        decoder::decode_cancellable(
-                                            file,
+                                        load_local(
+                                            &path,
                                             decode_generation,
                                             expected,
+                                            512 * 1024 * 1024,
                                         )
-                                        .map_err(|error| error.to_string())
                                     },
                                 );
                             }
@@ -127,14 +159,80 @@ impl PlayerHandle {
                                             expected,
                                         )
                                         .map_err(|error| error.to_string())?;
-                                        decoder::decode_cancellable(
+                                        let mut audio = decoder::decode_cancellable(
                                             std::io::Cursor::new(bytes),
-                                            loading_generation,
+                                            loading_generation.clone(),
                                             expected,
                                         )
-                                        .map_err(|error| error.to_string())
+                                        .map_err(|error| error.to_string())?;
+                                        audio.loudness = dsp::analyze(&audio, None, &|| {
+                                            loading_generation.load(Ordering::Acquire) != expected
+                                        })?;
+                                        Ok(audio)
                                     },
                                 );
+                            }
+                            Work::Command(PlayerCommand::QueueNext(next)) => {
+                                if preload_token == worker_preload.load(Ordering::Acquire)
+                                    && next.after_id == engine.request_id
+                                    && engine.decoded.is_some()
+                                {
+                                    engine.cancel_next();
+                                    let token = preload_token;
+                                    let cancellation = worker_preload.clone();
+                                    let tx = completion.clone();
+                                    thread::spawn(move || {
+                                        let result = load_local(
+                                            &next.path,
+                                            cancellation.clone(),
+                                            token,
+                                            128 * 1024 * 1024,
+                                        );
+                                        if cancellation.load(Ordering::Acquire) == token {
+                                            let _ = tx.send(Message {
+                                                request_id: next.request_id,
+                                                generation: expected,
+                                                command: Work::Preloaded {
+                                                    next,
+                                                    token,
+                                                    result,
+                                                },
+                                                preload_token: token,
+                                            });
+                                        }
+                                    });
+                                }
+                            }
+                            Work::Command(PlayerCommand::ClearNext { after_id }) => {
+                                if after_id == engine.request_id
+                                    && preload_token == worker_preload.load(Ordering::Acquire)
+                                {
+                                    engine.cancel_next();
+                                }
+                            }
+                            Work::Preloaded {
+                                next,
+                                token,
+                                result,
+                            } => {
+                                if expected == worker_generation.load(Ordering::Acquire)
+                                    && token == worker_preload.load(Ordering::Acquire)
+                                    && next.after_id == engine.request_id
+                                {
+                                    // A failed speculative decode leaves normal queue advance intact.
+                                    if let Ok(audio) = result {
+                                        let next_id = next.request_id;
+                                        engine.next = Some(QueuedAudio {
+                                            info: next,
+                                            audio,
+                                            stream: None,
+                                            chunk: Vec::new(),
+                                            submitted: 0,
+                                            gain: GainRamp::new(1.0),
+                                        });
+                                        engine.emit(PlayerEvent::NextReady { next_id });
+                                    }
+                                }
                             }
                             Work::Loaded(result)
                                 if expected == worker_generation.load(Ordering::Acquire)
@@ -170,10 +268,40 @@ impl PlayerHandle {
             events,
             worker: Some(worker),
             generation,
+            preload_generation,
+            queue_sequence: AtomicU64::new(0),
         }
     }
 
     pub fn send(&self, request_id: u64, command: PlayerCommand) -> Result<(), String> {
+        if matches!(
+            command,
+            PlayerCommand::QueueNext(_) | PlayerCommand::ClearNext { .. }
+        ) {
+            if request_id < self.queue_sequence.fetch_max(request_id, Ordering::AcqRel) {
+                return Ok(());
+            }
+        } else if matches!(
+            command,
+            PlayerCommand::Load(_)
+                | PlayerCommand::LoadUrl(..)
+                | PlayerCommand::Stop
+                | PlayerCommand::Shutdown
+        ) {
+            self.queue_sequence.fetch_max(request_id, Ordering::AcqRel);
+        }
+        if matches!(
+            command,
+            PlayerCommand::Load(_)
+                | PlayerCommand::LoadUrl(..)
+                | PlayerCommand::Stop
+                | PlayerCommand::Shutdown
+                | PlayerCommand::QueueNext(_)
+                | PlayerCommand::ClearNext { .. }
+                | PlayerCommand::SeekMs(_)
+        ) {
+            self.preload_generation.fetch_add(1, Ordering::AcqRel);
+        }
         // Transport commands must not invalidate an in-flight track load.
         let generation = if matches!(
             command,
@@ -191,6 +319,7 @@ impl PlayerHandle {
                 request_id,
                 generation,
                 command: Work::Command(command),
+                preload_token: self.preload_generation.load(Ordering::Acquire),
             })
             .map_err(|_| "audio engine stopped".into())
     }
@@ -205,6 +334,35 @@ impl Drop for PlayerHandle {
             let _ = worker.join();
         }
     }
+}
+
+fn load_local(
+    path: &std::path::Path,
+    generation: Arc<AtomicU64>,
+    expected: u64,
+    max_pcm_bytes: usize,
+) -> Result<DecodedAudio, String> {
+    let file = std::fs::File::open(path).map_err(|e| e.to_string())?;
+    let mut audio =
+        decoder::decode_cancellable_bounded(file, generation.clone(), expected, max_pcm_bytes)
+            .map_err(|e| e.to_string())?;
+    if generation.load(Ordering::Acquire) != expected {
+        return Err("audio load was superseded".into());
+    }
+    let tagged = dsp::tag_gain(path);
+    audio.loudness = dsp::analyze(&audio, tagged, &|| {
+        generation.load(Ordering::Acquire) != expected
+    })?;
+    Ok(audio)
+}
+
+struct QueuedAudio {
+    info: NextTrack,
+    audio: DecodedAudio,
+    stream: Option<PcmStream>,
+    chunk: Vec<f32>,
+    submitted: u64,
+    gain: GainRamp,
 }
 
 fn spawn_loader(
@@ -224,6 +382,7 @@ fn spawn_loader(
                 request_id,
                 generation: expected,
                 command: Work::Loaded(result),
+                preload_token: 0,
             });
         }
     });
@@ -275,6 +434,11 @@ struct Engine<O, F> {
     submitted_frames: u64,
     last_position_report: Instant,
     position_floor: Cell<u64>,
+    pcm: Option<PcmStream>,
+    chunk: Vec<f32>,
+    gain: GainRamp,
+    normalization: Normalization,
+    next: Option<QueuedAudio>,
 }
 impl<O: PlaybackOutput, F: Fn() -> Result<O, OutputError>> Engine<O, F> {
     fn new(factory: F, events: Sender<PlayerNotification>) -> Self {
@@ -289,6 +453,11 @@ impl<O: PlaybackOutput, F: Fn() -> Result<O, OutputError>> Engine<O, F> {
             submitted_frames: 0,
             last_position_report: Instant::now(),
             position_floor: Cell::new(0),
+            pcm: None,
+            chunk: Vec::new(),
+            gain: GainRamp::new(1.0),
+            normalization: Normalization::default(),
+            next: None,
         }
     }
     fn emit(&self, event: PlayerEvent) {
@@ -311,6 +480,8 @@ impl<O: PlaybackOutput, F: Fn() -> Result<O, OutputError>> Engine<O, F> {
             output.clear()?;
         }
         self.submitted_frames = 0;
+        self.pcm = None;
+        self.chunk.clear();
         Ok(())
     }
     fn reset(&mut self, request_id: u64) {
@@ -319,6 +490,7 @@ impl<O: PlaybackOutput, F: Fn() -> Result<O, OutputError>> Engine<O, F> {
         self.output = None;
         self.request_id = request_id;
         self.decoded = None;
+        self.next = None;
         self.start_frame = 0;
         self.position_floor.set(0);
         if let Err(error) = result {
@@ -332,6 +504,9 @@ impl<O: PlaybackOutput, F: Fn() -> Result<O, OutputError>> Engine<O, F> {
     }
     fn try_control(&mut self, command: PlayerCommand) -> Result<(), OutputError> {
         match command {
+            PlayerCommand::Normalize(mode) => {
+                self.normalization = mode;
+            }
             PlayerCommand::Play if self.decoded.is_some() => {
                 if self.output.is_none() {
                     self.output = Some((self.factory)()?);
@@ -349,6 +524,7 @@ impl<O: PlaybackOutput, F: Fn() -> Result<O, OutputError>> Engine<O, F> {
                 self.emit(PlayerEvent::Playing(false));
             }
             PlayerCommand::SeekMs(position) => {
+                self.next = None;
                 if let Some(audio) = &self.decoded {
                     self.start_frame = (position as u128 * audio.sample_rate as u128 / 1000)
                         .min((audio.samples.len() / audio.channels as usize) as u128)
@@ -366,6 +542,7 @@ impl<O: PlaybackOutput, F: Fn() -> Result<O, OutputError>> Engine<O, F> {
                 }
             }
             PlayerCommand::Stop => {
+                self.next = None;
                 self.playing = false;
                 self.flush()?;
                 self.output = None;
@@ -384,7 +561,10 @@ impl<O: PlaybackOutput, F: Fn() -> Result<O, OutputError>> Engine<O, F> {
             let base = self.start_frame as u64 * 1000 / audio.sample_rate as u64;
             let played_ms = if let Some(output) = &self.output {
                 let queued = output.queued_samples()? as u64 / output.channels() as u64;
-                self.submitted_frames.saturating_sub(queued) * 1000 / output.sample_rate() as u64
+                (self.submitted_frames + self.next.as_ref().map(|n| n.submitted).unwrap_or(0))
+                    .saturating_sub(queued)
+                    * 1000
+                    / output.sample_rate() as u64
             } else {
                 0
             };
@@ -400,6 +580,16 @@ impl<O: PlaybackOutput, F: Fn() -> Result<O, OutputError>> Engine<O, F> {
         }
         Ok(())
     }
+    fn cancel_next(&mut self) {
+        if self.next.as_ref().is_some_and(|n| n.submitted > 0) {
+            // Queue edits may arrive after PCM commitment: discard the backend
+            // tail and restart at the consumed current position, never play a banned next track.
+            let _ = self.report_position();
+            let position = self.position_floor.get();
+            self.control(PlayerCommand::SeekMs(position));
+        }
+        self.next = None;
+    }
     fn pump(&mut self) {
         if !self.playing {
             return;
@@ -412,41 +602,107 @@ impl<O: PlaybackOutput, F: Fn() -> Result<O, OutputError>> Engine<O, F> {
         let (Some(audio), Some(output)) = (&self.decoded, &self.output) else {
             return Ok(());
         };
-        let source_frames = audio.samples.len() / audio.channels as usize;
-        let remaining = source_frames.saturating_sub(self.start_frame) as u128;
-        // Absolute rational frame positions avoid rounding drift and guarantee
-        // the final source frame is consumed even when downsampling.
-        let total =
-            (remaining * output.sample_rate() as u128).div_ceil(audio.sample_rate as u128) as u64;
-        if self.submitted_frames < total {
-            let count = (total - self.submitted_frames).min(CHUNK_FRAMES as u64) as usize;
-            let mut chunk = Vec::with_capacity(count * output.channels() as usize);
-            for frame in 0..count {
-                let source = self.start_frame
-                    + ((self.submitted_frames + frame as u64) as u128 * audio.sample_rate as u128
-                        / output.sample_rate() as u128) as usize;
-                for channel in 0..output.channels() as usize {
-                    // Stereo -> mono averages both channels; mono duplicates.
-                    let value = if output.channels() == 1 && audio.channels == 2 {
-                        (audio.samples[source * 2] + audio.samples[source * 2 + 1]) * 0.5
-                    } else {
-                        audio.samples[source * audio.channels as usize
-                            + channel.min(audio.channels as usize - 1)]
-                    };
-                    chunk.push(value);
+        if self.pcm.is_none() {
+            self.pcm = Some(
+                PcmStream::new(
+                    audio,
+                    self.start_frame,
+                    output.sample_rate(),
+                    output.channels(),
+                )
+                .map_err(OutputError::Dsp)?,
+            );
+            self.gain = GainRamp::new(audio.loudness.linear(self.normalization));
+        }
+        let total = self.pcm.as_ref().unwrap().total();
+        // Fill the bounded output queue, including the next track immediately
+        // after the current final sample. No clear, pause, stream reopen or UI round-trip.
+        for _ in 0..32 {
+            let (pcm, chunk, submitted, gain, source) = if self.submitted_frames < total {
+                (
+                    self.pcm.as_mut().unwrap(),
+                    &mut self.chunk,
+                    &mut self.submitted_frames,
+                    &mut self.gain,
+                    audio,
+                )
+            } else if let Some(next) = &mut self.next {
+                if next.stream.is_none() {
+                    next.stream = Some(
+                        PcmStream::new(&next.audio, 0, output.sample_rate(), output.channels())
+                            .map_err(OutputError::Dsp)?,
+                    );
+                    next.gain = GainRamp::new(next.audio.loudness.linear(self.normalization));
                 }
+                if next.submitted == next.stream.as_ref().unwrap().total() {
+                    break;
+                }
+                (
+                    next.stream.as_mut().unwrap(),
+                    &mut next.chunk,
+                    &mut next.submitted,
+                    &mut next.gain,
+                    &next.audio,
+                )
+            } else {
+                break;
+            };
+            if chunk.is_empty() {
+                *chunk = pcm.next(source).map_err(OutputError::Dsp)?;
+                gain.apply(
+                    chunk,
+                    source.loudness.linear(self.normalization),
+                    output.sample_rate(),
+                    output.channels(),
+                );
             }
-            match output.enqueue(&chunk) {
-                Ok(()) => self.submitted_frames += count as u64,
-                Err(OutputError::BufferFull) => {}
+            if chunk.is_empty() {
+                break;
+            }
+            match output.enqueue(chunk) {
+                Ok(()) => {
+                    *submitted += (chunk.len() / output.channels() as usize) as u64;
+                    chunk.clear();
+                }
+                Err(OutputError::BufferFull) => break,
                 Err(error) => return Err(error),
             }
-        } else if output.queued_samples()? == 0 {
-            output.pause()?;
-            self.playing = false;
-            self.report_position()?;
-            self.emit(PlayerEvent::Finished);
-            return Ok(());
+        }
+        let next_submitted = self.next.as_ref().map(|n| n.submitted).unwrap_or(0);
+        let queued = output.queued_samples()? as u64 / output.channels() as u64;
+        let consumed = (self.submitted_frames + next_submitted).saturating_sub(queued);
+        if self.submitted_frames == total && consumed >= total {
+            if next_submitted > 0 {
+                let next = self.next.take().unwrap();
+                let old_id = self.request_id;
+                self.request_id = next.info.request_id;
+                self.decoded = Some(next.audio);
+                self.pcm = next.stream;
+                self.chunk = next.chunk;
+                self.gain = next.gain;
+                self.start_frame = 0;
+                self.submitted_frames = next.submitted;
+                self.position_floor.set(0);
+                self.emit(PlayerEvent::Transition {
+                    from_request_id: old_id,
+                    track_id: next.info.track_id,
+                    origin: next.info.origin,
+                    path: next.info.path,
+                });
+                let audio = self.decoded.as_ref().unwrap();
+                self.emit(PlayerEvent::Ready {
+                    duration_ms: audio.samples.len() as u64 * 1000
+                        / (audio.sample_rate as u64 * audio.channels as u64),
+                });
+                self.emit(PlayerEvent::Playing(true));
+                self.report_position()?;
+            } else if queued == 0 {
+                output.pause()?;
+                self.playing = false;
+                self.report_position()?;
+                self.emit(PlayerEvent::Finished);
+                return Ok(());
+            }
         }
         if self.last_position_report.elapsed() >= Duration::from_millis(500) {
             self.report_position()?;
@@ -464,6 +720,7 @@ mod tests {
     struct Sink {
         queue: VecDeque<f32>,
         paused: bool,
+        invalidated: bool,
     }
     #[derive(Clone)]
     struct TestOutput(Arc<Mutex<Sink>>);
@@ -476,6 +733,9 @@ mod tests {
         }
         fn enqueue(&self, pcm: &[f32]) -> Result<(), OutputError> {
             let mut sink = self.0.lock().unwrap();
+            if sink.invalidated {
+                return Err(OutputError::Invalidated);
+            }
             if sink.queue.len() + pcm.len() > 4096 {
                 return Err(OutputError::BufferFull);
             }
@@ -608,6 +868,7 @@ mod tests {
             sample_rate: 96_000,
             channels: 1,
             samples: vec![0.5; 4097],
+            loudness: dsp::Loudness::default(),
         });
         engine.control(PlayerCommand::Play);
         let mut consumed = 0;
@@ -715,5 +976,134 @@ mod tests {
         }
         assert!(ready);
         server.join().unwrap();
+    }
+    fn dc(value: f32, frames: usize, rate: u32) -> DecodedAudio {
+        DecodedAudio {
+            sample_rate: rate,
+            channels: 1,
+            samples: vec![value; frames],
+            loudness: dsp::Loudness::default(),
+        }
+    }
+    fn staged(audio: DecodedAudio) -> QueuedAudio {
+        QueuedAudio {
+            info: NextTrack {
+                request_id: 11,
+                after_id: 10,
+                path: "/synthetic/next.wav".into(),
+                track_id: Some("two".into()),
+                origin: "playlist".into(),
+            },
+            audio,
+            stream: None,
+            chunk: vec![],
+            submitted: 0,
+            gain: GainRamp::new(1.0),
+        }
+    }
+    #[test]
+    fn gapless_concatenates_exact_pcm_without_pause_clear_or_early_identity_change() {
+        let output = TestOutput(Arc::default());
+        let (events, receiver) = mpsc::channel();
+        let mut engine = Engine::new(|| Ok(output.clone()), events);
+        engine.reset(10);
+        engine.decoded = Some(dc(0.2, 800, 48000));
+        engine.next = Some(staged(dc(-0.3, 1400, 48000)));
+        engine.control(PlayerCommand::Play);
+        engine.pump();
+        assert_eq!(engine.request_id, 10, "prequeued PCM is not yet audible");
+        let mut captured = Vec::new();
+        for _ in 0..20 {
+            {
+                let mut sink = output.0.lock().unwrap();
+                assert!(!sink.paused);
+                captured.extend(sink.queue.drain(..));
+            }
+            engine.pump();
+            if !engine.playing {
+                break;
+            }
+        }
+        assert_eq!(captured, [vec![0.2; 1600], vec![-0.3; 2800]].concat());
+        let events: Vec<_> = receiver.try_iter().collect();
+        assert_eq!(
+            events
+                .iter()
+                .filter(|n| matches!(n.event, PlayerEvent::Transition { .. }))
+                .count(),
+            1
+        );
+        assert!(!events
+            .iter()
+            .any(|n| n.request_id == 10 && n.event == PlayerEvent::Finished));
+        assert_eq!(
+            events
+                .iter()
+                .filter(|n| n.event == PlayerEvent::Finished)
+                .map(|n| n.request_id)
+                .collect::<Vec<_>>(),
+            [11]
+        );
+        assert!(!events
+            .iter()
+            .any(|n| n.event == PlayerEvent::Playing(false)));
+    }
+    #[test]
+    fn pause_and_queue_cancellation_cannot_replay_speculatively_queued_samples() {
+        let output = TestOutput(Arc::default());
+        let (events, _) = mpsc::channel();
+        let mut engine = Engine::new(|| Ok(output.clone()), events);
+        engine.reset(10);
+        engine.decoded = Some(dc(0.2, 800, 48000));
+        engine.next = Some(staged(dc(-0.3, 5000, 48000)));
+        engine.control(PlayerCommand::Play);
+        engine.pump();
+        assert!(engine.next.as_ref().unwrap().submitted > 0);
+        engine.control(PlayerCommand::Pause);
+        assert_eq!(output.consume(), 0);
+        engine.cancel_next();
+        assert!(engine.next.is_none());
+        assert_eq!(output.queued_samples().unwrap(), 0);
+        assert!(!engine.playing);
+        engine.control(PlayerCommand::Play);
+        engine.pump();
+        assert!(output.0.lock().unwrap().queue.iter().all(|s| *s >= 0.0));
+    }
+    #[test]
+    fn stale_queue_ipc_cannot_cancel_a_newer_candidate() {
+        let output = TestOutput(Arc::default());
+        let player = PlayerHandle::with_output(move || Ok(output.clone()));
+        player
+            .send(100, PlayerCommand::ClearNext { after_id: 10 })
+            .unwrap();
+        let token = player.preload_generation.load(Ordering::Acquire);
+        player
+            .send(
+                90,
+                PlayerCommand::QueueNext(staged(dc(0.2, 10, 48000)).info),
+            )
+            .unwrap();
+        assert_eq!(player.preload_generation.load(Ordering::Acquire), token);
+    }
+    #[test]
+    fn failed_output_stops_once_with_the_active_load_id() {
+        let output = TestOutput(Arc::default());
+        let (events, receiver) = mpsc::channel();
+        let mut engine = Engine::new(|| Ok(output.clone()), events);
+        engine.reset(10);
+        engine.decoded = Some(dc(0.2, 48000, 48000));
+        engine.control(PlayerCommand::Play);
+        engine.pump();
+        output.0.lock().unwrap().invalidated = true;
+        engine.pump();
+        engine.pump();
+        assert!(!engine.playing);
+        let errors: Vec<_> = receiver
+            .try_iter()
+            .filter(|n| matches!(n.event, PlayerEvent::Error(_)))
+            .collect();
+        assert_eq!(errors.len(), 1);
+        assert_eq!(errors[0].request_id, 10);
+        assert_eq!(output.queued_samples().unwrap(), 0);
     }
 }

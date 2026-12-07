@@ -17,7 +17,9 @@ import time
 
 
 def command(*args):
-    return subprocess.check_output(args, text=True, stderr=subprocess.DEVNULL).strip()
+    # Pointer requests and clicks are ordered by X11. mousemove --sync can
+    # wait forever when a previous action already left the pointer at the target.
+    return subprocess.check_output(args, text=True, stderr=subprocess.DEVNULL, timeout=10).strip()
 
 
 def eventually(check, description, seconds=15):
@@ -95,6 +97,27 @@ def media_acceptance(database, window):
     key('Play')
     eventually(lambda: status('Playing'), 'OS Play could not restart stopped selection')
     eventually(lambda: position() > 500000, 'Restarted output did not advance')
+    # Stop/Play above started a fresh, unseeked session and rearmed local predecode.
+    # Let the 45-second synthetic track end naturally: this exercises the actual
+    # frontend queue, engine transition, media worker and durable history together.
+    before = mpris_property('Metadata')
+    title = re.search(r"xesam:title.*?<'([^']+)'", before).group(1)
+    def automatically_advanced():
+        value = mpris_property('Metadata')
+        return value if 'Native Radio' in value and title not in value and status('Playing') else None
+    after = eventually(automatically_advanced, 'Predecoded local queue did not advance naturally', seconds=55)
+    with sqlite3.connect(database) as connection:
+        completed = connection.execute("SELECT t.title,e.played_ms,e.duration_ms,e.end_reason FROM play_events e JOIN tracks t ON t.id=e.track_id WHERE t.title=? AND e.end_reason='completed' ORDER BY e.id DESC LIMIT 1", (title,)).fetchone()
+        assert completed and 44000 <= completed[1] <= 48000 and completed[2] == 45000, completed
+    eventually(lambda: position() >= 500000, 'New gapless MPRIS identity did not advance')
+    Path('docs/screenshots/p2-gapless-native.json').write_text(json.dumps({
+        'source': 'real Linux Tauri / isolated CPAL, MPRIS and SQLite',
+        'oldTitle': title, 'oldPlayedMs': completed[1], 'oldReason': completed[3],
+        'newMetadata': after, 'newStatus': 'Playing',
+        'sampleContinuity': 'measured separately in p2-audio-gapless.json',
+    }, indent=2) + '\n')
+    command('scrot', '--overwrite', '--focused', 'docs/screenshots/p2-gapless-native.png')
+    print(f'PASS: natural local gapless queue transition; {completed[1]} ms / completed, new MPRIS identity and playing checkpoint', flush=True)
     evidence = {'source': 'real Linux Tauri + souvlaki use_zbus + private D-Bus/PulseAudio',
                 'metadata': {'title': previous_title, 'album': 'Synthetic acceptance', 'durationUs': 45000000},
                 'artwork': {'input': 'original synthetic lossless WebP', 'output': 'local PNG', 'size': [128,128]},
@@ -113,7 +136,7 @@ def geometry(window):
 
 def click(window, right_offset):
     box = geometry(window)
-    command('xdotool', 'mousemove', '--sync', str(box['X'] + box['WIDTH'] - right_offset), str(box['Y'] + 35), 'sleep', '0.2', 'click', '1')
+    command('xdotool', 'mousemove', str(box['X'] + box['WIDTH'] - right_offset), str(box['Y'] + 35), 'sleep', '0.2', 'click', '1')
 
 
 def maximized(window):
@@ -141,11 +164,11 @@ def drag_titlebar(window):
         box = geometry(window)
         start_x, start_y = box['X'] + 650, box['Y'] + 35
         command('xdotool', 'windowactivate', '--sync', window)
-        args = ['xdotool', 'mousemove', '--sync', str(start_x), str(start_y), 'mousedown', '1', 'sleep', '0.8']
+        args = ['xdotool', 'mousemove', str(start_x), str(start_y), 'mousedown', '1', 'sleep', '0.8']
         # Real intermediate motion events give GTK/WM time to begin the drag on
         # software-rendered CI runners before releasing the mouse button.
         for step in range(1, 9):
-            args.extend(['mousemove', '--sync', str(start_x + step * 10), str(start_y + step * 5), 'sleep', '0.15'])
+            args.extend(['mousemove', str(start_x + step * 10), str(start_y + step * 5), 'sleep', '0.15'])
         command(*args, 'mouseup', '1')
         time.sleep(0.5)
         after = geometry(window)
@@ -190,7 +213,7 @@ def choose_native_file(title, file):
     time.sleep(0.8)
     if subprocess.run(['xdotool', 'search', '--onlyvisible', '--name', title], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL).returncode == 0:
         box = geometry(chooser)
-        command('xdotool', 'mousemove', '--sync', str(box['X'] + box['WIDTH'] - 50), str(box['Y'] + box['HEIGHT'] - 25), 'click', '1')
+        command('xdotool', 'mousemove', str(box['X'] + box['WIDTH'] - 50), str(box['Y'] + box['HEIGHT'] - 25), 'click', '1')
     time.sleep(0.5)
 
 
@@ -251,17 +274,17 @@ def main():
                 command('scrot', '--overwrite', '--focused', 'docs/screenshots/p0-native-linux.png')
                 command('scrot', '--overwrite', '--focused', 'docs/screenshots/clean-home-native.png')
                 box = geometry(window)
-                command('xdotool', 'mousemove', '--sync', str(box['X'] + 85), str(box['Y'] + 303), 'click', '1')
+                command('xdotool', 'mousemove', str(box['X'] + 85), str(box['Y'] + 303), 'click', '1')
                 time.sleep(1)
                 command('scrot', '--overwrite', '--focused', 'docs/screenshots/p1-accounts-native.png')
                 for attempt in range(2):
                     if attempt:
-                        command('xdotool', 'mousemove', '--sync', str(box['X'] + 85), str(box['Y'] + 166), 'click', '1')
+                        command('xdotool', 'mousemove', str(box['X'] + 85), str(box['Y'] + 166), 'click', '1')
                         time.sleep(0.5)
-                        command('xdotool', 'mousemove', '--sync', str(box['X'] + 85), str(box['Y'] + 303), 'click', '1')
+                        command('xdotool', 'mousemove', str(box['X'] + 85), str(box['Y'] + 303), 'click', '1')
                         time.sleep(1)
                     command('xdotool', 'windowactivate', '--sync', window)
-                    command('xdotool', 'mousemove', '--sync', str(box['X'] + 375), str(box['Y'] + 395), 'click', '1')
+                    command('xdotool', 'mousemove', str(box['X'] + 375), str(box['Y'] + 395), 'click', '1')
                     login = eventually(lambda: command('xdotool', 'search', '--onlyvisible', '--name', 'YouTube Music').splitlines()[0], 'Independent YTM login window did not open')
                     assert login != window
                     time.sleep(1)
@@ -277,10 +300,10 @@ def main():
                 fixture = Path(scratch) / 'native-playlist.csv'
                 fixture.write_text('Title,Artist,Album,ISRC,DurationMs\nNative CSV Song,Melo Test,Fixture,USAAA1234567,180000\nSecond Song,Melo Test,Fixture,USAAA1234568,200000\n')
                 box = geometry(window)
-                command('xdotool', 'mousemove', '--sync', str(box['X'] + 85), str(box['Y'] + 258), 'click', '1')
+                command('xdotool', 'mousemove', str(box['X'] + 85), str(box['Y'] + 258), 'click', '1')
                 time.sleep(1)
                 command('scrot', '--overwrite', '--focused', 'docs/screenshots/p1-library-empty-native.png')
-                command('xdotool', 'mousemove', '--sync', str(box['X'] + 1140), str(box['Y'] + 212), 'click', '1')
+                command('xdotool', 'mousemove', str(box['X'] + 1140), str(box['Y'] + 212), 'click', '1')
                 chooser = eventually(lambda: command('xdotool', 'search', '--onlyvisible', '--name', '导入歌单').splitlines()[0], 'Native playlist file chooser did not appear')
                 command('xdotool', 'windowactivate', '--sync', chooser, 'key', 'ctrl+l')
                 time.sleep(0.3)
@@ -293,7 +316,7 @@ def main():
                 if subprocess.run(['xdotool', 'search', '--onlyvisible', '--name', '导入歌单'], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL).returncode == 0:
                     chooser_box = geometry(chooser)
                     print(f'GTK chooser awaiting confirmation: {chooser_box}', flush=True)
-                    command('xdotool', 'mousemove', '--sync', str(chooser_box['X'] + chooser_box['WIDTH'] - 50), str(chooser_box['Y'] + chooser_box['HEIGHT'] - 25), 'click', '1')
+                    command('xdotool', 'mousemove', str(chooser_box['X'] + chooser_box['WIDTH'] - 50), str(chooser_box['Y'] + chooser_box['HEIGHT'] - 25), 'click', '1')
                 def imported_rows():
                     with sqlite3.connect(database) as connection:
                         return connection.execute('SELECT COUNT(*) FROM tracks').fetchone()[0] == 2
@@ -312,9 +335,9 @@ def main():
                     connection.execute("UPDATE playlists SET is_pinned=1,pin_order=0")
                     for i in range(1, 4):
                         connection.execute("INSERT INTO playlists(id,name,is_pinned,pin_order,created_at,updated_at) VALUES (?,?,1,?,1,1)", (f'pin-{i}', f'Native Dial {i}', i))
-                command('xdotool', 'mousemove', '--sync', str(box['X'] + 85), str(box['Y'] + 166), 'click', '1')
+                command('xdotool', 'mousemove', str(box['X'] + 85), str(box['Y'] + 166), 'click', '1')
                 time.sleep(1)
-                command('xdotool', 'mousemove', '--sync', str(box['X'] + 1180), str(box['Y'] + 307), 'click', '1')
+                command('xdotool', 'mousemove', str(box['X'] + 1180), str(box['Y'] + 307), 'click', '1')
                 time.sleep(0.5)
                 # Focus starts at Manage pins: first tile Open, Move right, Unpin.
                 command('xdotool', 'key', 'Tab', 'Tab', 'Return')
@@ -324,12 +347,12 @@ def main():
                 eventually(lambda: pinned_order()[0] == 'pin-1', 'Native Speed Dial reorder did not persist')
                 command('scrot', '--overwrite', '--focused', 'docs/screenshots/p2-speed-dial-edit-native.png')
                 # Close management to retain the normal grid geometry for downstream checks.
-                command('xdotool', 'mousemove', '--sync', str(box['X'] + 1180), str(box['Y'] + 307), 'click', '1')
+                command('xdotool', 'mousemove', str(box['X'] + 1180), str(box['Y'] + 307), 'click', '1')
                 time.sleep(0.5)
                 command('scrot', '--overwrite', '--focused', 'docs/screenshots/p2-speed-dial-native.png')
                 command('scrot', '--overwrite', '--focused', 'docs/screenshots/clean-speed-dial-native.png')
                 print('PASS: actual native Speed Dial reorder persisted through IPC to SQLite', flush=True)
-                command('xdotool', 'mousemove', '--sync', str(box['X'] + 85), str(box['Y'] + 258), 'click', '1')
+                command('xdotool', 'mousemove', str(box['X'] + 85), str(box['Y'] + 258), 'click', '1')
                 time.sleep(0.5)
                 # Synthetic recommendation fixture in the disposable database, then real UI/IPC/engine.
                 tone = Path(scratch) / 'recommendation-tone.wav'
@@ -347,22 +370,23 @@ def main():
                         track_id = f'rec-fixture-{i:02}'
                         connection.execute("INSERT INTO tracks(id,title,artist,album,duration_ms,norm_key,loved,created_at,updated_at) VALUES (?,?,?,?,?,?,?,?,?)", (track_id, f'Native Radio {i:02}', f'Native Artist {i:02}', 'Synthetic acceptance', 45000, f'native artist {i:02}::native radio {i:02}', int(i < 42), 1, 1))
                         connection.execute("INSERT INTO track_sources(track_id,provider,source_id,last_verified) VALUES (?,'local',?,0)", (track_id, str(tone)))
-                command('xdotool', 'mousemove', '--sync', str(box['X'] + 85), str(box['Y'] + 166), 'click', '1')
+                command('xdotool', 'mousemove', str(box['X'] + 85), str(box['Y'] + 166), 'click', '1')
                 time.sleep(1)
-                command('xdotool', 'mousemove', '--sync', str(box['X'] + 1155), str(box['Y'] + 643), 'click', '1')
+                command('xdotool', 'mousemove', str(box['X'] + 1155), str(box['Y'] + 643), 'click', '1')
                 def generated_queue():
                     with sqlite3.connect(database) as connection:
                         return connection.execute("SELECT COUNT(*) FROM rec_cooldowns WHERE entity_type='track' AND reason='exposed'").fetchone()[0] == 30
                 eventually(generated_queue, 'Native recommendation click did not create 30 exposures')
                 with sqlite3.connect(database) as connection:
                     assert connection.execute("SELECT SUM(t.loved) FROM rec_cooldowns c JOIN tracks t ON t.id=c.entity_key WHERE c.entity_type='track' AND c.reason='exposed'").fetchone()[0] == 21
-                command('xdotool', 'mousemove', '--sync', str(box['X'] + 1090), str(box['Y'] + 640), 'click', '5', 'click', '5', 'click', '5', 'click', '5')
+                command('xdotool', 'mousemove', str(box['X'] + 1090), str(box['Y'] + 640), 'click', '5', 'click', '5', 'click', '5', 'click', '5')
                 time.sleep(1)
                 command('scrot', '--overwrite', '--focused', 'docs/screenshots/p1-recommendations-native.png')
                 # The current scroll reveals the first recommendation row; actual geometry is asserted below.
-                command('xdotool', 'mousemove', '--sync', str(box['X'] + 650), str(box['Y'] + 647), 'click', '1')
-                time.sleep(4)
-                command('xdotool', 'mousemove', '--sync', str(box['X'] + 840), str(box['Y'] + box['HEIGHT'] - 75), 'click', '1')
+                command('xdotool', 'mousemove', str(box['X'] + 650), str(box['Y'] + 647), 'click', '1')
+                eventually(lambda: 'Playing' in mpris_property('PlaybackStatus'), 'Recommendation never reached actual native Playing', seconds=30)
+                time.sleep(3)
+                command('xdotool', 'mousemove', str(box['X'] + 840), str(box['Y'] + box['HEIGHT'] - 75), 'click', '1')
                 def recorded_skip():
                     with sqlite3.connect(database) as connection:
                         return connection.execute("SELECT COUNT(*) FROM play_events WHERE source_origin IN ('rec_safe','rec_explore') AND end_reason='manual_skip' AND played_ms>=2000 AND played_ms<30000").fetchone()[0] >= 1
@@ -379,10 +403,10 @@ def main():
                 media_acceptance(database, window)
                 # Full metadata portability through actual GTK save/open and restart.
                 # Keep the recorder paused so the exported checkpoint is a stable fixture.
-                command('xdotool', 'mousemove', '--sync', str(box['X'] + 795), str(box['Y'] + box['HEIGHT'] - 75), 'click', '1')
+                command('xdotool', 'mousemove', str(box['X'] + 795), str(box['Y'] + box['HEIGHT'] - 75), 'click', '1')
                 time.sleep(1)
                 # Real lyric button -> Rust sidecar lookup -> persistent cache, with native playback paused.
-                command('xdotool', 'mousemove', '--sync', str(box['X'] + 1009), str(box['Y'] + box['HEIGHT'] - 63), 'click', '1')
+                command('xdotool', 'mousemove', str(box['X'] + 1086), str(box['Y'] + box['HEIGHT'] - 63), 'click', '1')
                 def lyrics_cached():
                     with sqlite3.connect(database) as connection:
                         return connection.execute("SELECT COUNT(*) FROM lyrics_cache WHERE provider='local' AND format='elrc' AND content LIKE '%把光%'").fetchone()[0] == 1
@@ -396,13 +420,13 @@ def main():
                     connection.execute("INSERT INTO lyrics_cache VALUES (?, 'local', 'lrc', '[00:00]Synthetic lyrics', NULL, 1)", (first,))
                     connection.execute("INSERT INTO artwork_palette_cache VALUES ('native-hash', 4278255360, '{}', 1)")
                     connection.execute("INSERT INTO external_track_ids VALUES ('spotify','synthetic-native-id',?)", (first,))
-                command('xdotool', 'mousemove', '--sync', str(box['X'] + 85), str(box['Y'] + 258), 'click', '1')
-                command('xdotool', 'mousemove', '--sync', str(box['X'] + 950), str(box['Y'] + 350), 'click', '--repeat', '20', '--delay', '20', '4')
+                command('xdotool', 'mousemove', str(box['X'] + 85), str(box['Y'] + 258), 'click', '1')
+                command('xdotool', 'mousemove', str(box['X'] + 950), str(box['Y'] + 350), 'click', '--repeat', '20', '--delay', '20', '4')
                 time.sleep(1)
-                command('xdotool', 'mousemove', '--sync', str(box['X'] + 370), str(box['Y'] + 420), 'click', '1')
+                command('xdotool', 'mousemove', str(box['X'] + 370), str(box['Y'] + 420), 'click', '1')
                 time.sleep(0.5)
                 backup_file = Path(scratch) / 'melo-library.json'
-                command('xdotool', 'mousemove', '--sync', str(box['X'] + 355), str(box['Y'] + 498), 'click', '1')
+                command('xdotool', 'mousemove', str(box['X'] + 355), str(box['Y'] + 498), 'click', '1')
                 choose_native_file('备份完整曲库', backup_file)
                 eventually(backup_file.exists, 'Real JSON export was not saved')
                 exported = json.loads(backup_file.read_text())
@@ -413,11 +437,11 @@ def main():
                 assert len(exported['tables']) == 11
                 assert not any(key in exported for key in ('credentials', 'audio', 'tokens'))
                 command('scrot', '--overwrite', '--focused', 'docs/screenshots/p1-portability-native.png')
-                command('xdotool', 'mousemove', '--sync', str(box['X'] + 480), str(box['Y'] + 498), 'click', '1')
+                command('xdotool', 'mousemove', str(box['X'] + 480), str(box['Y'] + 498), 'click', '1')
                 choose_native_file('选择完整 JSON 备份', backup_file)
                 time.sleep(1)
                 command('scrot', '--overwrite', '--focused', 'docs/screenshots/p1-portability-confirm-native.png')
-                command('xdotool', 'mousemove', '--sync', str(box['X'] + 575), str(box['Y'] + 541), 'click', '1')
+                command('xdotool', 'mousemove', str(box['X'] + 575), str(box['Y'] + 541), 'click', '1')
                 pending_file = database.parent / 'metadata-restore.pending.json'
                 eventually(pending_file.exists, 'Real restore confirmation did not stage the checked backup')
                 assert json.loads(pending_file.read_text()) == exported
@@ -454,23 +478,23 @@ def main():
                 command('xdotool', 'windowactivate', '--sync', window)
                 time.sleep(2)
                 box = geometry(window)
-                command('xdotool', 'mousemove', '--sync', str(box['X'] + 85), str(box['Y'] + 258), 'click', '1')
+                command('xdotool', 'mousemove', str(box['X'] + 85), str(box['Y'] + 258), 'click', '1')
                 time.sleep(1)
                 command('scrot', '--overwrite', '--focused', 'docs/screenshots/p1-portability-restored-native.png')
                 # The exact restore comparison above also proves pin order survived restart.
                 assert pinned_order()[0] == 'pin-1'
                 large_fixture = Path(scratch) / 'native-2000.csv'
                 large_fixture.write_text('Title,Artist,Album,DurationMs\n' + ''.join(f'Long Native {i:04},Virtual Artist {i % 30},Synthetic acceptance,180000\n' for i in range(1, 2001)))
-                command('xdotool', 'mousemove', '--sync', str(box['X'] + 1140), str(box['Y'] + 212), 'click', '1')
+                command('xdotool', 'mousemove', str(box['X'] + 1140), str(box['Y'] + 212), 'click', '1')
                 choose_native_file('导入歌单', large_fixture)
                 def large_imported():
                     with sqlite3.connect(database) as connection:
                         return connection.execute("SELECT COUNT(*) FROM tracks WHERE title LIKE 'Long Native %'").fetchone()[0] == 2000
                 eventually(large_imported, 'Native 2000-track chooser import did not persist')
                 # Scroll the containing page, then the bounded virtual scroller, using actual wheel events.
-                command('xdotool', 'mousemove', '--sync', str(box['X'] + 1080), str(box['Y'] + 650), 'click', '--repeat', '90', '--delay', '15', '5')
+                command('xdotool', 'mousemove', str(box['X'] + 1080), str(box['Y'] + 650), 'click', '--repeat', '90', '--delay', '15', '5')
                 time.sleep(1)
-                command('xdotool', 'mousemove', '--sync', str(box['X'] + 1125), str(box['Y'] + 586), 'click', '1')
+                command('xdotool', 'mousemove', str(box['X'] + 1125), str(box['Y'] + 586), 'click', '1')
                 time.sleep(0.5)
                 command('xdotool', 'key', 'Tab', 'Tab', 'ctrl+End')
                 time.sleep(0.5)
@@ -480,6 +504,13 @@ def main():
                 print('PASS: deleted SQLite, restarted real Tauri, restored all 11 tables exactly including likes/bans/history/cooldowns/negative affinity and checkpoint', flush=True)
         except Exception:
             Path('test-results').mkdir(parents=True, exist_ok=True)
+            if 'database' in locals() and database.exists():
+                with sqlite3.connect(database) as connection:
+                    print('Failure playback history:', connection.execute("SELECT t.title,e.played_ms,e.duration_ms,e.end_reason FROM play_events e JOIN tracks t ON t.id=e.track_id ORDER BY e.id DESC LIMIT 5").fetchall(), flush=True)
+            try:
+                print('Failure MPRIS:', mpris_property('Metadata'), mpris_property('PlaybackStatus'), mpris_property('Position'), flush=True)
+            except Exception:
+                pass
             subprocess.run(['scrot', '--overwrite', 'test-results/native-failure.png'], check=False)
             print(log_path.read_text()[-12000:], flush=True)
             raise

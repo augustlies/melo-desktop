@@ -1,0 +1,12 @@
+{
+  "host": "isolated Linux PulseAudio null sink / CPAL",
+  "sampleRate": 48000,
+  "phases": [
+    "+0.2 DC / 48000 frames",
+    "-0.3 DC / 48000 frames"
+  ],
+  "boundarySilentFrames": 0,
+  "activeSamples": 271142,
+  "activeRms": 0.227134,
+  "physicalAudioAndWindows": "pending owner verification"
+}

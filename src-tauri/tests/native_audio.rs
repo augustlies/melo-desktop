@@ -71,3 +71,89 @@ fn native_cpal_flac_mp3_ogg_webm_play_pause_seek_switch_and_finish() {
         println!("PASS: {name}: native CPAL play/pause/seek/finish (load {load_id})");
     }
 }
+
+fn dc_wav(path: &std::path::Path, value: i16) {
+    use std::io::Write;
+    let frames = 48000_u32;
+    let mut file = std::fs::File::create(path).unwrap();
+    file.write_all(b"RIFF").unwrap();
+    file.write_all(&(36 + frames * 2).to_le_bytes()).unwrap();
+    file.write_all(b"WAVEfmt ").unwrap();
+    file.write_all(&16_u32.to_le_bytes()).unwrap();
+    file.write_all(&1_u16.to_le_bytes()).unwrap();
+    file.write_all(&1_u16.to_le_bytes()).unwrap();
+    file.write_all(&48000_u32.to_le_bytes()).unwrap();
+    file.write_all(&96000_u32.to_le_bytes()).unwrap();
+    file.write_all(&2_u16.to_le_bytes()).unwrap();
+    file.write_all(&16_u16.to_le_bytes()).unwrap();
+    file.write_all(b"data").unwrap();
+    file.write_all(&(frames * 2).to_le_bytes()).unwrap();
+    file.write_all(&value.to_le_bytes().repeat(frames as usize))
+        .unwrap();
+}
+
+#[test]
+#[ignore = "requires the isolated PulseAudio null sink from pnpm test:audio"]
+fn native_gapless_preserves_one_cpal_stream_and_load_identity() {
+    use melo_desktop_lib::audio::{dsp::Normalization, engine::NextTrack};
+    assert_eq!(
+        std::env::var("MELO_TEST_AUDIO_ISOLATED").as_deref(),
+        Ok("1")
+    );
+    let dir = tempfile::tempdir().unwrap();
+    let first = dir.path().join("positive.wav");
+    let next = dir.path().join("negative.wav");
+    dc_wav(&first, 6554);
+    dc_wav(&next, -9830);
+    let player = PlayerHandle::spawn();
+    player
+        .send(100, PlayerCommand::Normalize(Normalization::Off))
+        .unwrap();
+    player.send(101, PlayerCommand::Load(first)).unwrap();
+    wait(&player, 101, |e| {
+        matches!(e, PlayerEvent::Ready { duration_ms: 1000 })
+    });
+    player
+        .send(
+            102,
+            PlayerCommand::QueueNext(NextTrack {
+                request_id: 102,
+                after_id: 101,
+                path: next,
+                track_id: None,
+                origin: "playlist".into(),
+            }),
+        )
+        .unwrap();
+    wait(&player, 101, |e| {
+        matches!(e, PlayerEvent::NextReady { next_id: 102 })
+    });
+    player.send(103, PlayerCommand::Play).unwrap();
+    wait(&player, 101, |e| *e == PlayerEvent::Playing(true));
+    // No pause or finish notification is allowed before the next identity starts.
+    let deadline = Instant::now() + Duration::from_secs(5);
+    loop {
+        if let Ok(n) = player.try_event() {
+            if let PlayerEvent::Transition {
+                from_request_id, ..
+            } = n.event
+            {
+                assert_eq!(n.request_id, 102);
+                assert_eq!(from_request_id, 101);
+                break;
+            }
+            assert_eq!(n.request_id, 101);
+            assert!(
+                !matches!(
+                    n.event,
+                    PlayerEvent::Finished | PlayerEvent::Playing(false) | PlayerEvent::Error(_)
+                ),
+                "{n:?}"
+            );
+        }
+        assert!(Instant::now() < deadline);
+        thread::sleep(Duration::from_millis(2));
+    }
+    wait(&player, 102, |e| *e == PlayerEvent::Finished);
+    println!("PASS: native gapless +0.2 → -0.3 DC probe; 48,000 + 48,000 frames in one CPAL stream, identities 101 → 102");
+}

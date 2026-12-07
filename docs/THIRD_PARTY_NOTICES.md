@@ -34,3 +34,10 @@ or reference-player source, and no provider lyrics archive, is bundled.
   patch updates its Linux GTK dependency pin to resolve the Tauri 2.13 dependency graph;
   details: `src-tauri/vendor/PATCHES.md`. It is a dependency of the single Tauri package,
   not a workspace or an additional application crate.
+
+- **rubato 0.16.2** — HEnquist and contributors, MIT.
+  <https://github.com/HEnquist/rubato>; license: [rubato-MIT.txt](licenses/rubato-MIT.txt).
+  Uses the pure Rust sinc resampler with default FFT features disabled.
+- **ebur128 0.1.11** — Sebastian Dröge and contributors, MIT.
+  <https://github.com/sdroege/ebur128>; license: [ebur128-MIT.txt](licenses/ebur128-MIT.txt).
+  Uses Rust integrated loudness and true-peak analysis, without the optional C tests/API.

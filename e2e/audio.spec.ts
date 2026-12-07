@@ -1,0 +1,21 @@
+import { expect, test } from '@playwright/test'
+
+test('audio normalization preference persists with accessible Chinese and English controls', async ({ page }) => {
+  await page.goto('/')
+  await page.getByRole('button', { name: '音频设置', exact: true }).click()
+  const dialog = page.getByRole('dialog', { name: '音频设置' })
+  await expect(dialog).toBeVisible()
+  await expect(dialog.getByRole('button', { name: '曲目响度均衡', exact: true })).toHaveAttribute('aria-pressed', 'true')
+  await dialog.getByRole('button', { name: '关闭响度均衡', exact: true }).click()
+  await expect.poll(() => page.evaluate(() => localStorage.getItem('melo-normalization'))).toBe('off')
+  await page.screenshot({ animations: 'disabled', path: 'docs/screenshots/p2-audio-settings.png' })
+  await page.reload()
+  await page.getByRole('button', { name: '音频设置', exact: true }).click()
+  await expect(dialog.getByRole('button', { name: '关闭响度均衡', exact: true })).toHaveAttribute('aria-pressed', 'true')
+  await page.keyboard.press('Escape')
+  await page.getByRole('button', { name: 'Language / 语言' }).click()
+  await page.getByRole('button', { name: 'Audio settings', exact: true }).click()
+  await expect(page.getByRole('dialog', { name: 'Audio settings' })).toBeVisible()
+  await page.getByRole('button', { name: 'Track loudness normalization', exact: true }).click()
+  await expect.poll(() => page.evaluate(() => localStorage.getItem('melo-normalization'))).toBe('track')
+})

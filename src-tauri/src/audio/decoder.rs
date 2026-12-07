@@ -15,6 +15,7 @@ pub struct DecodedAudio {
     pub channels: u16,
     /// Interleaved, normalized floating-point PCM samples.
     pub samples: Vec<f32>,
+    pub loudness: super::dsp::Loudness,
 }
 
 const MAX_DECODED_PCM_BYTES: usize = 512 * 1024 * 1024;
@@ -51,8 +52,17 @@ pub fn decode_cancellable<R: MediaSource + 'static>(
     generation: std::sync::Arc<std::sync::atomic::AtomicU64>,
     expected: u64,
 ) -> Result<DecodedAudio, DecodeError> {
+    decode_cancellable_bounded(reader, generation, expected, MAX_DECODED_PCM_BYTES)
+}
+
+pub(super) fn decode_cancellable_bounded<R: MediaSource + 'static>(
+    reader: R,
+    generation: std::sync::Arc<std::sync::atomic::AtomicU64>,
+    expected: u64,
+    max_pcm_bytes: usize,
+) -> Result<DecodedAudio, DecodeError> {
     std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-        decode_with_cancel(reader, MAX_DECODED_PCM_BYTES, &|| {
+        decode_with_cancel(reader, max_pcm_bytes, &|| {
             generation.load(std::sync::atomic::Ordering::Acquire) != expected
         })
     }))
@@ -103,6 +113,7 @@ fn decode_with_cancel<R: MediaSource + 'static>(
             .ok_or(DecodeError::InvalidFormat)?
             .count() as u16,
         samples: Vec::new(),
+        loudness: super::dsp::Loudness::default(),
     };
 
     while let Some(packet) = format.next_packet()? {

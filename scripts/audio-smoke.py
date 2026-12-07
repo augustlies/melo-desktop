@@ -40,7 +40,7 @@ with tempfile.TemporaryDirectory(prefix='melo-audio-smoke-') as scratch:
             with (root / 'capture.f32').open('wb') as recording:
                 recorder = subprocess.Popen(['parec', '--device=melo_null.monitor', '--format=float32le', '--rate=48000', '--channels=2', '--raw', '--latency-msec=10'], env=env, stdout=recording, stderr=subprocess.PIPE, start_new_session=True)
                 children.append(recorder)
-                subprocess.run(['cargo', 'test', '--manifest-path', 'src-tauri/Cargo.toml', '--test', 'native_audio', '--', '--ignored', '--nocapture'], env=env, check=True, timeout=180)
+                subprocess.run(['cargo', 'test', '--manifest-path', 'src-tauri/Cargo.toml', '--test', 'native_audio', '--', '--ignored', '--nocapture', '--test-threads=1'], env=env, check=True, timeout=180)
                 time.sleep(.3)
                 recorder.terminate()
                 recorder.wait(timeout=5)
@@ -51,6 +51,36 @@ with tempfile.TemporaryDirectory(prefix='melo-audio-smoke-') as scratch:
             assert len(active) > 4800, f'expected audible PCM in the null sink recording, got {len(active)} samples'
             rms = math.sqrt(sum(sample * sample for sample in active) / len(active))
             assert .02 < rms < .5, f'unexpected tone RMS: {rms}'
+            # The native gapless test emits a one-second positive DC probe followed
+            # by a one-second negative probe. Locate the stable first phase, then
+            # inspect every stereo frame at the real backend boundary.
+            frames = samples[::2]
+            positive = negative = None
+            run = 0
+            for i, sample in enumerate(frames):
+                run = run + 1 if abs(sample - .2) < .001 else 0
+                if run >= 2400:
+                    positive = i
+                    break
+            assert positive is not None, 'missing native positive gapless probe'
+            for i in range(positive + 1, len(frames)):
+                if frames[i] < -.25:
+                    negative = i
+                    break
+            assert negative is not None, 'missing native negative gapless probe'
+            assert 40000 < negative - positive < 49000, 'wrong probe order or duration'
+            silent = longest = 0
+            for sample in frames[positive:negative + 1]:
+                silent = silent + 1 if abs(sample) < .001 else 0
+                longest = max(longest, silent)
+            assert longest <= 1, f'gapless boundary contains {longest} silent frames'
+            evidence = {'host': 'isolated Linux PulseAudio null sink / CPAL', 'sampleRate': 48000,
+                        'phases': ['+0.2 DC / 48000 frames', '-0.3 DC / 48000 frames'],
+                        'boundarySilentFrames': longest, 'activeSamples': len(active), 'activeRms': round(rms, 6),
+                        'physicalAudioAndWindows': 'pending owner verification'}
+            import json
+            Path('docs/screenshots/p2-audio-gapless.json').write_text(json.dumps(evidence, indent=2) + '\n')
+            print(f'PASS: native gapless boundary has {longest} silent frames at 48 kHz', flush=True)
             print(f'PASS: isolated null sink recorded {len(active)} non-silent samples; active RMS={rms:.4f}', flush=True)
     finally:
         for child in reversed(children):

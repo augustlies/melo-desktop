@@ -1,4 +1,9 @@
 export const translations: Record<string, string> = {
+  '音频设置': 'Audio settings',
+  '曲目响度均衡': 'Track loudness normalization',
+  '关闭响度均衡': 'Normalization off',
+  '优先使用本地 ReplayGain / R128 标签；无标签时测量至 −18 LUFS，并保留峰值余量。': 'Uses local ReplayGain / R128 tags first; otherwise measures to −18 LUFS, with peak headroom.',
+  '本地队列自动预解码下一首；准备完成后无间隙衔接。在线音源继续按需加载。': 'The next local queue item is decoded ahead for gapless playback when ready. Online sources load on demand.',
   "歌词": "Lyrics",
   "跳转到歌词": "Seek to lyric",
   "此刻播放": "NOW PLAYING",

@@ -1,3 +1,4 @@
+import { useEffect } from 'react'
 import { act, renderHook, waitFor } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import * as ipc from './ipc'
@@ -5,7 +6,7 @@ import { usePlayer, type PlayableTrack } from './usePlayer'
 
 vi.mock('./ipc', () => ({
   isDesktop: () => true,
-  onPlayerEvent: vi.fn(), onMediaControl: vi.fn(), beginLoad: vi.fn(), stop: vi.fn(), play: vi.fn(), pause: vi.fn(), seek: vi.fn(),
+  clearQueueNext: vi.fn(), beginQueueNext: vi.fn(), onPlayerEvent: vi.fn(), onMediaControl: vi.fn(), beginLoad: vi.fn(), stop: vi.fn(), play: vi.fn(), pause: vi.fn(), seek: vi.fn(),
   searchYtDlp: vi.fn(), resolveYtDlpAudio: vi.fn(), registerPlaybackTrack: vi.fn(), resolveLibraryTrack: vi.fn(),
 }))
 let listener: Parameters<typeof ipc.onPlayerEvent>[0]
@@ -20,7 +21,7 @@ beforeEach(() => {
   vi.mocked(ipc.onPlayerEvent).mockImplementation(async callback => { listener = callback; return vi.fn<() => void>() })
   vi.mocked(ipc.registerPlaybackTrack).mockResolvedValue({ requestId: 1, data: { id: 'adopted', title: 'One', artist: 'Artist', album: null, isrc: null, loved: false, durationMs: 10000, matchStatus: 'matched' } })
   vi.mocked(ipc.beginLoad).mockReturnValue({ requestId: 20, result: Promise.resolve(ack) })
-  for (const command of [ipc.stop, ipc.play, ipc.pause, ipc.seek]) vi.mocked(command).mockResolvedValue(ack)
+  for (const command of [ipc.stop, ipc.play, ipc.pause, ipc.seek, ipc.clearQueueNext]) vi.mocked(command).mockResolvedValue(ack)
 })
 
 describe('native playback session', () => {
@@ -152,4 +153,60 @@ it('routes tagged OS transport/queue keys, rejects stale keys, and preserves pau
   expect(result.current.playing).toBe(false)
   act(() => mediaListener({ loadId: 20, action: 'play', positionMs: null }))
   await waitFor(() => expect(ipc.beginLoad).toHaveBeenCalledTimes(2))
+})
+
+it('adopts a gapless transition only for the staged next ID, without stopping or replaying the stream', async () => {
+  vi.mocked(ipc.beginQueueNext).mockReturnValue({ requestId: 25, result: Promise.resolve({ ...ack, requestId: 25 }) })
+  const { result } = renderHook(usePlayer)
+  await act(async () => result.current.select(track))
+  act(() => listener({ requestId: 20, type: 'ready', payload: { durationMs: 10000 } }))
+  act(() => listener({ requestId: 20, type: 'playing', payload: true }))
+  const next = { ...track, key: 'two', path: '/music/two.flac' }
+  await act(async () => result.current.queueNext(next))
+  const plays = vi.mocked(ipc.play).mock.calls.length
+  const stops = vi.mocked(ipc.stop).mock.calls.length
+  const finished = vi.fn(); result.current.onFinished.current = finished
+  act(() => listener({ requestId: 24, type: 'transition', payload: { fromRequestId: 20, trackId: null, origin: 'playlist', path: next.path } }))
+  expect(result.current.current?.key).toBe('one')
+  act(() => listener({ requestId: 25, type: 'transition', payload: { fromRequestId: 20, trackId: null, origin: 'playlist', path: next.path } }))
+  act(() => listener({ requestId: 25, type: 'ready', payload: { durationMs: 12000 } }))
+  act(() => listener({ requestId: 25, type: 'positionMs', payload: 20 }))
+  expect(result.current.current?.key).toBe('two')
+  expect(result.current.playing).toBe(true)
+  expect(result.current.clock.current.positionMs).toBe(20)
+  expect(result.current.clock.current.durationMs).toBe(12000)
+  expect(ipc.play).toHaveBeenCalledTimes(plays)
+  expect(ipc.stop).toHaveBeenCalledTimes(stops)
+  expect(finished).not.toHaveBeenCalled()
+  act(() => listener({ requestId: 20, type: 'error', payload: 'stale old track' }))
+  expect(result.current.error).toBeNull()
+})
+
+it('cleared queue and a newer selection reject delayed automatic transitions', async () => {
+  vi.mocked(ipc.beginQueueNext).mockReturnValue({ requestId: 25, result: Promise.resolve(ack) })
+  const { result } = renderHook(usePlayer)
+  await act(async () => result.current.select(track))
+  act(() => listener({ requestId: 20, type: 'ready', payload: { durationMs: 10000 } }))
+  act(() => result.current.queueNext({ ...track, key: 'two' }))
+  act(() => result.current.queueNext(null))
+  act(() => listener({ requestId: 25, type: 'transition', payload: { fromRequestId: 20, trackId: null, origin: 'playlist', path: '/music/two.flac' } }))
+  expect(result.current.current?.key).toBe('one')
+})
+
+it('rearms predecode when a one-track queue loops to the same music identity', async () => {
+  vi.mocked(ipc.beginQueueNext).mockReturnValueOnce({ requestId: 25, result: Promise.resolve(ack) })
+    .mockReturnValueOnce({ requestId: 35, result: Promise.resolve(ack) })
+  const { result } = renderHook(() => {
+    const player = usePlayer()
+    useEffect(() => { if (player.current && !player.loading) player.queueNext(track) }, [player.current, player.loading])
+    return player
+  })
+  await act(async () => result.current.select(track))
+  await act(async () => listener({ requestId: 20, type: 'ready', payload: { durationMs: 10000 } }))
+  expect(ipc.beginQueueNext).toHaveBeenCalledTimes(1)
+  await act(async () => listener({ requestId: 25, type: 'transition', payload: { fromRequestId: 20, trackId: null, origin: 'playlist', path: track.path! } }))
+  expect(result.current.current?.key).toBe('one')
+  expect(ipc.beginQueueNext).toHaveBeenCalledTimes(2)
+  expect(ipc.beginQueueNext).toHaveBeenLastCalledWith(25, track)
+  expect(ipc.beginLoad).toHaveBeenCalledTimes(1)
 })

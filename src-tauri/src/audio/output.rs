@@ -1,12 +1,15 @@
 use std::{
     collections::VecDeque,
-    sync::{Arc, Mutex},
+    sync::{
+        atomic::{AtomicBool, Ordering},
+        Arc, Mutex,
+    },
     time::{Duration, Instant},
 };
 
 use cpal::{
     traits::{DeviceTrait, HostTrait, StreamTrait},
-    FromSample, SampleFormat, SizedSample, Stream, StreamConfig,
+    BufferSize, FromSample, SampleFormat, SizedSample, Stream, StreamConfig, SupportedBufferSize,
 };
 
 const BUFFER_MILLISECONDS: usize = 250;
@@ -15,6 +18,10 @@ const BUFFER_MILLISECONDS: usize = 250;
 pub enum OutputError {
     #[error("no default audio output device is available")]
     NoDevice,
+    #[error("audio output device was invalidated; select the track again to retry")]
+    Invalidated,
+    #[error("audio DSP failed: {0}")]
+    Dsp(String),
     #[error("audio device operation failed: {0}")]
     Device(#[from] cpal::Error),
     #[error("unsupported output sample format: {0}")]
@@ -32,6 +39,7 @@ pub struct AudioOutput {
     samples: Arc<Mutex<VecDeque<f32>>>,
     pending: Arc<Mutex<PendingAudio>>,
     capacity: usize,
+    failed: Arc<AtomicBool>,
     sample_rate: u32,
     channels: u16,
 }
@@ -49,30 +57,67 @@ impl AudioOutput {
         let supported = device.default_output_config()?;
         let sample_rate = supported.sample_rate();
         let channels = supported.channels();
-        let config: StreamConfig = supported.into();
-        let capacity = sample_rate as usize * channels as usize * BUFFER_MILLISECONDS / 1000;
+        let mut config: StreamConfig = supported.into();
+        // PulseAudio's unspecified default may request multiple seconds at once.
+        // That exceeds our bounded queue and inserts silence between each refill.
+        // Use a supported period comfortably below the queue capacity instead.
+        if let SupportedBufferSize::Range { min, max } = supported.buffer_size() {
+            config.buffer_size = BufferSize::Fixed(1024_u32.clamp(*min, *max));
+        }
+        let callback_frames = match config.buffer_size {
+            BufferSize::Fixed(frames) => frames as usize,
+            BufferSize::Default => 0,
+        };
+        let capacity = (sample_rate as usize * BUFFER_MILLISECONDS / 1000)
+            .max(callback_frames.saturating_mul(2))
+            * channels as usize;
         let samples = Arc::new(Mutex::new(VecDeque::with_capacity(capacity)));
         let callback_samples = Arc::clone(&samples);
         let pending = Arc::new(Mutex::new(PendingAudio::default()));
+        let failed = Arc::new(AtomicBool::new(false));
         let stream = match supported.sample_format() {
-            SampleFormat::F32 => {
-                build_stream::<f32>(&device, config, callback_samples, pending.clone())?
-            }
-            SampleFormat::F64 => {
-                build_stream::<f64>(&device, config, callback_samples, pending.clone())?
-            }
-            SampleFormat::I16 => {
-                build_stream::<i16>(&device, config, callback_samples, pending.clone())?
-            }
-            SampleFormat::I32 => {
-                build_stream::<i32>(&device, config, callback_samples, pending.clone())?
-            }
-            SampleFormat::U16 => {
-                build_stream::<u16>(&device, config, callback_samples, pending.clone())?
-            }
-            SampleFormat::U32 => {
-                build_stream::<u32>(&device, config, callback_samples, pending.clone())?
-            }
+            SampleFormat::F32 => build_stream::<f32>(
+                &device,
+                config,
+                callback_samples,
+                pending.clone(),
+                failed.clone(),
+            )?,
+            SampleFormat::F64 => build_stream::<f64>(
+                &device,
+                config,
+                callback_samples,
+                pending.clone(),
+                failed.clone(),
+            )?,
+            SampleFormat::I16 => build_stream::<i16>(
+                &device,
+                config,
+                callback_samples,
+                pending.clone(),
+                failed.clone(),
+            )?,
+            SampleFormat::I32 => build_stream::<i32>(
+                &device,
+                config,
+                callback_samples,
+                pending.clone(),
+                failed.clone(),
+            )?,
+            SampleFormat::U16 => build_stream::<u16>(
+                &device,
+                config,
+                callback_samples,
+                pending.clone(),
+                failed.clone(),
+            )?,
+            SampleFormat::U32 => build_stream::<u32>(
+                &device,
+                config,
+                callback_samples,
+                pending.clone(),
+                failed.clone(),
+            )?,
             format => return Err(OutputError::UnsupportedFormat(format)),
         };
         stream.play()?;
@@ -81,6 +126,7 @@ impl AudioOutput {
             samples,
             pending,
             capacity,
+            failed,
             sample_rate,
             channels,
         })
@@ -96,6 +142,9 @@ impl AudioOutput {
     /// Append interleaved f32 PCM. Returns an error instead of growing without
     /// bound, so decoding can be paced by the dedicated player worker.
     pub fn enqueue(&self, pcm: &[f32]) -> Result<(), OutputError> {
+        if self.failed.load(Ordering::Acquire) {
+            return Err(OutputError::Invalidated);
+        }
         enqueue_bounded(&self.samples, self.capacity, pcm)
     }
 
@@ -129,6 +178,9 @@ impl AudioOutput {
     }
 
     pub fn queued_samples(&self) -> Result<usize, OutputError> {
+        if self.failed.load(Ordering::Acquire) {
+            return Err(OutputError::Invalidated);
+        }
         // Keep queue and backend-tail accounting in one consistent snapshot.
         let samples = self.samples.lock().map_err(|_| OutputError::Poisoned)?;
         let queued = samples.len();
@@ -155,6 +207,7 @@ fn build_stream<T>(
     config: StreamConfig,
     samples: Arc<Mutex<VecDeque<f32>>>,
     pending: Arc<Mutex<PendingAudio>>,
+    failed: Arc<AtomicBool>,
 ) -> Result<Stream, OutputError>
 where
     T: SizedSample + FromSample<f32>,
@@ -183,7 +236,10 @@ where
                 }
             }
         },
-        |error| eprintln!("audio output stream error: {error}"),
+        move |error| {
+            failed.store(true, Ordering::Release);
+            eprintln!("audio output stream error: {error}");
+        },
         None,
     )?)
 }

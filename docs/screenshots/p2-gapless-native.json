@@ -1,0 +1,9 @@
+{
+  "source": "real Linux Tauri / isolated CPAL, MPRIS and SQLite",
+  "oldTitle": "Native Radio 42",
+  "oldPlayedMs": 46443,
+  "oldReason": "completed",
+  "newMetadata": "(<{'mpris:artUrl': <'file:///tmp/melo-desktop-smoke-xkfdfct4/xdg_data_home/io.augustlies.melo/artwork/media/9a8833500300f7db05b2fe2438c6bb2c0a6393af1c2db86fccf377ebbea4d3bf.png'>, 'mpris:length': <int64 45000000>, 'mpris:trackid': <objectpath '/'>, 'xesam:album': <'Synthetic acceptance'>, 'xesam:artist': <['Native Artist 02']>, 'xesam:title': <'Native Radio 02'>}>,)",
+  "newStatus": "Playing",
+  "sampleContinuity": "measured separately in p2-audio-gapless.json"
+}

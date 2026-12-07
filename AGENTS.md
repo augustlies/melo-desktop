@@ -45,7 +45,7 @@ Check an item only with recorded evidence in `PROGRESS.md`. Hardware/live-accoun
 - [x] P2.1 Pin/reorder Speed Dial, HCT palette worker, 2,000-track virtualized scrolling, layered effects and glass/solid appearance. Linux/browser evidence recorded; Windows hardware performance pending owner verification.
 - [x] P2.2 Local → TTML/YRC → LRCLIB → YTM lyrics and independent rAF word clock. Rust/provider fixtures, React Profiler, Chromium and native Linux evidence recorded; live provider coverage/Windows remain owner verification.
 - [ ] P2.3 souvlaki SMTC/MPRIS metadata, position and local PNG artwork implemented; isolated Linux MPRIS acceptance and Windows build evidence in PROGRESS.md. Windows lock screen/SMTC, Snap Layout/multiple DPI remain owner verification.
-- [ ] P2.4 ReplayGain/EBU R128, gapless/rubato; rustypipe/BotGuard with yt-dlp fallback; OpenSubsonic/HTTP/plugin providers and private GitHub/WebDAV metadata sync.
+- [ ] P2.4 ReplayGain/EBU R128, bounded local predecode gapless and rubato implemented; Linux automated evidence in PROGRESS.md. Remaining: rustypipe/BotGuard with yt-dlp fallback; OpenSubsonic/HTTP/plugin providers and private GitHub/WebDAV metadata sync.
 
 ## Priority owner feedback (TASK.md, 2026-12-07 02:24)
 
@@ -86,3 +86,9 @@ Check an item only with recorded evidence in `PROGRESS.md`. Hardware/live-accoun
 - Windows-only decoration 3.0.5 starts with a hidden native frame, activates on main frontend mount and restores/reveals on failure; keep the startup watchdog and measured DPI clearance. YTM login must not receive `decoration:default`. The vendored MIT implementation's sole manifest patch is documented in `src-tauri/vendor/PATCHES.md`; Linux retains existing controls. Windows lock screen, Snap hover and mixed DPI remain owner verification, not cross-compile acceptance.
 
 - The engine consumed-position floor may reset only on explicit Seek/Load/Stop; backend latency re-estimation around Pause must not rewind the published clock. Preserve the deterministic regression and native MPRIS pause-after-progress assertion.
+
+- P2.4 DSP lives in `audio/dsp.rs`: tag/EBU R128 analysis stays on loading workers; rubato sinc buffers stay bounded on the engine worker, never the CPAL callback. Keep latency compensation, exact output frame counts, mono/stereo handling, finite-gain bounds and peak headroom. Normalization preference is separate from appearance and high-frequency clocks.
+- Local gapless speculation owns one cancellable next-track slot (128 MiB PCM limit); never read the vault or match/download remote tracks speculatively. Fence delayed queue IPC by request ID and load identity. Queue edits must remove already-queued speculative PCM; Pause must preserve intent, and Seek/Stop/Load invalidate speculation. A new gapless load identity resets its clock; the existing identity's consumed-position floor must still never rewind.
+- Automatic Transition must finish the previous history session before Begin/Ready/Playing for the new load, and register its media context before forwarding events. No frontend stop/reload on a validated transition. Preserve the real private-null-sink zero-silence probe and natural native MPRIS/history auto-advance assertions. WebM DiscardPadding and Windows physical listening are not covered by same-rate WAV continuity evidence.
+
+- CPAL must request a supported bounded callback period; PulseAudio's unspecified default can exceed the application queue by seconds. Keep at least two callback periods in the bounded queue, propagate callback invalidation as a tagged engine error, and preserve the native unrecorded 45-second completion timing check (the monitor recorder can otherwise hide this bug).

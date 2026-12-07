@@ -98,6 +98,8 @@ jobs:
             docs/screenshots/p1-*-native.png
             docs/screenshots/p2-*-native.png
             docs/screenshots/p2-media-mpris.json
+            docs/screenshots/p2-audio-gapless.json
+            docs/screenshots/p2-gapless-native.json
             docs/screenshots/clean-*-native.png
             test-results/native-failure.png
           retention-days: 7

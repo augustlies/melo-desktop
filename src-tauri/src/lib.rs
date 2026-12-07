@@ -25,6 +25,7 @@ struct AppState {
     player: Mutex<PlayerHandle>,
     history: recs::history::HistoryHandle,
     media: media::Handle,
+    session: Mutex<u64>,
 }
 
 #[tauri::command]
@@ -138,11 +139,7 @@ async fn ytdlp_resolve(
     })
 }
 
-fn dispatch_player_command(
-    state: tauri::State<'_, Arc<AppState>>,
-    request_id: u64,
-    command: PlayerCommand,
-) -> PlayerAck {
+fn dispatch_player_command(state: &AppState, request_id: u64, command: PlayerCommand) -> PlayerAck {
     let result = state
         .player
         .lock()
@@ -166,6 +163,8 @@ fn player_load(
     path: String,
     context: Option<recs::history::Context>,
 ) -> PlayerAck {
+    let mut session = state.session.lock().unwrap_or_else(|e| e.into_inner());
+    *session = request_id;
     state.media.send(media::Message::Begin {
         id: request_id,
         track: context.as_ref().map(|c| c.track_id.clone()),
@@ -176,7 +175,7 @@ fn player_load(
             .history
             .send(recs::history::Message::Begin(request_id, context));
     }
-    dispatch_player_command(state, request_id, PlayerCommand::Load(PathBuf::from(path)))
+    dispatch_player_command(&state, request_id, PlayerCommand::Load(PathBuf::from(path)))
 }
 
 #[tauri::command]
@@ -215,6 +214,8 @@ fn player_load_url(
     headers: Option<std::collections::BTreeMap<String, String>>,
     context: Option<recs::history::Context>,
 ) -> PlayerAck {
+    let mut session = state.session.lock().unwrap_or_else(|e| e.into_inner());
+    *session = request_id;
     state.media.send(media::Message::Begin {
         id: request_id,
         track: context.as_ref().map(|c| c.track_id.clone()),
@@ -226,20 +227,107 @@ fn player_load_url(
             .send(recs::history::Message::Begin(request_id, context));
     }
     dispatch_player_command(
-        state,
+        &state,
         request_id,
         PlayerCommand::LoadUrl(url, headers.unwrap_or_default()),
     )
 }
 
+/// Speculation is local-only: never open the vault or perform provider matching.
+#[tauri::command]
+async fn player_queue_next(
+    app: tauri::AppHandle,
+    state: tauri::State<'_, Arc<AppState>>,
+    request_id: u64,
+    after_id: u64,
+    path: Option<String>,
+    context: Option<recs::history::Context>,
+) -> Result<PlayerAck, String> {
+    let database = app
+        .path()
+        .app_data_dir()
+        .map_err(|_| "曲库目录不可用")?
+        .join("library.sqlite");
+    let (path, track_id, origin) = tauri::async_runtime::spawn_blocking(move || {
+        let track_id = context.as_ref().map(|c| c.track_id.clone());
+        let origin = context
+            .map(|c| c.origin)
+            .unwrap_or_else(|| "playlist".into());
+        if !["manual", "playlist", "rec_safe", "rec_explore", "llm_dj"].contains(&origin.as_str()) {
+            return Err("Invalid playback origin".to_string());
+        }
+        let path = if let Some(id) = &track_id {
+            if id.len() > 128 {
+                return Err("Invalid track ID".into());
+            }
+            let db = db::open(&database)?;
+            let banned: bool = db
+                .query_row(
+                    "SELECT dislike_level>=2 FROM tracks WHERE id=?",
+                    [id],
+                    |r| r.get(0),
+                )
+                .map_err(|_| "曲目不存在")?;
+            if banned {
+                return Err("曲目已屏蔽".into());
+            }
+            db::library::sources(&database, id)?
+                .into_iter()
+                .find(|s| s.source.provider == "local")
+                .map(|s| s.source.source_id)
+        } else {
+            path
+        };
+        Ok((path, track_id, origin))
+    })
+    .await
+    .map_err(|_| "预解码读取线程失败")??;
+    let Some(path) = path else {
+        return Ok(PlayerAck {
+            request_id,
+            accepted: false,
+            error: None,
+        });
+    };
+    Ok(dispatch_player_command(
+        &state,
+        request_id,
+        PlayerCommand::QueueNext(audio::engine::NextTrack {
+            request_id,
+            after_id,
+            path: PathBuf::from(path),
+            track_id,
+            origin,
+        }),
+    ))
+}
+
+#[tauri::command]
+fn player_clear_next(
+    state: tauri::State<'_, Arc<AppState>>,
+    request_id: u64,
+    after_id: u64,
+) -> PlayerAck {
+    dispatch_player_command(&state, request_id, PlayerCommand::ClearNext { after_id })
+}
+
+#[tauri::command]
+fn player_normalization(
+    state: tauri::State<'_, Arc<AppState>>,
+    request_id: u64,
+    mode: audio::dsp::Normalization,
+) -> PlayerAck {
+    dispatch_player_command(&state, request_id, PlayerCommand::Normalize(mode))
+}
+
 #[tauri::command]
 fn player_play(state: tauri::State<'_, Arc<AppState>>, request_id: u64) -> PlayerAck {
-    dispatch_player_command(state, request_id, PlayerCommand::Play)
+    dispatch_player_command(&state, request_id, PlayerCommand::Play)
 }
 
 #[tauri::command]
 fn player_pause(state: tauri::State<'_, Arc<AppState>>, request_id: u64) -> PlayerAck {
-    dispatch_player_command(state, request_id, PlayerCommand::Pause)
+    dispatch_player_command(&state, request_id, PlayerCommand::Pause)
 }
 
 #[tauri::command]
@@ -249,16 +337,18 @@ fn player_seek(
     position_ms: u64,
 ) -> PlayerAck {
     state.history.send(recs::history::Message::Seek);
-    dispatch_player_command(state, request_id, PlayerCommand::SeekMs(position_ms))
+    dispatch_player_command(&state, request_id, PlayerCommand::SeekMs(position_ms))
 }
 
 #[tauri::command]
 fn player_stop(state: tauri::State<'_, Arc<AppState>>, request_id: u64) -> PlayerAck {
+    let mut session = state.session.lock().unwrap_or_else(|e| e.into_inner());
+    *session = 0;
     state.media.send(media::Message::Clear);
     state
         .history
         .send(recs::history::Message::End("manual_skip"));
-    dispatch_player_command(state, request_id, PlayerCommand::Stop)
+    dispatch_player_command(&state, request_id, PlayerCommand::Stop)
 }
 
 fn forward_player_events(app: tauri::AppHandle, state: Arc<AppState>) {
@@ -271,6 +361,39 @@ fn forward_player_events(app: tauri::AppHandle, state: Arc<AppState>) {
                 .ok()
                 .and_then(|player| player.try_event().ok());
             if let Some(event) = event {
+                // Serialize transition Begin with explicit Load/Stop side effects.
+                // Otherwise a delayed bridge event could resurrect a stopped session.
+                let mut session = state.session.lock().unwrap_or_else(|e| e.into_inner());
+                if let audio::engine::PlayerEvent::Transition {
+                    from_request_id,
+                    track_id,
+                    origin,
+                    path,
+                } = &event.event
+                {
+                    if *session != *from_request_id {
+                        continue;
+                    }
+                    *session = event.request_id;
+                    state.history.send(recs::history::Message::Event(
+                        *from_request_id,
+                        audio::engine::PlayerEvent::Finished,
+                    ));
+                    state.media.send(media::Message::Begin {
+                        id: event.request_id,
+                        track: track_id.clone(),
+                        audio: Some(path.clone()),
+                    });
+                    if let Some(track_id) = track_id {
+                        state.history.send(recs::history::Message::Begin(
+                            event.request_id,
+                            recs::history::Context {
+                                track_id: track_id.clone(),
+                                origin: origin.clone(),
+                            },
+                        ));
+                    }
+                }
                 state
                     .media
                     .send(media::Message::Event(event.request_id, event.event.clone()));
@@ -325,6 +448,7 @@ pub fn run() {
 
             let state = Arc::new(AppState {
                 player: Mutex::new(PlayerHandle::spawn()),
+                session: Mutex::new(0),
                 media: media::Handle::spawn(app.handle().clone(), database_path.clone()),
                 history: recs::history::HistoryHandle::spawn(database_path),
             });
@@ -368,6 +492,9 @@ pub fn run() {
             app_status,
             window_decoration_ready,
             player_load,
+            player_queue_next,
+            player_clear_next,
+            player_normalization,
             player_load_url,
             player_play,
             player_pause,

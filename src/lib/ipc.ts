@@ -61,6 +61,8 @@ export type PlayerEvent =
   | { type: 'positionMs'; payload: number }
   | { type: 'playing'; payload: boolean }
   | { type: 'finished' }
+  | { type: 'nextReady'; payload: { nextId: number } }
+  | { type: 'transition'; payload: { fromRequestId: number; trackId: string | null; origin: PlaybackOrigin; path: string } }
   | { type: 'error'; payload: string }
 
 async function sendPlayerCommand(
@@ -116,6 +118,16 @@ export function beginLoad(source: { path: string } | { url: string; headers: Rec
     result: invoke<PlayerAck>('path' in source ? 'player_load' : 'player_load_url', { requestId, ...source, ...(context ? { context } : {}) }),
   }
 }
+
+/** Only local files are speculatively decoded; remote matching stays lazy. */
+export function beginQueueNext(afterId: number, track: { path?: string; libraryId?: string; origin?: PlaybackOrigin }) {
+  const requestId = ++requestSequence
+  return { requestId, result: invoke<PlayerAck>('player_queue_next', { requestId, afterId, path: track.path || null,
+    context: track.libraryId ? { trackId: track.libraryId, origin: track.origin || 'playlist' } : null }) }
+}
+export const clearQueueNext = (afterId: number) => sendPlayerCommand('player_clear_next', { afterId })
+export type Normalization = 'track' | 'off'
+export const setNormalization = (mode: Normalization) => sendPlayerCommand('player_normalization', { mode })
 
 export async function chooseAudioFiles(): Promise<string[]> {
   if (!isDesktop()) return []
