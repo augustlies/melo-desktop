@@ -105,3 +105,27 @@ html[data-perf='low'] .player-bar {background:#29312c;border:1px solid #56645a;}
 .track-title {flex:1;min-width:0;}
 .track-title strong,.track-title small,.track-album {overflow:hidden;white-space:nowrap;text-overflow:ellipsis;}
 .track-album {flex:.7;min-width:0;}
+
+/* Atmosphere, contained content, and floating glass each own a compositing layer. */
+.app-shell { --palette-dark:#c4d9c8;--palette-light:#46634c;--palette-surface:#141c18;--palette-accent:#bdcbbd; }
+.artwork-atmosphere { background-color:var(--palette-surface); transition:background-color 800ms ease; }
+.app-shell:before { background:linear-gradient(110deg,color-mix(in srgb,var(--palette-surface) 70%,transparent),transparent 62%,color-mix(in srgb,var(--palette-light) 24%,transparent));transition:background 800ms ease; }
+.greeting h1 em,.eyebrow-line { color:var(--palette-dark);transition:color 800ms ease; }
+.player-bar,.top-actions { --lg-fill:var(--palette-dark);--lg-tint:var(--palette-accent); }
+.sidebar,.main-view { position:relative;z-index:1;min-height:0; }
+.topbar { position:relative;z-index:2; }
+.virtual-track-list { contain:strict;overscroll-behavior:contain; }
+.dial-open { display:block;width:100%;padding:0;border:0;background:transparent;text-align:left;color:inherit; }
+.dial-cover > svg { opacity:.45; }
+.dial-actions { display:flex;gap:6px;padding:0 10px 10px; }
+.dial-actions button,.pin-picker button,.language-toggle { display:inline-flex;align-items:center;gap:7px;border:1px solid #ffffff18;border-radius:8px;background:#ffffff08;color:inherit;padding:6px 9px;font-size:11px; }
+.dial-actions button:disabled,.pin-picker button:disabled { opacity:.3;cursor:default; }
+.pin-picker { display:flex;flex-wrap:wrap;align-items:center;gap:9px;margin-top:14px;font-size:12px; }
+.pin-picker small { color:#a2aca1; }
+@media (prefers-reduced-motion:reduce) { .app-shell *, .app-shell:before { transition:none!important; } }
+@property --palette-dark { syntax:'<color>';inherits:true;initial-value:#c4d9c8; }
+@property --palette-light { syntax:'<color>';inherits:true;initial-value:#46634c; }
+@property --palette-surface { syntax:'<color>';inherits:true;initial-value:#141c18; }
+@property --palette-accent { syntax:'<color>';inherits:true;initial-value:#bdcbbd; }
+.app-shell { transition:--palette-dark 800ms ease,--palette-light 800ms ease,--palette-surface 800ms ease,--palette-accent 800ms ease; }
+html[data-perf='low'] .app-shell { transition:none; }

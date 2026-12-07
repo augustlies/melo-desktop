@@ -23,3 +23,10 @@ Run `pnpm build && pnpm test:e2e` to refresh browser evidence and `pnpm test:des
 
 - `p1-portability-fixture.png`, `p1-portability-confirm-fixture.png`: Chromium with explicitly simulated IPC; current-list export and a checked restore preview/confirmation, followed by cancelling the staged restore. Counts are synthetic, not native evidence.
 - `p1-portability-native.png`, `p1-portability-confirm-native.png`, `p1-portability-restored-native.png`: actual isolated Tauri/WebKitGTK, real GTK JSON save/open, explicit restore confirmation and next-launch restore after deleting the disposable SQLite database. The driver compares every column in all 11 tables against the exported JSON, including actual null-sink playback history/checkpoints and synthetic library metadata; it does not access user files or live credentials.
+
+
+- `p2-speed-dial-fixture.png`: Chromium with explicitly simulated playlist IPC; pins are reordered/unpinned/re-pinned and survive browser reload through the fixture backend. Actual production HCT worker updates artwork colors.
+- `p2-library-2000-fixture.png`: actual Chromium/TanStack rendering of 2,000 synthetic tracks supplied by simulated IPC, scrolled to track 2,000. The test checks bounded DOM rows, filter behavior, temporary scrolling frost and restored SVG refraction. `p2-scroll-metrics.json` records 120 real rAF frame intervals at 28 px/frame; this is Linux browser evidence, not a Windows FPS claim.
+- `p2-home-en-solid.png`: persisted English interface and solid appearance; the same test exercises English Library, Accounts and queue before returning to Chinese.
+- `p2-speed-dial-edit-native.png`, `p2-speed-dial-native.png`: actual isolated Tauri/WebKitGTK, keyboard-driven move-right action on the real homepage, confirmed in SQLite; pin order is also compared after deleting SQLite and restoring the complete backup at restart.
+- `p2-library-2000-native.png`: real GTK file chooser imports a 2,000-track synthetic CSV into the disposable database; real pointer/keyboard scrolling in the contained virtual list. Native screenshots remain WebKitGTK frost, not Chromium refraction or live-account evidence.

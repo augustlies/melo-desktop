@@ -1,3 +1,4 @@
+import { useLanguage } from '../../lib/useLanguage'
 import { Button, Glass, Modal } from 'glisse'
 import { useEffect, useRef } from 'react'
 import { X } from 'lucide-react'
@@ -36,6 +37,7 @@ export function GlassModal({ solid, open, onOpenChange, title, children }:
 }
 
 function SolidModal({ open, onOpenChange, title, children }: { open: boolean; onOpenChange: (open: boolean) => void; title: string; children: ReactNode }) {
+  const { t } = useLanguage()
   const ref = useRef<HTMLDialogElement>(null)
   useEffect(() => {
     const dialog = ref.current
@@ -45,7 +47,7 @@ function SolidModal({ open, onOpenChange, title, children }: { open: boolean; on
     return () => { if (dialog.open) dialog.close() }
   }, [open])
   return <dialog ref={ref} aria-label={title} className="solid-modal" onCancel={event => { event.preventDefault(); onOpenChange(false) }}>
-    <div className="solid-modal-heading"><h2>{title}</h2><button aria-label="关闭" onClick={() => onOpenChange(false)}><X size={19} /></button></div>
+    <div className="solid-modal-heading"><h2>{title}</h2><button aria-label={t("关闭")} onClick={() => onOpenChange(false)}><X size={19} /></button></div>
     {children}
   </dialog>
 }

@@ -18,7 +18,7 @@
 .melo-glass { --lg-blur: 5px; --lg-gain: 1.09; }
 .melo-glass[data-variant='regular'] { --lg-blur: 18px; }
 .player-bar.melo-glass {
-  --lg-glass-clear: rgba(65,80,80,.18);
+  --lg-glass-clear: color-mix(in srgb, var(--palette-light, #415050) 18%, transparent);
   --lg-glass-bend: 1.65;
   --lg-glass-dispersion: .8;
   --lg-rim-shine: .9;
@@ -28,6 +28,7 @@
   box-shadow: 0 16px 42px #0005, inset 0 1px 0 #f1ffe83b, inset 0 -1px 0 #b7cfda24;
 }
 .melo-glass-action { --lg-glass: rgba(175,193,190,.1); --lg-rim-shine:.7; }
+.top-actions .melo-glass-action { --lg-glass:color-mix(in srgb,var(--palette-accent,#afc1be) 12%,transparent); }
 .solid-surface { background:#292e2c; border:1px solid #515b54; }
 .solid-action { display:inline-flex;align-items:center;justify-content:center;gap:7px;height:28px;padding:0 12px;border:1px solid #566259;border-radius:14px;background:#303b34;color:#e2eee3;font-size:12px; }
 .nav-item { position:relative;isolation:isolate; }
@@ -61,3 +62,6 @@ html[data-perf='low'] .melo-glass,html[data-perf='low'] .lg-glass {backdrop-filt
 .solid-modal-heading {display:flex;align-items:center;justify-content:space-between;gap:20px;margin-bottom:20px;}
 .solid-modal-heading h2 {font-size:20px;font-weight:500;margin:0;}
 .solid-modal-heading>button {display:grid;place-items:center;width:28px;height:28px;border-radius:50%;border:1px solid #82968a;background:#3d4c41;color:#f0f5ec;}
+/* Use frost during scrolling; restore Glisse's SVG lens after the last event. */
+.app-shell[data-scrolling] :is(.melo-glass,.melo-glass-action,.glass-play-button) { --lg-filter:saturate(1.3)!important; }
+.app-shell[data-scrolling] .artwork-atmosphere { animation-play-state:paused; }

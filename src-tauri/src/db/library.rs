@@ -24,6 +24,7 @@ pub struct Playlist {
     pub name: String,
     pub platform: String,
     pub count: u64,
+    pub pinned: bool,
 }
 #[derive(serde::Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -50,9 +51,14 @@ fn row(r: &rusqlite::Row<'_>) -> rusqlite::Result<Track> {
     })
 }
 const FIELDS: &str = "t.id,t.title,t.artist,t.album,t.duration_ms,t.isrc,t.loved,t.match_status";
+pub fn playlists(path: &Path) -> Result<Vec<Playlist>, String> {
+    let db = super::open(path)?;
+    let playlists = db.prepare("SELECT p.id,p.name,p.origin_platform,COUNT(pt.track_id),p.is_pinned FROM playlists p LEFT JOIN playlist_tracks pt ON pt.playlist_id=p.id GROUP BY p.id ORDER BY p.is_pinned DESC,p.pin_order,p.updated_at DESC,p.id").map_err(err)?.query_map([], |r| Ok(Playlist { id:r.get(0)?, name:r.get(1)?, platform:r.get(2)?, count:r.get::<_, i64>(3)? as u64, pinned:r.get(4)? })).map_err(err)?.collect::<Result<Vec<_>,_>>().map_err(err)?;
+    Ok(playlists)
+}
 pub fn read(path: &Path, playlist: Option<&str>) -> Result<Library, String> {
     let db = super::open(path)?;
-    let playlists = db.prepare("SELECT p.id,p.name,p.origin_platform,COUNT(pt.track_id) FROM playlists p LEFT JOIN playlist_tracks pt ON pt.playlist_id=p.id GROUP BY p.id ORDER BY p.is_pinned DESC,p.pin_order,p.updated_at DESC,p.id").map_err(err)?.query_map([], |r| Ok(Playlist { id:r.get(0)?, name:r.get(1)?, platform:r.get(2)?, count:r.get::<_, i64>(3)? as u64 })).map_err(err)?.collect::<Result<Vec<_>,_>>().map_err(err)?;
+    let playlists = playlists(path)?;
     let (sql, filter) = match playlist {
         Some("loved") => (format!("SELECT {FIELDS} FROM tracks t WHERE t.loved=1 AND t.dislike_level<2 ORDER BY t.created_at,t.id LIMIT {MAX_TRACKS}"), None),
         Some(id) => (format!("SELECT {FIELDS} FROM playlist_tracks pt JOIN tracks t ON t.id=pt.track_id WHERE pt.playlist_id=?1 ORDER BY pt.position,t.id LIMIT {MAX_TRACKS}"), Some(id)),
@@ -72,6 +78,31 @@ pub fn read(path: &Path, playlist: Option<&str>) -> Result<Library, String> {
     }
     .map_err(err)?;
     Ok(Library { playlists, tracks })
+}
+pub fn set_pinned(path: &Path, ids: &[String]) -> Result<(), String> {
+    if ids.len() > 8 || ids.iter().any(|id| id.is_empty() || id.len() > 256) {
+        return Err("Speed Dial 最多固定 8 个歌单".into());
+    }
+    let unique: HashSet<_> = ids.iter().collect();
+    if unique.len() != ids.len() {
+        return Err("Speed Dial 歌单不能重复".into());
+    }
+    let mut db = super::open(path)?;
+    let tx = db.transaction().map_err(err)?;
+    tx.execute("UPDATE playlists SET is_pinned=0", [])
+        .map_err(err)?;
+    for (position, id) in ids.iter().enumerate() {
+        let changed = tx
+            .execute(
+                "UPDATE playlists SET is_pinned=1,pin_order=?1 WHERE id=?2",
+                params![position as i64, id],
+            )
+            .map_err(err)?;
+        if changed != 1 {
+            return Err("歌单已不存在，请刷新后重试".into());
+        }
+    }
+    tx.commit().map_err(err)
 }
 pub fn get(path: &Path, id: &str) -> Result<Track, String> {
     super::open(path)?
@@ -310,6 +341,40 @@ mod tests {
                 source: None,
             }],
         }
+    }
+    #[test]
+    fn speed_dial_order_survives_reopen_and_invalid_updates_roll_back() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("db");
+        for id in ["one", "two", "three"] {
+            let mut list = batch();
+            list.origin_id = Some(id.into());
+            persist(&path, list).unwrap();
+        }
+        let ids = vec!["csv:two".into(), "csv:one".into()];
+        set_pinned(&path, &ids).unwrap();
+        let pinned = || {
+            playlists(&path)
+                .unwrap()
+                .into_iter()
+                .filter(|p| p.pinned)
+                .map(|p| p.id)
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(pinned(), ids);
+        assert!(set_pinned(&path, &["csv:three".into(), "missing".into()]).is_err());
+        assert!(set_pinned(&path, &["csv:one".into(), "csv:one".into()]).is_err());
+        assert!(set_pinned(&path, &vec!["csv:one".into(); 9]).is_err());
+        assert_eq!(pinned(), ids);
+        set_pinned(&path, &["csv:one".into(), "csv:two".into()]).unwrap();
+        assert_eq!(pinned(), vec!["csv:one", "csv:two"]);
+        let mut resync = batch();
+        resync.origin_id = Some("two".into());
+        persist(&path, resync).unwrap();
+        assert_eq!(pinned(), vec!["csv:one", "csv:two"]);
+        set_pinned(&path, &[]).unwrap();
+        assert!(pinned().is_empty());
+        assert_eq!(read(&path, None).unwrap().tracks.len(), 1);
     }
     #[test]
     fn search_playback_adopts_canonical_identity_without_overwriting_user_choices() {

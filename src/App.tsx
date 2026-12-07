@@ -1,3 +1,4 @@
+import { useLanguage } from './lib/useLanguage'
 import { useEffect, useRef, useState, type CSSProperties } from 'react'
 import {
   AudioLines, Disc3, Heart, Home, Library, ListMusic, MoreHorizontal,
@@ -11,18 +12,15 @@ import { AccountsPage } from './pages/AccountsPage'
 import { GlassPlayButton } from './components/glass/GlassPlayButton'
 import { WindowControls } from './components/WindowControls'
 import { useAppearance } from './lib/useAppearance'
+import { useScrollingEffects } from './lib/useScrollingEffects'
+import { useArtworkPalette } from './lib/useArtworkPalette'
+import { SpeedDial } from './components/SpeedDial'
 import { GlassAction, GlassModal, GlassNavItem, GlassSurface } from './components/glass/GlassSurface'
 import { TrackList } from './components/TrackList'
 import { PlaybackTimeline } from './components/PlaybackTimeline'
 import { usePlayer, type PlayableTrack } from './lib/usePlayer'
 import { chooseAudioFiles, importLocalLibrary, readLibrary, isDesktop, resolveYtDlp, searchYtDlp, loveTrack, stop } from './lib/ipc'
 
-const pinned = [
-  { title: '晚风收藏', subtitle: '歌单 · 32 首', art: 'art-sunset' },
-  { title: 'Midnight City', subtitle: '歌单 · 夜间公路', art: 'art-city' },
-  { title: '慢慢喜欢你', subtitle: '歌单 · 温柔日常', art: 'art-flower' },
-  { title: 'Afterglow', subtitle: '歌单 · 18 首', art: 'art-ocean' },
-]
 const demoTracks = [
   { title: 'Sunset Lover', artist: 'Petit Biscuit', album: 'Presence', time: '3:57', art: 'art-sunset' },
   { title: 'Sweet Disposition', artist: 'The Temper Trap', album: 'Conditions', time: '3:54', art: 'art-city' },
@@ -31,6 +29,9 @@ const demoTracks = [
 ]
 
 export default function App() {
+  const [shell, setShell] = useState<HTMLElement | null>(null)
+  const { english, t, toggleLanguage } = useLanguage()
+  useEffect(() => { document.documentElement.lang = english ? 'en' : 'zh-CN' }, [english])
   const player = usePlayer()
   const { playing } = player
   const [tracks, setTracks] = useState<PlayableTrack[]>(demoTracks.map((track, i) => ({ ...track, key: String(i), durationMs: [237000, 234000, 316000, 294000][i] })))
@@ -49,6 +50,9 @@ export default function App() {
   const queueRef = useRef(tracks); queueRef.current = tracks
   const artFiles: Record<string, string> = { 'art-sunset': 'dusk', 'art-city': 'city', 'art-flower': 'bloom', 'art-ocean': 'tide' }
   const artwork = `/artwork/${artFiles[current.art] || 'dusk'}.svg`
+
+  useArtworkPalette(artwork, shell)
+  useScrollingEffects(shell)
 
   function skip(direction: number, automatic = false) {
     if (!tracks.length) return;
@@ -113,67 +117,62 @@ export default function App() {
   }
 
   return (
-    <main className="app-shell" data-theme="dark" style={{ '--current-artwork': `url("${artwork}")` } as CSSProperties}>
+    <main ref={setShell} lang={english ? 'en' : 'zh-CN'} className="app-shell" data-theme="dark" style={{ '--current-artwork': `url("${artwork}")` } as CSSProperties}>
       <div className="artwork-atmosphere" aria-hidden="true" /><div className="ambient ambient-one" /><div className="ambient ambient-two" />
       <aside className="sidebar">
         <div className="brand"><span className="brand-mark"><Waves size={19} /></span><span>melo</span></div>
-        <div className="side-label">发现</div>
-        <nav className="nav-list" aria-label="主导航">
+        <div className="side-label">{t("发现")}</div>
+        <nav className="nav-list" aria-label={t("主导航")}>
           {[[Home, '首页'], [Search, '搜索'], [Library, '曲库'], [Settings, '账号']].map(([Icon, label]) => {
             const I = Icon as typeof Home; const text = label as string
-            return <GlassNavItem key={text} solid={solid} selected={active === text} onClick={() => { if (text === '曲库') setLibraryFilter(null); setActive(text) }}><I size={18} />{text}</GlassNavItem>
+            return <GlassNavItem key={text} solid={solid} selected={active === text} onClick={() => { if (text === '曲库') setLibraryFilter(null); setActive(text) }}><I size={18} />{english ? ({ '首页': 'Home', '搜索': 'Search', '曲库': 'Library', '账号': 'Accounts' }[text] || text) : text}</GlassNavItem>
           })}
         </nav>
-        <div className="side-label collection-label">你的音乐 <button aria-label="新建歌单"><Plus size={15} /></button></div>
+        <div className="side-label collection-label">{t("你的音乐")} <button aria-label={t("新建歌单")}><Plus size={15} /></button></div>
         <nav className="nav-list">
-          <button className="nav-item" onClick={() => { setLibraryFilter('loved'); setActive('曲库') }}><Heart size={18} />我喜欢的音乐</button>
-          <button className="nav-item"><ListMusic size={18} />最近播放</button>
-          <button className="nav-item"><Disc3 size={18} />专辑收藏</button>
+          <button className="nav-item" onClick={() => { setLibraryFilter('loved'); setActive('曲库') }}><Heart size={18} />{t("我喜欢的音乐")}</button>
+          <button className="nav-item"><ListMusic size={18} />{t("最近播放")}</button>
+          <button className="nav-item"><Disc3 size={18} />{t("专辑收藏")}</button>
         </nav>
-        <div className="sidebar-bottom"><div className="avatar">M</div><div><strong>本地音乐</strong><small>你的音乐，只属于你</small></div><MoreHorizontal size={18} /></div>
+        <div className="sidebar-bottom"><div className="avatar">M</div><div><strong>{t("本地音乐")}</strong><small>{t("你的音乐，只属于你")}</small></div><MoreHorizontal size={18} /></div>
       </aside>
 
       <section className="main-view">
         <header className="topbar" data-tauri-drag-region>
-          <div className="breadcrumbs" data-tauri-drag-region><span data-tauri-drag-region>你的音乐空间</span><span className="crumb-dot" data-tauri-drag-region>·</span><span data-tauri-drag-region>{isDesktop() ? '为你精选' : '界面预览'}</span></div>
-          <div className="top-actions"><GlassAction solid={solid} className="appearance-toggle" aria-label="纯色模式" aria-pressed={solid} disabled={reducedEffects} title={reducedEffects ? '已跟随系统减少动态效果设置' : '切换液态玻璃 / 纯色'} onClick={toggleAppearance} icon={<Sparkles />}><span>{solid ? '纯色' : '液态玻璃'}</span></GlassAction><GlassAction solid={solid} aria-label="外观设置" onClick={() => setAppearanceOpen(true)} icon={<SlidersHorizontal />} /><WindowControls solid={solid} /></div>
+          <div className="breadcrumbs" data-tauri-drag-region><span data-tauri-drag-region>{t("你的音乐空间")}</span><span className="crumb-dot" data-tauri-drag-region>·</span><span data-tauri-drag-region>{t(isDesktop() ? '为你精选' : '界面预览')}</span></div>
+          <div className="top-actions"><button className="language-toggle" aria-label="Language / 语言" onClick={toggleLanguage}>{english ? '简中' : 'EN'}</button><GlassAction solid={solid} className="appearance-toggle" aria-label={t("纯色模式")} aria-pressed={solid} disabled={reducedEffects} title={t(reducedEffects ? '已跟随系统减少动态效果设置' : '切换液态玻璃 / 纯色')} onClick={toggleAppearance} icon={<Sparkles />}><span>{solid ? t('纯色', 'Solid') : t('液态玻璃', 'Liquid Glass')}</span></GlassAction><GlassAction solid={solid} aria-label={t("外观设置")} onClick={() => setAppearanceOpen(true)} icon={<SlidersHorizontal />} /><WindowControls solid={solid} /></div>
         </header>
         <div className="content-scroll">
-          {active === '首页' && <><section className="greeting"><div className="eyebrow"><span className="eyebrow-line" /> YOUR SOUND, YOUR SPACE</div><h1>让音乐，<em>慢下来。</em></h1><p>把此刻的心情，交给下一首歌。</p></section>
-          <section className="section-block speed-section">
-            <div className="section-heading"><div><span className="kicker">一键抵达</span><h2>常听常新</h2></div><button className="text-button" onClick={() => setAppearanceOpen(true)}>聆听氛围 <SlidersHorizontal size={14} /></button></div>
-            <div className="speed-dial">{pinned.map((item, i) => <button className="dial-card" key={item.title} onClick={() => void player.select({ ...demoTracks[i], key: String(i), durationMs: [237000, 234000, 316000, 294000][i] })}>
-              <span className={`cover dial-cover ${item.art}`}><span className="cover-index">0{i + 1}</span><GlassSurface solid={solid} className="cover-play" aria-hidden="true"><Play size={16} fill="currentColor" /></GlassSurface></span><span className="dial-copy"><strong>{item.title}</strong><small>{item.subtitle}</small></span>
-            </button>)}</div>
-          </section>
+          {active === '首页' && <><section className="greeting"><div className="eyebrow"><span className="eyebrow-line" /> YOUR SOUND, YOUR SPACE</div><h1>{t('让音乐，', 'Let music ')}<em>{t('慢下来。', 'slow you down.')}</em></h1><p>{t('把此刻的心情，交给下一首歌。', 'Let the next song meet you where you are.')}</p></section>
+          <SpeedDial solid={solid} onPreview={i => void player.select({ ...demoTracks[i], key: String(i), durationMs: [237000, 234000, 316000, 294000][i] })} english={english} onOpen={id => { setLibraryFilter(id); setActive('曲库') }} />
           </>}
           {active === '首页' && <Recommendations solid={solid} currentKey={current.key} onPlay={(track, queue) => { setTracks(queue); void player.select(track) }} onLike={async track => { if (!track.libraryId) return; await loveTrack(track.libraryId, !track.loved); if (track.key === currentRef.current.key) setLiked(!track.loved); setLibraryRevision(value => value + 1) }} onBan={removeBanned} previewTracks={tracks} />}
           {active === '账号' && <AccountsPage solid={solid} />}
           {active === '曲库' && <LibraryPage key={libraryFilter || 'all'} initialPlaylist={libraryFilter} revision={libraryRevision} onLove={(track, value) => { if (track.key === current.key) setLiked(value) }} solid={solid} currentKey={current.key} onSelect={track => void player.select(track)} onQueue={setTracks} previewTracks={tracks} />}
-          {active === '搜索' && <section className="search-page"><span className="kicker">循着旋律，找到你想听的</span><h1>搜索音乐</h1><form className="search-form" onSubmit={event => { event.preventDefault(); void search() }}><Search size={20} /><input aria-label="歌曲、艺人或链接" placeholder="歌曲、艺人，或粘贴 YouTube / B 站链接" value={query} onChange={event => setQuery(event.target.value)} /><button disabled={!isDesktop() || searching || !query.trim()}>{searching ? '搜索中…' : '搜索'}</button></form>{!isDesktop() && <p className="empty-note">在桌面应用中搜索并播放你的音乐。</p>}{searchError && <p role="alert" className="playback-error">{searchError}</p>}</section>}
+          {active === '搜索' && <section className="search-page"><span className="kicker">{t("循着旋律，找到你想听的")}</span><h1>{t("搜索音乐")}</h1><form className="search-form" onSubmit={event => { event.preventDefault(); void search() }}><Search size={20} /><input aria-label={t("歌曲、艺人或链接")} placeholder={t("歌曲、艺人，或粘贴 YouTube / B 站链接")} value={query} onChange={event => setQuery(event.target.value)} /><button disabled={!isDesktop() || searching || !query.trim()}>{t(searching ? '搜索中…' : '搜索')}</button></form>{!isDesktop() && <p className="empty-note">{t("在桌面应用中搜索并播放你的音乐。")}</p>}{searchError && <p role="alert" className="playback-error">{searchError}</p>}</section>}
           {active === '搜索' && <section className="section-block track-section">
-            <div className="section-heading"><div><span className="kicker">从熟悉开始</span><h2>{active === '搜索' ? '搜索结果' : '为你留住的旋律'}</h2></div><button className="text-button" disabled={!isDesktop()} onClick={() => void importLocal()}><FolderOpen size={15} />导入本地音乐</button></div>
+            <div className="section-heading"><div><span className="kicker">{t("从熟悉开始")}</span><h2>{t(active === '搜索' ? '搜索结果' : '为你留住的旋律')}</h2></div><button className="text-button" disabled={!isDesktop()} onClick={() => void importLocal()}><FolderOpen size={15} />{t("导入本地音乐")}</button></div>
             <TrackList tracks={active === '搜索' ? results : tracks} currentKey={current.key} liked={liked} onLike={() => setLiked(!liked)} onSelect={track => { if (active === '搜索') setTracks(previous => previous.some(item => item.key === track.key) ? previous : [...previous, track]); void player.select(track) }} />
           </section>}
           {localError && <p role="alert" className="playback-error">{localError}</p>}
-          <footer className="footer-note">音乐库还在生长。<span>导入你的音乐，开启专属旅程。</span></footer>
+          <footer className="footer-note">{t("音乐库还在生长。")}<span>{t("导入你的音乐，开启专属旅程。")}</span></footer>
         </div>
       </section>
 
       <div className="player-wrap"><GlassSurface solid={solid} className="player-bar">
-        <div className="now-playing"><span className={`cover now-cover ${current.art}`} /><div className="now-copy"><strong>{current.title}</strong><small>{player.loading ? '正在准备音乐…' : current.artist}</small></div><button className={`like-button ${liked ? 'liked' : ''}`} aria-label="喜欢当前歌曲" onClick={() => void likeCurrent()}><Heart size={16} fill={liked ? 'currentColor' : 'none'} /></button></div>
-        <div className="player-center"><div className="transport"><button aria-label="上一首" onClick={() => skip(-1)}><SkipBack size={16} fill="currentColor" /></button><GlassPlayButton solid={solid} loading={player.loading} disabled={isDesktop() && !player.current} label={playing ? '暂停' : '播放'} onClick={player.toggle}>{playing ? <Pause fill="currentColor" /> : <Play fill="currentColor" />}</GlassPlayButton><button aria-label="下一首" onClick={() => skip(1)}><SkipForward size={16} fill="currentColor" /></button></div><PlaybackTimeline clock={player.clock} onSeek={player.seek} disabled={player.loading || (isDesktop() && !player.current)} /></div>
-        <div className="player-right"><button className="icon-button queue-button" aria-label="播放队列" onClick={() => setQueueOpen(true)}><ListMusic size={17} /></button><Volume2 size={17} /><div className="volume"><i /></div></div>
+        <div className="now-playing"><span className={`cover now-cover ${current.art}`} /><div className="now-copy"><strong>{current.title}</strong><small>{player.loading ? t('正在准备音乐…') : current.artist}</small></div><button className={`like-button ${liked ? 'liked' : ''}`} aria-label={t("喜欢当前歌曲")} onClick={() => void likeCurrent()}><Heart size={16} fill={liked ? 'currentColor' : 'none'} /></button></div>
+        <div className="player-center"><div className="transport"><button aria-label={t("上一首")} onClick={() => skip(-1)}><SkipBack size={16} fill="currentColor" /></button><GlassPlayButton solid={solid} loading={player.loading} disabled={isDesktop() && !player.current} label={t(playing ? '暂停' : '播放')} onClick={player.toggle}>{playing ? <Pause fill="currentColor" /> : <Play fill="currentColor" />}</GlassPlayButton><button aria-label={t("下一首")} onClick={() => skip(1)}><SkipForward size={16} fill="currentColor" /></button></div><PlaybackTimeline clock={player.clock} onSeek={player.seek} disabled={player.loading || (isDesktop() && !player.current)} /></div>
+        <div className="player-right"><button className="icon-button queue-button" aria-label={t("播放队列")} onClick={() => setQueueOpen(true)}><ListMusic size={17} /></button><Volume2 size={17} /><div className="volume"><i /></div></div>
       </GlassSurface></div>
-      {player.error && <div role="alert" className="player-error"><span>播放失败：{player.error}</span><button onClick={() => void player.select(current)}>重试</button></div>}
-      <GlassModal solid={solid} open={queueOpen} onOpenChange={setQueueOpen} title="接下来播放">
-        <p className="modal-intro">让喜欢的旋律，陪你多停留一会儿。</p>
+      {player.error && <div role="alert" className="player-error"><span>{t("播放失败：")}{player.error}</span><button onClick={() => void player.select(current)}>{t("重试")}</button></div>}
+      <GlassModal solid={solid} open={queueOpen} onOpenChange={setQueueOpen} title={t("接下来播放")}>
+        <p className="modal-intro">{t("让喜欢的旋律，陪你多停留一会儿。")}</p>
         <div className="queue-list">{tracks.length > 50 ? <TrackList tracks={tracks} currentKey={current.key} liked={liked} onLike={() => setLiked(!liked)} onSelect={track => { void player.select(track); setQueueOpen(false) }} /> : tracks.map(track => <button className="queue-track" key={track.key} onClick={() => { void player.select(track); setQueueOpen(false) }}><span className={`cover ${track.art}`} /><span><strong>{track.title}</strong><small>{track.artist}</small></span>{track.key === current.key ? <AudioLines size={18} /> : <Play size={17} />}</button>)}</div>
       </GlassModal>
-      <GlassModal solid={solid} open={appearanceOpen} onOpenChange={setAppearanceOpen} title="光影，随音乐流动">
-        <p className="modal-intro">封面的颜色在空间里轻轻铺开。透过玻璃，让每一首歌都有自己的氛围。</p>
-        <div className="material-preview"><span className="preview-art" /><GlassSurface solid={solid} className="preview-lens"><Waves size={28} /><span>{solid ? '安静的纯色' : '通透的液态玻璃'}</span></GlassSurface></div>
-        <div className="material-options"><GlassAction solid={solid} disabled={reducedEffects} icon={<Sparkles />} onClick={toggleAppearance}>{solid ? '切换液态玻璃' : '切换纯色'}</GlassAction><GlassAction solid={solid} icon={<Check />} onClick={() => setAppearanceOpen(false)}>就这样听</GlassAction></div>
+      <GlassModal solid={solid} open={appearanceOpen} onOpenChange={setAppearanceOpen} title={t("光影，随音乐流动")}>
+        <p className="modal-intro">{t("封面的颜色在空间里轻轻铺开。透过玻璃，让每一首歌都有自己的氛围。")}</p>
+        <div className="material-preview"><span className="preview-art" /><GlassSurface solid={solid} className="preview-lens"><Waves size={28} /><span>{t(solid ? '安静的纯色' : '通透的液态玻璃')}</span></GlassSurface></div>
+        <div className="material-options"><GlassAction solid={solid} disabled={reducedEffects} icon={<Sparkles />} onClick={toggleAppearance}>{t(solid ? '切换液态玻璃' : '切换纯色')}</GlassAction><GlassAction solid={solid} icon={<Check />} onClick={() => setAppearanceOpen(false)}>{t("就这样听")}</GlassAction></div>
       </GlassModal>
     </main>
   )

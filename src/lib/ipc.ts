@@ -1,3 +1,4 @@
+import { translate as t } from './useLanguage'
 import { invoke } from '@tauri-apps/api/core'
 import { listen, type UnlistenFn } from '@tauri-apps/api/event'
 import { open, save } from '@tauri-apps/plugin-dialog'
@@ -118,7 +119,7 @@ export function beginLoad(source: { path: string } | { url: string; headers: Rec
 
 export async function chooseAudioFiles(): Promise<string[]> {
   if (!isDesktop()) return []
-  const selected = await open({ title: '选择音乐', multiple: true, directory: false, filters: [{ name: '音乐', extensions: ['flac', 'mp3', 'wav', 'ogg', 'opus', 'webm', 'm4a', 'aac'] }] })
+  const selected = await open({ title: t('选择音乐'), multiple: true, directory: false, filters: [{ name: t('音乐'), extensions: ['flac', 'mp3', 'wav', 'ogg', 'opus', 'webm', 'm4a', 'aac'] }] })
   return selected ? (Array.isArray(selected) ? selected : [selected]) : []
 }
 
@@ -163,7 +164,7 @@ export interface LibraryTrack {
   id: string; title: string; artist: string; album: string | null; durationMs: number
   isrc: string | null; loved: boolean; matchStatus: string
 }
-export interface LibraryPlaylist { id: string; name: string; platform: string; count: number }
+export interface LibraryPlaylist { id: string; name: string; platform: string; count: number; pinned: boolean }
 export interface LibraryData { tracks: LibraryTrack[]; playlists: LibraryPlaylist[] }
 export interface LibraryResponse<T> { requestId: number; data: T }
 export interface ImportSummary { playlistId: string; tracks: number }
@@ -174,8 +175,14 @@ export function readLibrary(playlist: string | null = null): Promise<LibraryResp
 export function loveTrack(id: string, loved: boolean): Promise<LibraryResponse<null>> {
   return invoke('library_love', { requestId: ++requestSequence, id, loved })
 }
+export function readPlaylists(): Promise<LibraryResponse<LibraryPlaylist[]>> {
+  return invoke('library_playlists', { requestId: ++requestSequence })
+}
+export function setPinnedPlaylists(ids: string[]): Promise<LibraryResponse<null>> {
+  return invoke('library_set_pinned', { requestId: ++requestSequence, ids })
+}
 export async function choosePlaylistFile(): Promise<string | null> {
-  const selected = await open({ title: '导入歌单', multiple: false, directory: false, filters: [{ name: '歌单', extensions: ['csv', 'm3u', 'm3u8'] }] })
+  const selected = await open({ title: t('导入歌单'), multiple: false, directory: false, filters: [{ name: t('歌单'), extensions: ['csv', 'm3u', 'm3u8'] }] })
   return typeof selected === 'string' ? selected : null
 }
 export function importPlaylistFile(file: string): Promise<LibraryResponse<ImportSummary>> {
@@ -228,11 +235,11 @@ export interface BackupSummary { tracks: number; playlists: number; loved: numbe
 export type ExportFormat = 'json' | 'csv' | 'm3u8'
 export async function chooseExportFile(format: ExportFormat): Promise<string | null> {
   if (!isDesktop()) return null
-  return save({ title: format === 'json' ? '备份完整曲库' : '导出当前列表', defaultPath: `melo-${format === 'json' ? 'library' : 'playlist'}.${format}`, filters: [{ name: format.toUpperCase(), extensions: [format] }] })
+  return save({ title: format === 'json' ? t('备份完整曲库') : t('导出当前列表'), defaultPath: `melo-${format === 'json' ? 'library' : 'playlist'}.${format}`, filters: [{ name: format.toUpperCase(), extensions: [format] }] })
 }
 export async function chooseBackupFile(): Promise<string | null> {
   if (!isDesktop()) return null
-  const selected = await open({ title: '选择完整 JSON 备份', multiple: false, directory: false, filters: [{ name: 'Melo JSON 备份', extensions: ['json'] }] })
+  const selected = await open({ title: t('选择完整 JSON 备份'), multiple: false, directory: false, filters: [{ name: 'Melo JSON 备份', extensions: ['json'] }] })
   return typeof selected === 'string' ? selected : null
 }
 export function exportMetadata(file: string, format: ExportFormat, playlist: string | null): Promise<LibraryResponse<null>> {

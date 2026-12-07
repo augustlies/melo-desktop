@@ -8,7 +8,7 @@ vi.mock('../lib/ipc', () => ({
   beginBackgroundMatch: vi.fn(), cancelBackgroundMatch: vi.fn(), pendingRestore: vi.fn(),
 }))
 const track: ipc.LibraryTrack = { id: 'one', title: 'Song', artist: 'Artist', album: 'Album', durationMs: 180000, isrc: 'USAAA1234567', loved: false, matchStatus: 'unmatched' }
-const library: ipc.LibraryData = { playlists: [{ id: 'list', name: 'Imported', platform: 'csv', count: 1 }], tracks: [track] }
+const library: ipc.LibraryData = { playlists: [{ id: 'list', name: 'Imported', platform: 'csv', count: 1, pinned: false }], tracks: [track] }
 let progress: (event: ipc.MatchProgress) => void
 const props = { solid: true, currentKey: '', onSelect: vi.fn(), onQueue: vi.fn(), previewTracks: [] }
 beforeEach(() => {

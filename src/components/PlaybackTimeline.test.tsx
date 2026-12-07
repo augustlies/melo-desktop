@@ -5,6 +5,19 @@ import { PlaybackTimeline } from './PlaybackTimeline'
 afterEach(() => { vi.unstubAllGlobals(); vi.restoreAllMocks() })
 
 describe('independent playback timeline', () => {
+  it('leaves a paused timeline DOM untouched while animation frames continue', () => {
+    let callback!: FrameRequestCallback
+    vi.stubGlobal('requestAnimationFrame', (next: FrameRequestCallback) => { callback = next; return 1 })
+    vi.stubGlobal('cancelAnimationFrame', vi.fn())
+    const clock = { current: { positionMs: 2000, at: 0, playing: false, durationMs: 10000 } }
+    const { container } = render(<PlaybackTimeline clock={clock} onSeek={vi.fn()} disabled={false} />)
+    callback(0)
+    const observer = new MutationObserver(() => {})
+    observer.observe(container, { subtree: true, childList: true, attributes: true, characterData: true })
+    for (let frame = 0; frame < 120; frame++) callback(frame * 16)
+    expect(observer.takeRecords()).toHaveLength(0)
+    observer.disconnect()
+  })
   it('advances DOM without rendering React and commits a drag only on release', () => {
     let callback!: FrameRequestCallback
     let now = 0

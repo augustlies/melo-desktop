@@ -2,9 +2,9 @@
 
 A private, local-first desktop music player inspired by Melo. The application is being built with Tauri 2, React, TypeScript, Vite, Tailwind CSS 4, and a modular Rust backend.
 
-桌面音乐播放器，基于 Tauri 2、React 和 Rust 构建。已打通本地文件选择、yt-dlp 搜索/链接解析与原生播放、暂停、Seek、切歌；浏览器仅为界面预览。新增液态玻璃播放胶囊、封面氛围、队列和外观弹窗，支持纯色与系统减少动态效果降级。首页推荐已接入本地冷却/反馈和 ListenBrainz 召回，固定磁贴仍为演示内容；歌单和本地文件路径保存到 SQLite 曲库。真实 YTM/B 站访问可能要求登录或触发风控，尚未验收。
+桌面音乐播放器，基于 Tauri 2、React 和 Rust 构建。已打通本地文件选择、yt-dlp 搜索/链接解析与原生播放、暂停、Seek、切歌；浏览器仅为界面预览。新增液态玻璃播放胶囊、封面氛围、队列和外观弹窗，支持纯色与系统减少动态效果降级。首页推荐已接入本地冷却/反馈和 ListenBrainz 召回，Speed Dial 已支持固定与排序真实歌单，顶栏支持简中/英文切换；歌单和本地文件路径保存到 SQLite 曲库。真实 YTM/B 站访问可能要求登录或触发风控，尚未验收。
 
-> Early development: native local playback and provider search/resolve are connected to the UI; browser playback is only a visual preview. Glisse supplies optical refraction on Chromium and a frosted fallback on WebKitGTK. Home recommendations use local feedback/cooldowns with optional ListenBrainz recall; pinned tiles remain demo content. Playlists and imported local paths persist in SQLite. Live providers, Windows installation/audio and physical output still need verification. See [PROGRESS.md](PROGRESS.md).
+> Early development: native local playback and provider search/resolve are connected to the UI; browser playback is only a visual preview. Glisse supplies optical refraction on Chromium and a frosted fallback on WebKitGTK. Home recommendations use local feedback/cooldowns with optional ListenBrainz recall; Speed Dial pins and orders real playlists, with a persistent Chinese/English UI switch. Playlists and imported local paths persist in SQLite. Live providers, Windows installation/audio and physical output still need verification. See [PROGRESS.md](PROGRESS.md).
 
 ## Development / 开发
 
@@ -114,3 +114,16 @@ Open **Library → Backup and migration** to export a versioned complete JSON ba
 Restore validates the entire package in temporary SQLite, shows counts, and requires explicit confirmation. It is applied **at the next app launch**, before any player/history/background workers exist, under an exclusive library lease and a single SQLite transaction. An existing library receives an automatic `metadata-before-restore-<UUID>.json` safety backup in the app data directory. You can cancel a staged restore before restarting. SHA-256 detects changes between inspection and confirmation; invalid/future versions and broken identities/relationships fail without partial changes. Complete packages are bounded to 64 MiB / one million rows and never silently truncated.
 
 CSV uses `Title,Artist,Album,ISRC,DurationMs,Loved` plus an optional `Source` column. M3U8 uses standard EXTINF and durable source pages/local paths, with `#MELO-METADATA` comments retaining exact metadata and likes. Metadata-only entries have no playable URL and may be ignored by other players; Melo reimports them. Both formats preserve order and add imported likes without clearing existing ones, use the CSV/M3U import entry, and are bounded to 16 MiB / 100,000 tracks. Use JSON for complete bans/history/recommendation state. Exports use synced same-directory temporary files and atomic replacement.
+
+
+Speed Dial 与封面取色 / Speed Dial & artwork palette（P2.1）:
+
+首页「管理固定」可固定最多 8 个已导入歌单，使用左右按钮排序或取消固定，点击磁贴进入对应曲库。顺序保存到 SQLite，并随完整 JSON 备份恢复；浏览器预览的磁贴明确标记为演示歌单。封面以 48×48 像素传入独立 worker，使用 Material Color Utilities 的 Celebi 量化、Score 选色与 HCT 亮暗主题生成氛围和 Glisse 配色；没有封面时沿用原创插画。缓存最多 64 份色板，封面切换会取消旧 worker。
+
+Home → Manage pins lets you pin up to eight imported playlists, reorder them with arrow buttons, or unpin them. Tiles open the actual playlist. SQLite persists the order, including JSON backup/restore; browser preview tiles are explicitly labeled demos. A dedicated worker quantizes 48×48 artwork pixels with Material Color Utilities, scores a seed and generates HCT light/dark themes for the atmosphere and Glisse tokens. Original illustrations cover missing artwork. The in-memory palette cache holds 64 entries, and switching artwork cancels stale workers.
+
+长列表始终只渲染可见窗口附近的行；浏览器验收实际加载 2,000 首并测量 120 帧滚动，再跳到最后一首和筛选中间曲目。滚动时暂用磨砂并暂停氛围漂移，停止 180 ms 后恢复完整折射；纯色/减少动态效果模式继续关闭光学效果。`docs/screenshots/p2-scroll-metrics.json` 保存这台 Linux 的实际帧间隔，不能据此宣称 Windows 硬件帧率。Linux 原生驱动另通过真实 GTK CSV 选择器导入 2,000 首并滚动截图。
+
+Long lists render only nearby visible rows. Browser acceptance loads 2,000 tracks, measures 120 scrolling frames, then jumps to the final track and filters a middle track. Scrolling temporarily uses frost and pauses the atmosphere; full refraction returns 180 ms after scrolling stops. Solid/reduced-effects modes keep optics off. Actual Linux frame intervals are recorded in `docs/screenshots/p2-scroll-metrics.json`; they do not establish Windows hardware performance. Native Linux acceptance separately imports 2,000 tracks through the real GTK chooser and captures scrolling.
+
+顶栏 EN / 简中切换并记住界面语言，覆盖首页、曲库、搜索、账号、备份/队列/外观弹窗及原生文件选择标题。歌曲、歌单名和后端/上游原始诊断不翻译。The EN / 简中 control persists the interface language across Home, Library, Search, Accounts, backup/queue/appearance dialogs and native file chooser titles. Track/playlist names and original backend/provider diagnostics are preserved.

@@ -55,6 +55,17 @@ pub async fn library_read(
     Ok(Response { request_id, data })
 }
 #[tauri::command]
+pub async fn library_playlists(
+    app: tauri::AppHandle,
+    request_id: u64,
+) -> Result<Response<Vec<library::Playlist>>, String> {
+    let path = path(&app)?;
+    let data = tauri::async_runtime::spawn_blocking(move || library::playlists(&path))
+        .await
+        .map_err(|_| "歌单读取线程失败")??;
+    Ok(Response { request_id, data })
+}
+#[tauri::command]
 pub async fn library_love(
     app: tauri::AppHandle,
     request_id: u64,
@@ -65,6 +76,21 @@ pub async fn library_love(
     tauri::async_runtime::spawn_blocking(move || library::set_loved(&path, &id, loved))
         .await
         .map_err(|_| "曲库写入线程失败")??;
+    Ok(Response {
+        request_id,
+        data: (),
+    })
+}
+#[tauri::command]
+pub async fn library_set_pinned(
+    app: tauri::AppHandle,
+    request_id: u64,
+    ids: Vec<String>,
+) -> Result<Response<()>, String> {
+    let path = path(&app)?;
+    tauri::async_runtime::spawn_blocking(move || library::set_pinned(&path, &ids))
+        .await
+        .map_err(|_| "Speed Dial 写入线程失败")??;
     Ok(Response {
         request_id,
         data: (),

@@ -25,6 +25,7 @@ test('library import UI with an explicitly simulated IPC backend', async ({ page
       metadata: { currentWindow: { label: 'main' } }, transformCallback: () => 1,
       invoke: async (command: string, args: Record<string, unknown>) => {
         if (command === 'plugin:event|listen') return 1
+        if (command === 'library_playlists') return { requestId: args.requestId, data: [] }
         if (command === 'metadata_restore_pending') return { requestId: args.requestId, data: null }
         if (command === 'library_read') return { requestId: args.requestId, data: { tracks: imported ? tracks : [], playlists: imported ? [{ id: 'list', name: 'Quiet Hours', platform: 'csv', count: 2 }] : [] } }
         if (command === 'plugin:dialog|open') return '/synthetic/Quiet Hours.csv'
@@ -67,6 +68,7 @@ test('recommendation actions with a simulated IPC queue preserve origins and ban
       invoke: async (command: string, args: Record<string, unknown>) => {
         calls.push(command)
         if (command === 'plugin:event|listen') return 1
+        if (command === 'library_playlists') return { requestId: args.requestId, data: [] }
         if (command === 'recommendations_generate') return { requestId: args.requestId, data: { items: Array.from({ length: 30 }, (_, i) => ({ track: { id: `rec-${i}`, title: ['晚风来信', 'After the Rain', 'Quiet Hours'][i % 3] + ` ${i + 1}`, artist: `Melo Studio ${i + 1}`, album: 'Original fixtures', durationMs: 180000 + i * 1000, isrc: null, loved: i % 4 === 0, matchStatus: 'unmatched' }, bucket: [2, 5, 8].includes(i % 10) ? 'explore' : 'safe', reason: 'Synthetic recommendation' })), notice: '已准备 30 首 · 70% 稳妥 / 30% 探索。模拟数据用于界面验收。' } }
         if (command === 'library_resolve') return { requestId: args.requestId, data: { sourceId: 1, path: '/synthetic/tone.flac', stream: null } }
         if (command === 'recommendations_ban') {
@@ -113,6 +115,7 @@ test('metadata export and checked restore confirmation with an explicitly simula
       invoke: async (command: string, args: Record<string, unknown>) => {
         calls.push({ command, args })
         if (command === 'plugin:event|listen') return 1
+        if (command === 'library_playlists') return { requestId: args.requestId, data: [] }
         if (command === 'library_read') return { requestId: args.requestId, data: { tracks: [], playlists: [{ id: 'list', name: 'Night Drive', platform: 'local', count: 32 }] } }
         if (command === 'metadata_restore_pending') { if (args.cancel) pending = null; return { requestId: args.requestId, data: pending } }
         if (command === 'plugin:dialog|save') return '/synthetic/playlist.csv'

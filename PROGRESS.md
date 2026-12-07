@@ -1,7 +1,18 @@
 # 施工进度 / Handoff
 
-Status: IN PROGRESS — P0.1/P0.2 与液态玻璃反馈已验收；其余物理音频/Windows/真实账号按清单待主人验证。P1.1–P1.4 实现与隔离自动化已完成：账号、导入/多源匹配、混合推荐和播放反馈。ListenBrainz/Last.fm 真实召回及 Windows 行为待主人验证；P1.5 离线备份/完整恢复已验收，下一项 P2.1。
+Status: IN PROGRESS — P0.1/P0.2 与液态玻璃反馈已验收；其余物理音频/Windows/真实账号按清单待主人验证。P1.1–P1.4 实现与隔离自动化已完成：账号、导入/多源匹配、混合推荐和播放反馈。ListenBrainz/Last.fm 真实召回及 Windows 行为待主人验证；P1.5 离线备份/完整恢复与 P2.1 Speed Dial/HCT/长列表已完成 Linux 自动化验收；下一项 P2.2 歌词。Windows 硬件帧率仍待主人验证。
 
+
+## 本轮完成（2026-12-07，北京时间：P2.1 Speed Dial、HCT 与长列表）
+- 按 TASK/PROGRESS/AGENTS 与 RESEARCH 5.1–5.4 开工，确认上一轮 [CI 47729011957](https://github.com/augustlies/melo-desktop/actions/runs/47729011957) 最终 Frontend/Linux/Windows 全绿。沿用已安装 glisse skill；没有使用子代理、真实凭据、付费接口、用户音乐文件或其他 /root/work 服务，未添加项目 LICENSE。
+- 首页 Speed Dial 改为实际导入歌单：管理固定、最多 8 项、左右排序/取消固定、点击打开对应曲库。仅浏览器预览保留标明「预览歌单」的原演示磁贴。新增轻量 `library_playlists` IPC，只读歌单计数而不把整库曲目搬到首页；`library_set_pinned` 在 blocking worker 的单一 SQLite 事务内保存已有 is_pinned/pin_order。重复/超限/已删除 ID 整体回滚；重新同步不覆盖固定顺序。前端禁用重叠写入，读写/卸载/StrictMode 旧响应受操作序号保护，IPC 仍只在 ipc.ts。
+- 新增 `palette.worker.ts` 与 Material Color Utilities 0.4.0：主线程仅将封面降采样到 48×48，独立 Worker 做 Celebi 量化、Score 选种子与 HCT 亮暗主题；生成 seed/亮暗 primary/surface/secondary，通过 CSS 注册颜色属性平滑过渡至氛围与 Glisse 配色。没有封面元数据仍用仓库原创插画，不宣称已从所有在线平台获取真实专辑图。64 项内存缓存、取消旧 worker/图片响应、错误和 10 秒超时回退；不保存音频或凭据、不改 schema 4 或 JSON v1。
+- 明确氛围/contained 内容/浮动控件三层；列表继续使用 TanStack，按 track ID 作 key，长度变化重置滚动，加入键盘可聚焦的滚动容器。滚动事件直接设置 DOM 标记，暂用磨砂并暂停氛围，最后事件后 180 ms 恢复完整 SVG 折射，无滚动 React state。独立播放钟跳过不变 DOM 写入；新增测试确认暂停状态 120 帧 **零 DOM mutation**，原有播放推进 120 帧仅一次 React render 仍通过。
+- 完成持久化简中/英文入口与集中语言表：覆盖首页/曲库/搜索/账号、播放按钮/无障碍标签、备份/队列/外观弹窗与原生文件选择标题，跟随跨窗口 storage 更新；歌名、歌单名、后端/上游原始诊断保持原文。英文预览/回中文、刷新持久化、英文曲库/账号/队列与 Solid 一起在 Chromium 验证；默认仍简中。
+- 已通过 fmt、Clippy -D warnings、**91 项 Rust tests**（3 个既有环境 helper ignored）、Windows MSVC `cargo xwin check --all-targets`、pnpm build、**32 项 Vitest / 13 项 Chromium**。新增 Rust 测试包含真实重开持久化、排序/取消、无效更新原子回滚与重导不丢固定；新增界面测试验证 StrictMode 重挂载旧响应不覆盖新固定列表、失败不乐观覆盖顺序，真实浏览器 worker 随封面换色、固定/重排/刷新、2,000 首跳到最后和筛选中间曲目、滚动降级/停止恢复 SVG。依赖树仍无 openssl-sys/FFmpeg。`pnpm tauri build` 已产出 Linux deb/rpm（各 **90.29 MiB**）。
+- 浏览器 2,000 首实测仅 **20 个 DOM 行 / 126,000 px 虚拟高度 / 440 px 视口**，120 帧每帧滚 28 px，再单独跳到第 2,000 首。当前 Linux headless 实测 **p50=17.20 ms、p95=42.80 ms、均值=23.12 ms、最大=121.40 ms、4/120 帧 >50 ms**，完整数据在 `p2-scroll-metrics.json`；已验证滚动期间为 blur(5px)+saturate、停下恢复 SVG。不能把软件渲染结果写成稳定 60 FPS 或 Windows 硬件帧率验收。保留 Solid/减少动态效果降级，Windows 实际观感和帧率待主人验证。
+- 原生 Linux 已通过真实窗口 Speed Dial 键盘排序 → SQLite 顺序断言，以及原 21/9 推荐、私有 PulseAudio 实际 **3,537 ms / manual_skip / rec_safe**、GTK JSON 保存/确认 → 删除临时 SQLite → 重启后逐字段比对 schema 4 全 11 表（新增 4 歌单的固定顺序也保持）。然后真实 GTK CSV 选择器导入 **2,000 首**并执行虚拟滚动；截图 `p2-speed-dial[-edit]-native.png` / `p2-library-2000-native.png` 与 Chromium `p2-*-fixture.png` / `p2-home-en-solid.png` 已目视检查，来源在 screenshots/README 区分。最终驱动再次完整通过（**3,511 ms** skip），显式 Home/End 处理修复 WebKitGTK 默认把 Ctrl+End 送给外层页面的差异；原生截图已目视确认最后一首 Long Native 2000。远端 CI 在下文补录。
+- P2.1 方框按以上 Linux/浏览器证据勾选。下一块 **P2.2：本地 → TTML/YRC → LRCLIB → YTM 歌词级联、独立 rAF 逐词时钟与零 React 逐词渲染验证**；不要拿现有页面充当歌词证据。P0.3/P0.4/P1.1–P1.4 仍保留真实账号、物理输出与 Windows 10/11 待主人验证，未标 STATUS: DONE。
 
 ## 本轮完成（2026-12-07，北京时间：P1.5 完整离线备份与迁移）
 - 开工按顺序读取 TASK/PROGRESS/AGENTS 和 RESEARCH 5.1–5.4；确认上一轮 [CI 47706037649](https://github.com/augustlies/melo-desktop/actions/runs/47706037649) Frontend/Linux/Windows 全绿。继续 P1.5，未访问真实凭据/音乐文件、未改其他 /root/work 服务、无新依赖/项目 LICENSE。读取并沿用已安装 glisse skill，import 仍仅在 glass/，复用玻璃/纯色确认弹窗，滚动列表不挂 backdrop。
@@ -130,7 +141,7 @@ Status: IN PROGRESS — P0.1/P0.2 与液态玻璃反馈已验收；其余物理�
 - [x] P1.5 JSON/CSV/M3U8 portability export/import; deleted-SQLite recovery compares all 11 metadata tables exactly in both Rust and real Linux startup tests. See the latest round.
 
 ### P2 — 视觉、歌词、系统集成、扩展
-- [ ] P2.1 Speed Dial, palette worker, virtualized library, solid/glass switch and screenshots.
+- [x] P2.1 Speed Dial, palette worker, virtualized library, solid/glass switch and Linux/browser evidence; Windows hardware performance pending owner verification.
 - [ ] P2.2 Lyrics cascade and independent rAF word synchronization.
 - [ ] P2.3 SMTC/MPRIS metadata/PNG artwork and Windows Snap Layout (owner verification pending).
 - [ ] P2.4 ReplayGain/gapless/resampling, rustypipe fallback, OpenSubsonic, plugin/sync options.
@@ -200,6 +211,6 @@ Status: IN PROGRESS — P0.1/P0.2 与液态玻璃反馈已验收；其余物理�
 
 ## 下一轮
 1. 最高优先级 02:24 液态玻璃反馈已经处理，见本轮截图；不要回退成不透明底色。P0.3 剩余 live YTM/哔哩哔哩验证需要账号/上游允许，物理声卡与 Windows 实机需主人验证，按 AGENTS.md 不阻塞后续代码建设。
-2. P1.1–P1.4 实现和隔离自动化已完成（见最新轮记录），真实账号/Windows/远端延迟待主人验证。**P1.5 已完成并勾选**：完整 JSON/CSV/M3U8、原生 GTK 保存/读取确认、删除 SQLite 后重启逐字段恢复 schema 4 全 11 表，详见最新轮。下一块按顺序推进 **P2.1** Speed Dial pin/reorder + HCT palette worker + 2,000 首虚拟滚动/Z 层隔离；别遗漏 TASK 中简中/英文切换要求。
+2. P1.1–P1.4 实现和隔离自动化已完成（见最新轮记录），真实账号/Windows/远端延迟待主人验证。**P1.5 已完成并勾选**：完整 JSON/CSV/M3U8、原生 GTK 保存/读取确认、删除 SQLite 后重启逐字段恢复 schema 4 全 11 表，详见最新轮。**P2.1 已完成**：持久化固定/排序、HCT worker、2,000 首原生导入与浏览器虚拟滚动、三层隔离/滚动降级及简中/英文。下一块按顺序推进 **P2.2** 歌词级联与逐词独立时钟。
 3. P0.3 后续专项：做真实 Tauri UI 文件选择→点播的端到端验收（本轮已有 frontend session 测试 + 独立生产 CPAL 录音）；逐步替换整轨下载/解码为渐进有界管线，持续维护 load ID 和取消语义。WebM DiscardPadding、rubato 和更精确设备时钟属于 P2 音频打磨，勿把当前基础帧映射当作完成。
-4. P2.1 仍需 Speed Dial 持久化 pin/reorder、HCT palette worker 和完整 2,000 首虚拟滚动验收；现有玻璃/纯色、原创封面与队列/外观弹窗为基础。P2.2 歌词页尚未实现，不能用现有播放器截图充当歌词证据。Windows Snap Layout/多 DPI、WASAPI 继续待主人实机验证。
+4. P2.1 的实现、Linux 与浏览器证据见最新轮；Windows 硬件帧率/观感待验证，不能把 headless p50/p95 当作稳定 60 FPS。P2.2 歌词页尚未实现，不能用现有播放器截图充当歌词证据。Windows Snap Layout/多 DPI、WASAPI 继续待主人实机验证。

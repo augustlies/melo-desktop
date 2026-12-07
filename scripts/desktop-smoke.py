@@ -231,6 +231,29 @@ def main():
                 time.sleep(1)
                 command('scrot', '--overwrite', '--focused', 'docs/screenshots/p1-library-native.png')
                 print('PASS: real native CSV chooser imports ordered metadata, ISRC and cold-start affinity without eagerly resolving audio', flush=True)
+                # Speed Dial metadata uses the existing columns; exercise real UI writes.
+                with sqlite3.connect(database) as connection:
+                    connection.execute("UPDATE playlists SET is_pinned=1,pin_order=0")
+                    for i in range(1, 4):
+                        connection.execute("INSERT INTO playlists(id,name,is_pinned,pin_order,created_at,updated_at) VALUES (?,?,1,?,1,1)", (f'pin-{i}', f'Native Dial {i}', i))
+                command('xdotool', 'mousemove', '--sync', str(box['X'] + 85), str(box['Y'] + 166), 'click', '1')
+                time.sleep(1)
+                command('xdotool', 'mousemove', '--sync', str(box['X'] + 1180), str(box['Y'] + 307), 'click', '1')
+                time.sleep(0.5)
+                # Focus starts at Manage pins: first tile Open, Move right, Unpin.
+                command('xdotool', 'key', 'Tab', 'Tab', 'Return')
+                def pinned_order():
+                    with sqlite3.connect(database) as connection:
+                        return [row[0] for row in connection.execute('SELECT id FROM playlists WHERE is_pinned=1 ORDER BY pin_order')]
+                eventually(lambda: pinned_order()[0] == 'pin-1', 'Native Speed Dial reorder did not persist')
+                command('scrot', '--overwrite', '--focused', 'docs/screenshots/p2-speed-dial-edit-native.png')
+                # Close management to retain the normal grid geometry for downstream checks.
+                command('xdotool', 'mousemove', '--sync', str(box['X'] + 1180), str(box['Y'] + 307), 'click', '1')
+                time.sleep(0.5)
+                command('scrot', '--overwrite', '--focused', 'docs/screenshots/p2-speed-dial-native.png')
+                print('PASS: actual native Speed Dial reorder persisted through IPC to SQLite', flush=True)
+                command('xdotool', 'mousemove', '--sync', str(box['X'] + 85), str(box['Y'] + 258), 'click', '1')
+                time.sleep(0.5)
                 # Synthetic recommendation fixture in the disposable database, then real UI/IPC/engine.
                 tone = Path(scratch) / 'recommendation-tone.wav'
                 with wave.open(str(tone), 'wb') as audio:
@@ -296,6 +319,7 @@ def main():
                 exported = json.loads(backup_file.read_text())
                 assert exported['format'] == 'melo-library' and exported['schemaVersion'] == 4
                 assert len(exported['tables']['tracks']['rows']) == 62
+                assert len(exported['tables']['playlists']['rows']) == 4
                 assert len(exported['tables']['play_events']['rows']) >= 2
                 assert len(exported['tables']) == 11
                 assert not any(key in exported for key in ('credentials', 'audio', 'tokens'))
@@ -344,6 +368,25 @@ def main():
                 command('xdotool', 'mousemove', '--sync', str(box['X'] + 85), str(box['Y'] + 258), 'click', '1')
                 time.sleep(1)
                 command('scrot', '--overwrite', '--focused', 'docs/screenshots/p1-portability-restored-native.png')
+                # The exact restore comparison above also proves pin order survived restart.
+                assert pinned_order()[0] == 'pin-1'
+                large_fixture = Path(scratch) / 'native-2000.csv'
+                large_fixture.write_text('Title,Artist,Album,DurationMs\n' + ''.join(f'Long Native {i:04},Virtual Artist {i % 30},Synthetic acceptance,180000\n' for i in range(1, 2001)))
+                command('xdotool', 'mousemove', '--sync', str(box['X'] + 1140), str(box['Y'] + 212), 'click', '1')
+                choose_native_file('导入歌单', large_fixture)
+                def large_imported():
+                    with sqlite3.connect(database) as connection:
+                        return connection.execute("SELECT COUNT(*) FROM tracks WHERE title LIKE 'Long Native %'").fetchone()[0] == 2000
+                eventually(large_imported, 'Native 2000-track chooser import did not persist')
+                # Scroll the containing page, then the bounded virtual scroller, using actual wheel events.
+                command('xdotool', 'mousemove', '--sync', str(box['X'] + 1080), str(box['Y'] + 650), 'click', '--repeat', '90', '--delay', '15', '5')
+                time.sleep(1)
+                command('xdotool', 'mousemove', '--sync', str(box['X'] + 1125), str(box['Y'] + 586), 'click', '1')
+                time.sleep(0.5)
+                command('xdotool', 'key', 'Tab', 'Tab', 'ctrl+End')
+                time.sleep(0.5)
+                command('scrot', '--overwrite', '--focused', 'docs/screenshots/p2-library-2000-native.png')
+                print('PASS: real native 2000-track CSV import/virtual scrolling and restored Speed Dial order', flush=True)
                 close_native_window(window)
                 print('PASS: deleted SQLite, restarted real Tauri, restored all 11 tables exactly including likes/bans/history/cooldowns/negative affinity and checkpoint', flush=True)
         except Exception:
