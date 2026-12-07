@@ -63,3 +63,9 @@ Run `pnpm build && pnpm test:e2e` to refresh browser evidence and `pnpm test:des
 
 - `v2-sleep-timer-dark.png` / `v2-sleep-timer-light-solid.png`: 0.1.7 sleep timer, Chromium simulated IPC with original synthetic track metadata, Chinese glass / English 900×600 light solid reduced motion. Countdown and native expiry behavior are separately tested; these browser images do not prove real audio or provider access.
 - `v2-sleep-timer-native-active.png` / `v2-sleep-timer-native-expired.png` / `v2-sleep-timer-native.json`: real Linux Tauri/WebKitGTK under the driver's private Xvfb, D-Bus and PulseAudio. A one-minute timer runs through 35 seconds paused and minimized playback, pauses at 60.218 seconds, retains position/history and accepts explicit media Play afterward. The saved output remains muted at 42%; this proves transport timing, not physical listening.
+
+### v0.1.9 Now Playing
+
+- `v2-now-playing-lyrics-dark.png` / `v2-now-playing-lyrics-light-solid.png`: Chromium, explicitly simulated native IPC with original synthetic lyrics and metadata; same mounted transport/lyric clock, 1280×820 dark glass and 900×600 English light/solid/reduced motion.
+- `v2-now-playing-empty-light-solid.png`: browser preview with original long metadata, paused playback memory and honest missing-lyrics state; no audio or provider acceptance.
+- `v2-now-playing-native.png`: real Linux Tauri/WebKitGTK on the driver's private Xvfb/D-Bus/PulseAudio; original local ELRC, paused MPRIS session and position preserved across expand/Escape. Linux frost fallback; Windows appearance and physical audio remain owner verification.

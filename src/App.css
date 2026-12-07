@@ -163,3 +163,39 @@ html[data-perf='low'] .app-shell { transition:none; }
 .keyboard-shortcuts kbd { font-family: inherit; font-size: 11px; line-height: 1.5; min-width: 26px; padding: 3px 7px; text-align: center; border: 1px solid var(--line); border-radius: 6px; background: var(--hover); box-shadow: 0 2px 0 var(--line); }
 .keyboard-preference { display: flex; align-items: center; gap: 9px; font-size: 13px; }
 .keyboard-preference input { accent-color: var(--accent); }
+
+/* Now Playing changes presentation only; the same transport and clock stay mounted. */
+.expand-player {position:relative;flex-shrink:0;border:0;padding:0;display:grid;place-items:center;}
+.expand-player svg {opacity:0;color:#fff;filter:drop-shadow(0 1px 3px #000);transition:opacity .18s;}
+.expand-player:is(:hover,:focus-visible) svg {opacity:1;}
+.immersive-heading {display:flex;align-items:center;gap:14px;font-size:12px;letter-spacing:.7px;color:var(--muted);}
+.collapse-player {display:grid;place-items:center;width:36px;height:36px;border:1px solid var(--line);border-radius:50%;background:transparent;color:var(--text);app-region:no-drag;-webkit-app-region:no-drag;}
+.immersive-player .sidebar {display:none;}
+.immersive-player .topbar {padding-inline:40px;}
+.immersive-player .content-scroll {flex:1;padding:22px clamp(40px,7vw,100px) 130px;}
+.immersive-player .footer-note {display:none;}
+.immersive-player .player-wrap {left:0;padding-inline:40px;}
+.immersive-player .player-bar {width:min(1120px,100%);grid-template-columns:minmax(160px,1fr) minmax(230px,1.3fr) minmax(160px,1fr);}
+.immersive-player .player-error {left:40px;}
+.immersive-player .lyrics-page {min-height:0;height:calc(100vh - 222px);grid-template-columns:minmax(240px,.9fr) minmax(0,1.1fr);align-items:center;gap:clamp(50px,8vw,120px);padding:0;max-width:1200px;margin:auto;animation:player-reveal .24s ease-out;}
+.immersive-player .lyrics-album {padding:0;max-height:100%;overflow:auto;scrollbar-width:thin;}
+.immersive-player .lyrics-album>img {width:min(100%,420px,calc(100vh - 450px));margin-bottom:23px;border-radius:20px;}
+.immersive-player .lyrics-album h1 {font-size:clamp(27px,3vw,43px);line-height:1.25;margin:10px 0;}
+.immersive-player .lyrics-source {margin-top:18px;}
+.immersive-player .lyrics-album>.lyrics-hint {display:none;}
+html[data-perf='low'] .immersive-player .lyrics-page {animation:none;}
+.immersive-player .lyrics-viewport {height:calc(100vh - 222px);min-height:280px;max-height:690px;}
+.immersive-player .lyric-line button {font-size:clamp(29px,3.3vw,46px);line-height:1.6;}
+.immersive-player .lyrics-lines {padding-top:200px;}
+.immersive-player .plain .lyrics-lines {padding-top:20px;}
+.immersive-player .lyrics-empty {text-align:left;}
+.immersive-player .lyrics-empty p {margin:16px 0;max-width:320px;}
+@keyframes player-reveal {from {opacity:0;transform:translateY(8px)}to {opacity:1;transform:translateY(0)}}
+@media(max-height:700px) {
+  .immersive-player .content-scroll {padding-top:18px;}
+  .immersive-player .lyrics-page {gap:50px;grid-template-columns:minmax(240px,.85fr) minmax(0,1.15fr);}
+  .immersive-player .lyrics-album>img {width:220px;margin-bottom:16px;border-radius:14px;}
+  .immersive-player .lyrics-album h1 {font-size:26px;}
+  .immersive-player .lyrics-album>.lyrics-hint {margin-top:8px;}
+  .immersive-player .lyrics-source {margin-top:12px;}
+}

@@ -1,4 +1,8 @@
 export const translations: Record<string, string> = {
+  '收起封面': 'Collapse artwork',
+  '展开正在播放': 'Expand Now Playing',
+  '收起正在播放': 'Collapse Now Playing',
+  '正在播放': 'Now Playing',
   '键盘快捷键': 'Keyboard shortcuts',
   '手指留在键盘上，让音乐继续。': 'Keep your hands on the keys and the music flowing.',
   '播放 / 暂停': 'Play / pause',

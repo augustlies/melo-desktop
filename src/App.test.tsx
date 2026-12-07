@@ -31,6 +31,21 @@ describe('home player shell', () => {
     expect(screen.getByRole('button', { name: '纯色模式' })).toHaveAttribute('aria-pressed', 'true')
   })
 
+  it('expands and collapses Now Playing without replacing transport or losing paused position', () => {
+    render(<App />)
+    fireEvent.click(screen.getByRole('button', { name: '暂停' }))
+    const timeline = screen.getByRole('slider', { name: '播放进度' })
+    const expand = screen.getByRole('button', { name: '展开正在播放' })
+    fireEvent.click(expand)
+    expect(screen.getByRole('button', { name: '收起正在播放' })).toHaveFocus()
+    expect(screen.getByRole('heading', { name: 'Sunset Lover' })).toBeVisible()
+    expect(screen.getByRole('slider', { name: '播放进度' })).toBe(timeline)
+    fireEvent.keyDown(window, { key: 'Escape' })
+    expect(screen.getByRole('heading', { name: /让音乐，慢下来/ })).toBeVisible()
+    expect(screen.getByRole('button', { name: /^播放$/ })).toBeVisible()
+    expect(screen.getByRole('slider', { name: '播放进度' })).toBe(timeline)
+  })
+
   it('disables native window controls in browser preview', () => {
     render(<App />)
     expect(screen.getByRole('button', { name: '关闭窗口' })).toBeDisabled()

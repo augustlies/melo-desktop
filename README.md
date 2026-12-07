@@ -28,6 +28,10 @@ Open **Audio settings → Sleep timer** to pause after 15/30/45/60 minutes or a 
 
 在**音频设置 → 睡眠定时**中选择 15/30/45/60 分钟，或自定 1–180 分钟。原生引擎负责计时，窗口最小化和暂停播放期间仍有效，可随时重设或取消。到时暂停并保留曲目、队列和进度，点击播放可接着听；退出应用会取消定时。系统睡眠/休眠计时和 Windows 实际输出仍待主人验证。
 
+正在播放 / Now Playing（0.1.9）：点击播放条封面展开大封面与逐字歌词，侧栏收起，播放、进度、音量、收藏与队列仍是同一组控件。左上角返回或 `Esc` 回到原页面；弹窗打开时 `Esc` 先关弹窗。深浅色、纯色和减少动态效果均可用，进入页面只读本地/缓存歌词，联网查找仍须手动开启。没有实际封面时使用仓库原创插画。
+
+Click the playback cover to expand Now Playing. The existing transport, word clock and queue keep running. Collapse or press `Esc` to return; dialogs take Escape first. Lyrics remain offline until you explicitly request an online lookup. Missing covers use original Melo illustrations. Light/dark, solid and reduced motion are supported.
+
 键盘快捷键 / Keyboard shortcuts（0.1.8）：顶栏键盘按钮或 `?` 打开帮助。空格播放/暂停，`←` / `→` 后退/前进 5 秒，`Ctrl` / `⌘` + `←` / `→` 切歌，`↓` / `↑` 调整音量 5%，`M` 静音，`L` 歌词，`Q` 队列，`Ctrl` / `⌘` + `K` 打开并聚焦搜索。仅在 Melo 窗口内生效；输入文字、操作控件和打开弹窗时保留原有按键行为。帮助里可关闭快捷键并记住选择，系统媒体键独立可用。
 
 Open help from the top-bar keyboard button or `?`. Space plays/pauses; Left/Right seek five seconds; Ctrl/Cmd + Left/Right switch tracks; Down/Up change volume by 5%; M mutes; L opens lyrics; Q opens the queue; Ctrl/Cmd + K focuses search. These shortcuts work inside the focused Melo window and leave typing, controls and dialogs to their native keyboard behavior. Help has a persistent opt-out; OS media keys work independently.

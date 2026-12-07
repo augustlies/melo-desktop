@@ -474,6 +474,22 @@ def main():
                 time.sleep(1)
                 command('scrot', '--overwrite', '--focused', 'docs/screenshots/p2-lyrics-word-native.png')
                 print('PASS: real native lyric page reads original local ELRC into schema-4 lyrics_cache without network', flush=True)
+                # Expand from lyrics with real pointer input; presentation changes
+                # must leave the existing paused engine session/clock untouched.
+                immersive_position = mpris_property('Position')
+                immersive_metadata = mpris_property('Metadata')
+                command('xdotool', 'mousemove', str(box['X'] + 345), str(box['Y'] + box['HEIGHT'] - 63))
+                time.sleep(0.2)
+                command('xdotool', 'click', '1')
+                time.sleep(1)
+                command('scrot', '--overwrite', '--focused', 'docs/screenshots/v2-now-playing-native.png')
+                assert mpris_property('Position') == immersive_position, 'Expanding Now Playing moved the paused engine clock'
+                assert mpris_property('Metadata') == immersive_metadata, 'Expanding Now Playing replaced the native media session'
+                assert 'Paused' in mpris_property('PlaybackStatus')
+                command('xdotool', 'key', 'Escape')
+                time.sleep(0.5)
+                assert mpris_property('Position') == immersive_position, 'Collapsing Now Playing sought the engine'
+                print('PASS: real native Now Playing expand/Escape preserves paused MPRIS session/position; screenshot recorded', flush=True)
                 with sqlite3.connect(database) as connection:
                     first = connection.execute("SELECT track_id FROM play_events ORDER BY id LIMIT 1").fetchone()[0]
                     connection.execute("INSERT INTO track_tags VALUES (?, 'native-test-tag')", (first,))
@@ -607,7 +623,9 @@ def main():
                 assert protected_position == typing_position, 'Typing in native search sought the player'
                 # Use the actual help button for the native modal probe; '?' is
                 # tested with real Chromium keys, without X11 keysym remapping.
-                command('xdotool', 'mousemove', str(box['X'] + 1080), str(box['Y'] + 35), 'click', '1')
+                command('xdotool', 'mousemove', str(box['X'] + 1080), str(box['Y'] + 35))
+                time.sleep(0.2)  # WebKit must receive pointer enter before the native click.
+                command('xdotool', 'click', '1')
                 time.sleep(1)
                 command('scrot', '--overwrite', '--focused', 'docs/screenshots/v2-keyboard-native.png')
                 command('xdotool', 'key', 'Right')
@@ -619,7 +637,9 @@ def main():
                 time.sleep(2.5)
                 command('xdotool', 'mousemove', str(box['X'] + 900), str(box['Y'] + 150), 'click', '1', 'key', 'space')
                 assert 'Paused' in mpris_property('PlaybackStatus'), 'Disabled native shortcuts still toggled playback'
-                command('xdotool', 'mousemove', str(box['X'] + 1080), str(box['Y'] + 35), 'click', '1')
+                command('xdotool', 'mousemove', str(box['X'] + 1080), str(box['Y'] + 35))
+                time.sleep(0.2)  # WebKit must receive pointer enter before the native click.
+                command('xdotool', 'click', '1')
                 time.sleep(1)
                 command('xdotool', 'key', 'space')
                 eventually(lambda: saved_preference(scratch, 'melo-keyboard-shortcuts', parse_json=False) == 'on', 'Native pointer help did not allow re-enabling shortcuts')

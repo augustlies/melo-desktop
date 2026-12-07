@@ -1,6 +1,6 @@
 [package]
 name = "melo-desktop"
-version = "0.1.8"
+version = "0.1.9"
 description = "Melo desktop music player"
 authors = ["augustlies"]
 edition = "2021"

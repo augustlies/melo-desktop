@@ -3,7 +3,7 @@ import { useEffect, useRef, useState, type CSSProperties } from 'react'
 import {
   AudioLines, Disc3, Heart, Home, Library, ListMusic, MoreHorizontal,
   Pause, Play, Plus, Search, SkipBack, SkipForward, SlidersHorizontal,
-  Waves, Sparkles, FolderOpen, Check, Settings, Mic2, Keyboard,
+  Waves, Sparkles, FolderOpen, Check, Settings, Mic2, Keyboard, ChevronDown, ChevronUp,
 } from 'lucide-react'
 import './App.css'
 import { LibraryPage, libraryPlayable } from './pages/LibraryPage'
@@ -129,6 +129,29 @@ export default function App() {
     finally { if (operation === searchOperation.current) setSearching(false) }
   }
   const [active, setActive] = useState('首页')
+  const immersive = active === '正在播放'
+  const returnView = useRef('首页')
+  const expandButton = useRef<HTMLButtonElement>(null)
+  const collapseButton = useRef<HTMLButtonElement>(null)
+  function openNowPlaying() {
+    returnView.current = active
+    setActive('正在播放')
+  }
+  function closeNowPlaying() {
+    setActive(returnView.current)
+    requestAnimationFrame(() => expandButton.current?.focus())
+  }
+  useEffect(() => {
+    if (!immersive) return
+    collapseButton.current?.focus()
+    function collapse(event: KeyboardEvent) {
+      if (event.key !== 'Escape' || event.defaultPrevented || event.isComposing || document.querySelector('dialog[open]')) return
+      event.preventDefault()
+      closeNowPlaying()
+    }
+    window.addEventListener('keydown', collapse)
+    return () => window.removeEventListener('keydown', collapse)
+  }, [immersive])
   useEffect(() => {
     if (active === '搜索' && focusSearch.current) {
       searchInput.current?.focus()
@@ -172,7 +195,7 @@ export default function App() {
   })
 
   return (
-    <main ref={setShell} lang={english ? 'en' : 'zh-CN'} className="app-shell" data-theme={colorTheme} style={{ '--current-artwork': `url("${artwork}")` } as CSSProperties}>
+    <main ref={setShell} lang={english ? 'en' : 'zh-CN'} className={`app-shell${immersive ? ' immersive-player' : ''}`} data-theme={colorTheme} style={{ '--current-artwork': `url("${artwork}")` } as CSSProperties}>
       <div className="artwork-atmosphere" aria-hidden="true" />
       <aside className="sidebar">
         <div className="brand"><span className="brand-mark"><Waves size={19} /></span><span>melo</span></div>
@@ -194,7 +217,7 @@ export default function App() {
 
       <section className="main-view">
         <header className="topbar" data-tauri-drag-region>
-          <div className="breadcrumbs" data-tauri-drag-region><span data-tauri-drag-region>{t("你的音乐空间")}</span><span className="crumb-dot" data-tauri-drag-region>·</span><span data-tauri-drag-region>{t(isDesktop() ? '为你精选' : '界面预览')}</span></div>
+          {immersive ? <div className="immersive-heading"><button ref={collapseButton} className="collapse-player" aria-label={t('收起正在播放')} onClick={closeNowPlaying}><ChevronDown size={21} /></button><span data-tauri-drag-region>{t('正在播放')}</span></div> : <div className="breadcrumbs" data-tauri-drag-region><span data-tauri-drag-region>{t("你的音乐空间")}</span><span className="crumb-dot" data-tauri-drag-region>·</span><span data-tauri-drag-region>{t(isDesktop() ? '为你精选' : '界面预览')}</span></div>}
           <div className="top-actions"><button className="language-toggle" aria-label="Language / 语言" onClick={toggleLanguage}>{english ? '简中' : 'EN'}</button><GlassAction solid={solid} className="appearance-toggle" aria-label={t("纯色模式")} aria-pressed={solid} disabled={reducedEffects} title={t(reducedEffects ? '已跟随系统减少动态效果设置' : '切换液态玻璃 / 纯色')} onClick={toggleAppearance} icon={<Sparkles />}><span>{solid ? t('纯色', 'Solid') : t('液态玻璃', 'Liquid Glass')}</span></GlassAction><GlassAction solid={solid} aria-label={t("键盘快捷键")} title={t("键盘快捷键")} onClick={() => setKeyboardOpen(true)} icon={<Keyboard />} /><GlassAction solid={solid} aria-label={t("外观设置")} onClick={() => setAppearanceOpen(true)} icon={<SlidersHorizontal />} /><WindowControls solid={solid} /></div>
         </header>
         <div className="content-scroll" ref={contentScroll}>
@@ -202,7 +225,7 @@ export default function App() {
           <SpeedDial solid={solid} onPreview={i => void player.select({ ...demoTracks[i], key: String(i), durationMs: [237000, 234000, 316000, 294000][i] })} english={english} onOpen={id => { setLibraryFilter(id); setActive('曲库') }} />
           </>}
           {active === '首页' && <Recommendations solid={solid} currentKey={current.key} onPlay={(track, queue) => { setTracks(queue); void player.select(track) }} onLike={async track => { if (!track.libraryId) return; await loveTrack(track.libraryId, !track.loved); if (track.key === currentRef.current.key) setLiked(!track.loved); setLibraryRevision(value => value + 1) }} onBan={removeBanned} previewTracks={tracks} />}
-          {active === '歌词' && <LyricsPage track={current} artwork={artwork} clock={player.clock} onSeek={player.seek} reducedMotion={reducedEffects} />}
+          {(active === '歌词' || immersive) && <LyricsPage track={current} artwork={artwork} clock={player.clock} onSeek={player.seek} reducedMotion={reducedEffects} />}
           {active === '账号' && <AccountsPage solid={solid} />}
           {active === '曲库' && <LibraryPage key={libraryFilter || 'all'} initialPlaylist={libraryFilter} revision={libraryRevision} onLove={(track, value) => { if (track.key === current.key) setLiked(value) }} solid={solid} currentKey={current.key} onSelect={track => void player.select(track)} onQueue={setTracks} previewTracks={tracks} />}
           {active === '搜索' && <section className="search-page"><span className="kicker">{t("循着旋律，找到你想听的")}</span><h1>{t("搜索音乐")}</h1><form className="search-form" onSubmit={event => { event.preventDefault(); void search() }}><Search size={20} /><input ref={searchInput} aria-label={t("歌曲、艺人或链接")} placeholder={t("歌曲、艺人，或粘贴 YouTube / B 站链接")} value={query} onChange={event => setQuery(event.target.value)} /><button disabled={!isDesktop() || searching || !query.trim()}>{t(searching ? '搜索中…' : '搜索')}</button></form>{!isDesktop() && <p className="empty-note">{t("在桌面应用中搜索并播放你的音乐。")}</p>}{searchError && <p role="alert" className="playback-error">{searchError}</p>}</section>}
@@ -216,7 +239,7 @@ export default function App() {
       </section>
 
       <div className="player-wrap"><GlassSurface solid={solid} className="player-bar">
-        <div className="now-playing"><span className={`cover now-cover ${current.art}`} /><div className="now-copy"><strong>{current.title}</strong><small>{player.loading ? t('正在准备音乐…') : player.restored ? t('已恢复，点击播放继续') : current.artist}</small></div><button className={`like-button ${liked ? 'liked' : ''}`} aria-label={t("喜欢当前歌曲")} onClick={() => void likeCurrent()}><Heart size={16} fill={liked ? 'currentColor' : 'none'} /></button></div>
+        <div className="now-playing"><button ref={expandButton} className={`cover now-cover expand-player ${current.art}`} aria-label={t(immersive ? "收起封面" : "展开正在播放")} aria-expanded={immersive} onClick={immersive ? closeNowPlaying : openNowPlaying}><ChevronUp size={20} aria-hidden="true" /></button><div className="now-copy"><strong>{current.title}</strong><small>{player.loading ? t('正在准备音乐…') : player.restored ? t('已恢复，点击播放继续') : current.artist}</small></div><button className={`like-button ${liked ? 'liked' : ''}`} aria-label={t("喜欢当前歌曲")} onClick={() => void likeCurrent()}><Heart size={16} fill={liked ? 'currentColor' : 'none'} /></button></div>
         <div className="player-center"><div className="transport"><button aria-label={t("上一首")} onClick={() => skip(-1)}><SkipBack size={16} fill="currentColor" /></button><GlassPlayButton solid={solid} loading={player.loading} disabled={isDesktop() && !player.current} label={t(playing ? '暂停' : '播放')} onClick={player.toggle}>{playing ? <Pause fill="currentColor" /> : <Play fill="currentColor" />}</GlassPlayButton><button aria-label={t("下一首")} onClick={() => skip(1)}><SkipForward size={16} fill="currentColor" /></button></div><PlaybackTimeline clock={player.clock} onSeek={player.seek} disabled={player.loading || (isDesktop() && !player.current)} /></div>
         <div className="player-right"><button className="icon-button" aria-label={t("歌词")} aria-pressed={active === '歌词'} onClick={() => setActive(active === '歌词' ? '首页' : '歌词')}><Mic2 size={17} /></button><button className="icon-button queue-button" aria-label={t("播放队列")} onClick={() => setQueueOpen(true)}><ListMusic size={17} /></button><VolumeControls volume={volume} solid={solid} /><button className={`icon-button ${player.sleepTimer?.remainingMs != null ? 'sleep-timer-active' : ''}`} aria-label={t("音频设置")} onClick={() => setAudioOpen(true)}><SlidersHorizontal size={17} /></button></div>
       </GlassSurface></div>
