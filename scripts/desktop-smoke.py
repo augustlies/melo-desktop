@@ -282,9 +282,13 @@ def main():
                 command('xdotool', 'key', 'Tab', 'Tab', 'space')
                 update_preference = database.parent / 'updates.json'
                 eventually(lambda: update_preference.exists() and json.loads(update_preference.read_text()) == {'enabled': False}, 'Native automatic-update opt-out did not persist')
+                time.sleep(0.5)
                 command('scrot', '--overwrite', '--focused', 'docs/screenshots/p2-update-settings-native.png')
                 command('xdotool', 'key', 'Escape')
-                time.sleep(0.5)
+                # Glisse closes its native top layer after a spring settles.
+                # Software-rendered CI can take longer than the local WebKit;
+                # clicking Accounts before close() silently hits the backdrop.
+                time.sleep(2.5)
                 print('PASS: native automatic-update preference is saved through the real settings/IPC path', flush=True)
                 box = geometry(window)
                 command('xdotool', 'mousemove', str(box['X'] + 85), str(box['Y'] + 303), 'click', '1')
