@@ -1,0 +1,40 @@
+{
+  "version": "0.1.29",
+  "commit": "588928abdd643f312f5fc289c7c9870d145fdec6",
+  "release": {
+    "run": 48055938428,
+    "conclusion": "success",
+    "url": "https://github.com/augustlies/melo-desktop/releases/tag/v0.1.29"
+  },
+  "verification": {
+    "fromVersion": "0.1.1",
+    "anonymous": true,
+    "installerBytes": 61292254,
+    "sha256": "91f3f47b1efcb97c4f6c0b7b6e056c8db09d7ab84fc7389e05a944b7b5b80468",
+    "matchesGitHubAssetDigest": true,
+    "productionSignatureAndVersionBinding": true,
+    "tamperAndVersionForgeryRejected": true,
+    "installed": false,
+    "localAndWindowsReleaseRunner": true
+  },
+  "ci": {
+    "run": 48055938379,
+    "commit": "588928abdd643f312f5fc289c7c9870d145fdec6",
+    "conclusion": "success",
+    "frontend": "success",
+    "linux": "success",
+    "windows": "success",
+    "vitestPassed": 122,
+    "chromiumPassed": 53,
+    "nativeDesktop": "success",
+    "nativeTransition": "MPRIS/frontend/history identity rec-fixture-02; Pause/Play passed"
+  },
+  "pending": [
+    "Windows installation/restart",
+    "physical audio listening",
+    "live self-hosted servers and YTM/Bilibili accounts",
+    "OS/keyring and other provider blocking-call preemption",
+    "full OS-vault-to-matcher integration",
+    "0.1.28 first local native UI/backend identity mismatch cause remains unknown"
+  ]
+}
