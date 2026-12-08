@@ -142,3 +142,9 @@ Run `pnpm build && pnpm test:e2e` to refresh browser evidence and `pnpm test:des
 - `v2-match-cancel-native.png`: inspected successful real Tauri/WebKitGTK local lyrics/paused transport on private display/audio; full regression returned 0. It does not establish live-server matching acceptance.
 - `v2-match-cancel-native-first-failure.png`: inspected first native run's failure: UI still showed Native Radio 42 while MPRIS had advanced to 02 and Pause timed out. The unchanged production code passed the full isolated rerun; the first failure's cause remains unconfirmed and is explicitly pending investigation.
 - Public delivery: [v0.1.28 verification](../releases/v0.1.28-verification.json), CI and signed release passed; immutable tag binds c8735d2. Anonymous local and Windows-runner checks verified the actual installer without executing it.
+
+### v0.1.29 OS vault / private engine acceptance follow-up
+
+- `v2-private-load-native.png`: inspected real Linux Tauri/WebKitGTK local original ELRC / paused Now Playing from this round's dedicated Xvfb/D-Bus/PulseAudio regression. Near-black canvas, vivid original flower and high-contrast lyrics; same paused capsule/session. It is local UI evidence, not authenticated HTTP playback.
+- `v2-private-load-browser.png`: inspected Chromium account cancellation view with explicitly simulated IPC and synthetic metadata. Disabled controls show cancellation still awaiting backend completion; form and floating transport fit without overlap.
+- `v2-private-load.json`: separately records the real OS-key/encrypted-vault/LoadPrivate engine loopback acceptance and its limits. No real credentials or provider responses are archived. This follow-up changes tests/CI only and retains the immutable 0.1.29 release.

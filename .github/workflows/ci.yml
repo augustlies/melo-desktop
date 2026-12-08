@@ -145,6 +145,8 @@ jobs:
           cargo test --release --manifest-path src-tauri/Cargo.toml --lib -- --test-threads=1
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           cargo test --release --manifest-path src-tauri/Cargo.toml --test native_vault -- --ignored --exact native_keyring_restart --nocapture
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          cargo test --release --manifest-path src-tauri/Cargo.toml --test native_private -- --ignored --exact private_load_vault_engine_same_id_recovery --nocapture
       - uses: actions/upload-artifact@v4
         with:
           name: melo-windows-nsis

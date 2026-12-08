@@ -1,0 +1,58 @@
+{
+  "scope": "0.1.29 test/CI follow-up; production code/version/tag unchanged",
+  "privateEngine": {
+    "host": "private Linux D-Bus / GNOME Secret Service / real native keyring backend",
+    "credentials": "original disposable synthetic fixtures only",
+    "keyringMasterKeyBytes": 32,
+    "storage": "real AES-256-GCM envelope file; production Vault::system read on bounded loading worker",
+    "protocols": [
+      "HTTP X-Melo-Fixture header",
+      "OpenSubsonic salted MD5 token"
+    ],
+    "missingOrWrongKeyFailures": 4,
+    "ciphertextPreservedByteForByte": true,
+    "noHttpOnVaultFailure": true,
+    "cancelledSockets": 16,
+    "stages": [
+      "metadata headers",
+      "metadata partial body",
+      "media headers",
+      "media partial body"
+    ],
+    "stopCases": 8,
+    "pausedSameIdLocalFallbackCases": 8,
+    "private404ToPrivateRetryCases": 2,
+    "readyDurationMs": 250,
+    "seekPositionMs": 100,
+    "initiatingIdsPreserved": true,
+    "noLateEventsQuietWindowMs": 80,
+    "playInvoked": false,
+    "realServerOrPhysicalAudioAcceptance": false
+  },
+  "localChecks": {
+    "build": true,
+    "clippyAllTargetsDenyWarnings": true,
+    "rustLibPassed": 199,
+    "rustLibIgnored": 2,
+    "vitestPassed": 122,
+    "chromiumPassed": 53,
+    "nodePassed": 2,
+    "nativeDesktop": "passed; exit 0"
+  },
+  "pending": [
+    "Windows CI execution of new integration test",
+    "Windows owner installation and physical listening",
+    "live servers/accounts",
+    "frontend automatic fallback end-to-end",
+    "OS/keyring calls remain non-preemptible",
+    "0.1.28 first native identity mismatch root cause remains unconfirmed"
+  ],
+  "nativeDesktop": {
+    "isolatedDisplayAudio": true,
+    "gaplessCompletedMs": 46332,
+    "sleepTimerSeconds": 60.231,
+    "freshResumeListeningMs": 4217,
+    "metadataTablesRestoredExactly": 11,
+    "uiScreenshotsInspected": true
+  }
+}

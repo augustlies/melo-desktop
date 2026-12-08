@@ -37,6 +37,10 @@ def inside_session(root):
                 'cargo', 'test', '--manifest-path', 'src-tauri/Cargo.toml', '--test', 'native_vault',
                 '--', '--ignored', '--exact', 'native_keyring_restart', '--nocapture',
             ], check=True, timeout=300)
+            subprocess.run([
+                'cargo', 'test', '--manifest-path', 'src-tauri/Cargo.toml', '--test', 'native_private',
+                '--', '--ignored', '--exact', 'private_load_vault_engine_same_id_recovery', '--nocapture',
+            ], check=True, timeout=300)
         finally:
             if daemon.poll() is None:
                 os.killpg(daemon.pid, signal.SIGTERM)
@@ -63,4 +67,4 @@ if __name__ == '__main__':
             # Remove inherited service locations before starting a fresh bus.
             for name in ['DBUS_SESSION_BUS_ADDRESS', 'DBUS_SESSION_BUS_PID', 'GNOME_KEYRING_CONTROL', 'DISPLAY', 'WAYLAND_DISPLAY']:
                 env.pop(name, None)
-            subprocess.run(['dbus-run-session', '--', sys.executable, __file__, '--private-session'], env=env, check=True, timeout=330)
+            subprocess.run(['dbus-run-session', '--', sys.executable, __file__, '--private-session'], env=env, check=True, timeout=630)
