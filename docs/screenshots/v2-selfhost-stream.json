@@ -1,0 +1,80 @@
+{
+  "version": "0.1.26",
+  "scope": "Synthetic loopback protocol and audio fixtures; no owner credentials or live servers",
+  "protocols": [
+    "HTTP",
+    "OpenSubsonic"
+  ],
+  "stalledLoads": {
+    "count": 16,
+    "cancelled": 8,
+    "deadline": 8,
+    "stages": [
+      "metadata headers",
+      "metadata body",
+      "audio headers",
+      "audio body"
+    ],
+    "checks": [
+      "socket EOF",
+      "generation owner released",
+      "safe diagnostic"
+    ]
+  },
+  "webm": {
+    "voidBytes": 8388608,
+    "audioRequestsPerProtocol": 3,
+    "audioBytesPerProtocol": 135411,
+    "decodedFrames": 12000,
+    "pcm": "sample-identical to original tone.webm",
+    "idleObservationMs": 100,
+    "headers": [
+      "Authorization",
+      "X-Fixture-Key",
+      "Subsonic salted token query"
+    ]
+  },
+  "rejections": [
+    "foreign media origin",
+    "redirect Location without contacting target",
+    "wrong track identity",
+    "oversized JSON",
+    "oversized audio",
+    "JSON/XML/HTML instead of audio",
+    "truncated audio"
+  ],
+  "validation": {
+    "rustPassed": 191,
+    "rustIgnored": 2,
+    "vitest": 111,
+    "chromium": 50,
+    "node": 2,
+    "clippy": "all-targets -D warnings",
+    "windows": "x86_64-pc-windows-msvc all-targets check passed; existing decoration deprecation warnings"
+  },
+  "limits": {
+    "compressedBytes": 536870912,
+    "pcmBytes": 536870912,
+    "metadataBytes": 2097152,
+    "loadTimeoutSeconds": 30
+  },
+  "pending": [
+    "OS/keyring immediate cancellation",
+    "live servers",
+    "Windows installation and physical listening",
+    "independent BotGuard/PO token helper",
+    "optional plugins and metadata sync"
+  ],
+  "native": {
+    "childReturncode": 0,
+    "outerToolExit": 143,
+    "environment": "private Xvfb/Openbox/D-Bus/PulseAudio, separate process session",
+    "naturalCompletionMs": 46286,
+    "manualSkipMs": 3161,
+    "sleepTimerSeconds": 60.215,
+    "sleepPausedPositionUs": 22788000,
+    "restoredTables": 11,
+    "screenshot": "v2-selfhost-stream-native.png",
+    "screenshotScope": "local original synthetic audio and lyrics; UI regression, not private live-server coverage"
+  }
+}

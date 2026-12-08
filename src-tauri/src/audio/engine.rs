@@ -191,18 +191,12 @@ impl PlayerHandle {
                                                 .map_err(|error| error.to_string())?
                                             }
                                             PlayerCommand::LoadPrivate { app_data, identity } => {
-                                                let bytes = crate::sources::selfhost::download(
+                                                crate::sources::selfhost::decode(
                                                     &app_data,
                                                     &identity,
                                                     loading_generation.clone(),
                                                     expected,
-                                                )?;
-                                                decoder::decode_cancellable(
-                                                    std::io::Cursor::new(bytes),
-                                                    loading_generation.clone(),
-                                                    expected,
-                                                )
-                                                .map_err(|error| error.to_string())?
+                                                )?
                                             }
                                             _ => unreachable!(),
                                         };

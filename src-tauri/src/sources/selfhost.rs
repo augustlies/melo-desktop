@@ -350,13 +350,15 @@ impl AudioSourceProvider for Provider {
         })
     }
 }
-/// Called exclusively by the loading worker, with the initiating load generation.
-pub fn download(
+/// Called exclusively by the bounded foreground loading worker. Credentials,
+/// resolution and authenticated media never cross the backend boundary.
+pub fn decode(
     app_data: &Path,
     value: &str,
     generation: Arc<AtomicU64>,
     expected: u64,
-) -> Result<Vec<u8>, String> {
+) -> Result<crate::audio::decoder::DecodedAudio, String> {
+    let started = std::time::Instant::now();
     if generation.load(Ordering::Acquire) != expected {
         return Err("Source load was superseded".into());
     }
@@ -367,70 +369,41 @@ pub fn download(
         Kind::Http
     };
     let config = load(app_data, kind)?;
-    download_config(&config, value, generation, expected, MAX_AUDIO)
+    decode_config(
+        &config,
+        value,
+        generation,
+        expected,
+        MAX_AUDIO,
+        started,
+        Duration::from_secs(30),
+    )
 }
-fn download_config(
+#[allow(clippy::too_many_arguments)] // Tests inject small byte ceilings and a total deadline.
+fn decode_config(
     config: &Config,
     value: &str,
     generation: Arc<AtomicU64>,
     expected: u64,
     max_bytes: u64,
-) -> Result<Vec<u8>, String> {
-    let check = || {
-        if generation.load(Ordering::Acquire) == expected {
-            Ok(())
-        } else {
-            Err("Source load was superseded".to_string())
-        }
-    };
-    check()?;
+    started: std::time::Instant,
+    timeout: Duration,
+) -> Result<crate::audio::decoder::DecodedAudio, String> {
     let id = config.track_id(value)?;
-    let client = client()?;
+    let load = crate::audio::stream::PrivateLoad::new(
+        Url::parse(&config.base_url).unwrap().origin(),
+        config.headers()?,
+        generation,
+        expected,
+        started,
+        timeout,
+    )?;
     let url = match config.kind {
-        Kind::Opensubsonic => super::subsonic::stream(&client, config, &id)?,
-        Kind::Http => super::http::resolve(&client, config, &id)?,
+        Kind::Opensubsonic => super::subsonic::stream(&load, config, &id)?,
+        Kind::Http => super::http::resolve(&load, config, &id)?,
     };
-    check()?;
-    let mut response = client
-        .get(url)
-        .headers(config.headers()?)
-        .send()
-        .map_err(|_| "Source audio request failed")?;
-    if !response.status().is_success() {
-        return Err(format!("Source audio HTTP {}", response.status().as_u16()));
-    }
-    if response
-        .headers()
-        .get(reqwest::header::CONTENT_TYPE)
-        .and_then(|s| s.to_str().ok())
-        .is_some_and(|s| s.contains("json") || s.contains("xml") || s.contains("text/html"))
-    {
-        return Err("Source returned an error document instead of audio".into());
-    }
-    let length = response.content_length();
-    if length.is_some_and(|n| n > max_bytes) {
-        return Err("Source audio exceeds size limit".into());
-    }
-    let mut bytes = Vec::new();
-    let mut buffer = [0; 65536];
-    loop {
-        check()?;
-        let n = response
-            .read(&mut buffer)
-            .map_err(|_| "Unable to read source audio")?;
-        if n == 0 {
-            break;
-        }
-        if bytes.len() as u64 + n as u64 > max_bytes {
-            return Err("Source audio exceeds size limit".into());
-        }
-        bytes.extend_from_slice(&buffer[..n]);
-    }
-    check()?;
-    if bytes.is_empty() || length.is_some_and(|n| n != bytes.len() as u64) {
-        return Err("Source returned empty or truncated audio".into());
-    }
-    Ok(bytes)
+    load.check()?;
+    load.decode(config.check_media_url(url.as_str())?, max_bytes)
 }
 
 #[cfg(test)]

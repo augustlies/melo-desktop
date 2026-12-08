@@ -26,6 +26,23 @@ fn config(kind: Kind, base: &str) -> Config {
     c.validate().unwrap();
     c
 }
+fn decode_fixture(
+    config: &Config,
+    value: &str,
+    generation: Arc<AtomicU64>,
+    expected: u64,
+    max: u64,
+) -> Result<crate::audio::decoder::DecodedAudio, String> {
+    decode_config(
+        config,
+        value,
+        generation,
+        expected,
+        max,
+        std::time::Instant::now(),
+        Duration::from_secs(30),
+    )
+}
 // Own loopback socket only. Requests are captured in memory, never archived credentials.
 fn server(
     responses: Vec<(u16, &'static str, Vec<u8>)>,
@@ -181,7 +198,7 @@ fn subsonic_search_and_original_audio_use_fresh_salted_auth_and_native_decode() 
     let tracks = search(&c, "Original").unwrap();
     assert_eq!(tracks[0].duration_ms, 2000);
     assert_eq!(tracks[0].isrc.as_deref(), Some("USAAA2600001"));
-    let bytes = download_config(
+    let audio = decode_fixture(
         &c,
         &tracks[0].source.as_ref().unwrap().source_id,
         Arc::new(AtomicU64::new(1)),
@@ -189,7 +206,6 @@ fn subsonic_search_and_original_audio_use_fresh_salted_auth_and_native_decode() 
         1024 * 1024,
     )
     .unwrap();
-    let audio = crate::audio::decoder::decode(std::io::Cursor::new(bytes)).unwrap();
     assert_eq!(audio.sample_rate, 48000);
     assert_eq!(audio.samples.len(), 4800);
     let requests: Vec<_> = (0..3)
@@ -239,7 +255,7 @@ fn http_contract_auth_stays_backend_and_resolved_audio_is_bounded_and_decodable(
             (200, "audio/wav", wav()),
         ]);
         let c = config(Kind::Http, &base);
-        let result = download_config(
+        let result = decode_fixture(
             &c,
             &c.identity("a&b").unwrap(),
             Arc::new(AtomicU64::new(1)),
@@ -249,13 +265,7 @@ fn http_contract_auth_stays_backend_and_resolved_audio_is_bounded_and_decodable(
         if max == 100 {
             assert!(result.unwrap_err().contains("limit"));
         } else {
-            assert_eq!(
-                crate::audio::decoder::decode(std::io::Cursor::new(result.unwrap()))
-                    .unwrap()
-                    .samples
-                    .len(),
-                4800
-            );
+            assert_eq!(result.unwrap().samples.len(), 4800);
         }
         for _ in 0..2 {
             let r = rx.recv().unwrap();
@@ -268,7 +278,7 @@ fn http_contract_auth_stays_backend_and_resolved_audio_is_bounded_and_decodable(
         json!({"id":"a&b","url":"https://evil.invalid/audio"}),
     )]);
     let c = config(Kind::Http, &base);
-    assert!(download_config(
+    assert!(decode_fixture(
         &c,
         &c.identity("a&b").unwrap(),
         Arc::new(AtomicU64::new(1)),
@@ -384,7 +394,7 @@ fn protocol_failures_limits_and_cancelled_loads_do_not_bind_or_download() {
         worker.join().unwrap();
     }
     let c = config(Kind::Http, "https://example.invalid/");
-    assert!(download_config(
+    assert!(decode_fixture(
         &c,
         &c.identity("a").unwrap(),
         Arc::new(AtomicU64::new(2)),
@@ -399,7 +409,7 @@ fn protocol_failures_limits_and_cancelled_loads_do_not_bind_or_download() {
     ] {
         let (base, _, worker) = server(vec![js(body)]);
         let c = config(Kind::Http, &base);
-        let error = download_config(
+        let error = decode_fixture(
             &c,
             &c.identity("a").unwrap(),
             Arc::new(AtomicU64::new(1)),
@@ -408,6 +418,419 @@ fn protocol_failures_limits_and_cancelled_loads_do_not_bind_or_download() {
         )
         .unwrap_err();
         assert!(!error.contains("synthetic-http-secret"));
+        worker.join().unwrap();
+    }
+}
+
+fn read_request(socket: &mut std::net::TcpStream) -> String {
+    // Windows accepted sockets inherit the listener's nonblocking flag.
+    socket.set_nonblocking(false).unwrap();
+    socket
+        .set_read_timeout(Some(Duration::from_secs(3)))
+        .unwrap();
+    let mut request = Vec::new();
+    while !request.ends_with(b"\r\n\r\n") {
+        let mut byte = [0];
+        assert_eq!(socket.read(&mut byte).unwrap(), 1);
+        request.push(byte[0]);
+        assert!(request.len() < 32768);
+    }
+    String::from_utf8(request).unwrap()
+}
+fn metadata(kind: Kind, origin: &str) -> Vec<u8> {
+    serde_json::to_vec(&match kind {
+        Kind::Http => json!({"id":"fixture/id+&汉字","url":format!("{origin}/music/audio?signature=synthetic-private-query")}),
+        Kind::Opensubsonic => json!({"subsonic-response":{"status":"ok","song":song()}}),
+    }).unwrap()
+}
+#[test]
+fn private_resolution_and_audio_headers_bodies_cancel_and_close_under_one_deadline() {
+    use std::time::Instant;
+    // Two protocols x four stalled stages x cancellation/deadline = 16 loads.
+    for kind in [Kind::Http, Kind::Opensubsonic] {
+        for stage in 0..4 {
+            for expire in [false, true] {
+                let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+                let origin = format!("http://{}", listener.local_addr().unwrap());
+                let c = config(kind, &format!("{origin}/music/"));
+                let (stalled_tx, stalled_rx) = mpsc::channel();
+                let server = thread::spawn(move || {
+                    let meta = metadata(kind, &origin);
+                    let mut socket = listener.accept().unwrap().0;
+                    let request = read_request(&mut socket);
+                    if kind == Kind::Http {
+                        assert!(request.contains("x-fixture-key: synthetic-http-secret"));
+                    }
+                    if stage >= 2 {
+                        write!(
+                            socket,
+                            "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                            meta.len()
+                        )
+                        .unwrap();
+                        socket.write_all(&meta).unwrap();
+                        drop(socket);
+                        socket = listener.accept().unwrap().0;
+                        let request = read_request(&mut socket);
+                        if kind == Kind::Http {
+                            assert!(request.contains("x-fixture-key: synthetic-http-secret"));
+                        } else {
+                            assert!(request.contains("stream.view?"));
+                        }
+                    }
+                    if stage % 2 == 1 {
+                        let body = if stage == 1 { meta } else { wav() };
+                        write!(socket, "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nContent-Type: {}\r\nConnection: close\r\n\r\n",
+                            body.len(), if stage == 1 { "application/json" } else { "audio/wav" }).unwrap();
+                        socket.write_all(&body[..4]).unwrap();
+                    }
+                    stalled_tx.send(()).unwrap();
+                    // Cancellation must actually drop the live TCP request.
+                    match socket.read(&mut [0; 1]) {
+                        Ok(0) => (),
+                        Err(error)
+                            if matches!(
+                                error.kind(),
+                                std::io::ErrorKind::ConnectionReset
+                                    | std::io::ErrorKind::ConnectionAborted
+                            ) => {}
+                        other => panic!("private load kept its stalled socket: {other:?}"),
+                    }
+                });
+                let generation = Arc::new(AtomicU64::new(1));
+                let owner = Arc::downgrade(&generation);
+                let loading = Arc::clone(&generation);
+                let (tx, rx) = mpsc::channel();
+                let worker = thread::spawn(move || {
+                    let value = c.identity("fixture/id+&汉字").unwrap();
+                    tx.send(decode_config(
+                        &c,
+                        &value,
+                        loading,
+                        1,
+                        1024 * 1024,
+                        Instant::now(),
+                        if expire {
+                            Duration::from_millis(400)
+                        } else {
+                            Duration::from_secs(30)
+                        },
+                    ))
+                    .unwrap();
+                });
+                stalled_rx.recv_timeout(Duration::from_secs(3)).unwrap();
+                let cancelled = Instant::now();
+                if !expire {
+                    generation.store(2, Ordering::Release);
+                }
+                let error = rx
+                    .recv_timeout(Duration::from_secs(2))
+                    .unwrap()
+                    .unwrap_err();
+                assert!(cancelled.elapsed() < Duration::from_secs(2));
+                assert!(
+                    error.contains(if expire { "timed out" } else { "superseded" }),
+                    "stage {stage}: {error}"
+                );
+                for secret in ["synthetic", "fixture-user", "127.0.0.1", "http://"] {
+                    assert!(
+                        !error.contains(secret),
+                        "private diagnostic leaked: {error}"
+                    );
+                }
+                worker.join().unwrap();
+                server.join().unwrap();
+                drop(generation);
+                let end = Instant::now() + Duration::from_secs(2);
+                while owner.upgrade().is_some() {
+                    assert!(
+                        Instant::now() < end,
+                        "private load retained generation owner"
+                    );
+                    thread::sleep(Duration::from_millis(2));
+                }
+            }
+        }
+    }
+}
+#[test]
+fn private_resolve_and_media_reject_redirects_documents_mismatch_and_oversized_json() {
+    for kind in [Kind::Http, Kind::Opensubsonic] {
+        let (base, _, worker) = server(vec![(
+            302,
+            "application/json",
+            b"synthetic-secret".to_vec(),
+        )]);
+        let c = config(kind, &base);
+        let error = decode_fixture(
+            &c,
+            &c.identity("fixture/id+&汉字").unwrap(),
+            Arc::new(AtomicU64::new(1)),
+            1,
+            MAX_AUDIO,
+        )
+        .unwrap_err();
+        assert!(error.contains("302"));
+        assert!(!error.contains("synthetic"));
+        worker.join().unwrap();
+        for response in [
+            (302, "text/plain", b"synthetic-secret".to_vec()),
+            (401, "text/plain", b"synthetic-secret".to_vec()),
+            (200, "application/JSON", b"synthetic-secret".to_vec()),
+            (200, "text/html", b"synthetic-secret".to_vec()),
+            (200, "audio/wav", b"invalid synthetic-secret".to_vec()),
+        ] {
+            let (base, _, worker) = server(vec![
+                (200, "application/json", metadata(kind, "__ORIGIN__")),
+                response,
+            ]);
+            let c = config(kind, &base);
+            let error = decode_fixture(
+                &c,
+                &c.identity("fixture/id+&汉字").unwrap(),
+                Arc::new(AtomicU64::new(1)),
+                1,
+                MAX_AUDIO,
+            )
+            .unwrap_err();
+            assert!(!error.contains("synthetic"));
+            assert!(!error.contains("fixture-user"));
+            worker.join().unwrap();
+        }
+        let (base, _, worker) = server(vec![(
+            200,
+            "application/json",
+            vec![b' '; MAX_JSON as usize + 1],
+        )]);
+        let c = config(kind, &base);
+        assert!(decode_fixture(
+            &c,
+            &c.identity("fixture/id+&汉字").unwrap(),
+            Arc::new(AtomicU64::new(1)),
+            1,
+            MAX_AUDIO
+        )
+        .unwrap_err()
+        .contains("2 MiB"));
+        worker.join().unwrap();
+    }
+}
+
+struct PrivateRangeFixture {
+    base: String,
+    requests: Arc<std::sync::Mutex<Vec<(String, usize)>>>,
+    stop: Arc<std::sync::atomic::AtomicBool>,
+    worker: Option<thread::JoinHandle<()>>,
+}
+impl PrivateRangeFixture {
+    fn new(kind: Kind, bytes: Vec<u8>) -> Self {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        listener.set_nonblocking(true).unwrap();
+        let origin = format!("http://{}", listener.local_addr().unwrap());
+        let base = format!("{origin}/music/");
+        let requests = Arc::new(std::sync::Mutex::new(Vec::new()));
+        let observed = Arc::clone(&requests);
+        let stop = Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let stopped = Arc::clone(&stop);
+        let worker = thread::spawn(move || {
+            let bytes = Arc::new(bytes);
+            let mut workers = Vec::new();
+            while !stopped.load(Ordering::Acquire) {
+                match listener.accept() {
+                    Ok((mut socket, _)) => {
+                        let bytes = Arc::clone(&bytes);
+                        let observed = Arc::clone(&observed);
+                        let stopped = Arc::clone(&stopped);
+                        let origin = origin.clone();
+                        workers.push(thread::spawn(move || {
+                            let request = read_request(&mut socket);
+                            if request.contains("/resolve?") || request.contains("/getSong.view?") {
+                                let body = metadata(kind, &origin);
+                                write!(socket, "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n", body.len()).unwrap();
+                                socket.write_all(&body).unwrap();
+                                observed.lock().unwrap().push((request, 0));
+                                return;
+                            }
+                            let range = request.lines().find_map(|line| line.strip_prefix("range: bytes="));
+                            let start = range.map_or(0, |range| range.split('-').next().unwrap().parse::<usize>().unwrap());
+                            let end = (start + 65536).min(bytes.len());
+                            assert!(start < end);
+                            socket.set_write_timeout(Some(Duration::from_secs(2))).unwrap();
+                            if range.is_some() {
+                                write!(socket, "HTTP/1.1 206 Partial Content\r\nContent-Length: {}\r\nContent-Range: bytes {}-{}/{}\r\nAccept-Ranges: bytes\r\nConnection: close\r\n\r\n", end - start, start, end - 1, bytes.len()).unwrap();
+                            } else {
+                                write!(socket, "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nAccept-Ranges: bytes\r\nConnection: close\r\n\r\n", bytes.len()).unwrap();
+                            }
+                            socket.write_all(&bytes[start..end]).unwrap();
+                            let initial = range.is_none();
+                            observed.lock().unwrap().push((request, end - start));
+                            if initial {
+                                while !stopped.load(Ordering::Acquire) { thread::sleep(Duration::from_millis(2)); }
+                            }
+                        }));
+                    }
+                    Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {
+                        thread::sleep(Duration::from_millis(2))
+                    }
+                    Err(error) => panic!("private range fixture: {error}"),
+                }
+            }
+            for worker in workers {
+                worker.join().unwrap();
+            }
+        });
+        Self {
+            base,
+            requests,
+            stop,
+            worker: Some(worker),
+        }
+    }
+}
+impl Drop for PrivateRangeFixture {
+    fn drop(&mut self) {
+        self.stop.store(true, Ordering::Release);
+        self.worker.take().unwrap().join().unwrap();
+    }
+}
+#[test]
+fn authenticated_webm_ranges_skip_eight_mib_void_and_match_original_pcm() {
+    let original = include_bytes!("../../tests/fixtures/tone.webm");
+    let expected =
+        crate::audio::decoder::decode(std::io::Cursor::new(original.as_slice())).unwrap();
+    let mut bytes = original[..36].to_vec();
+    bytes.extend_from_slice(&[0x18, 0x53, 0x80, 0x67]);
+    bytes.extend_from_slice(&[0; 8]);
+    bytes.extend_from_slice(&original[4147..4356]);
+    bytes.extend_from_slice(&[0xec, 0x10, 0x80, 0, 0]);
+    bytes.resize(bytes.len() + 8 * 1024 * 1024, 0);
+    bytes.extend_from_slice(&original[5419..9758]);
+    let segment_size = (1_u64 << 56) | (bytes.len() as u64 - 48);
+    bytes[40..48].copy_from_slice(&segment_size.to_be_bytes());
+    for kind in [Kind::Http, Kind::Opensubsonic] {
+        let fixture = PrivateRangeFixture::new(kind, bytes.clone());
+        let mut c = config(kind, &fixture.base);
+        if kind == Kind::Http {
+            c.header_name = "Authorization".into();
+            c.header_value = "Bearer synthetic-http-secret".into();
+        }
+        let audio = decode_fixture(
+            &c,
+            &c.identity("fixture/id+&汉字").unwrap(),
+            Arc::new(AtomicU64::new(1)),
+            1,
+            MAX_AUDIO,
+        )
+        .unwrap();
+        assert_eq!(audio.samples.len(), 12_000 * audio.channels as usize);
+        assert_eq!(audio.samples, expected.samples);
+        thread::sleep(Duration::from_millis(100));
+        let requests = fixture.requests.lock().unwrap();
+        assert_eq!(requests.len(), 4, "one metadata and three audio requests");
+        let transferred: usize = requests.iter().map(|(_, n)| n).sum();
+        assert_eq!(transferred, 135_411);
+        for (request, _) in requests.iter() {
+            assert!(!request.to_ascii_lowercase().contains("cookie:"));
+            assert!(!request.contains("synthetic-secret"));
+            if kind == Kind::Http {
+                assert!(request.contains("authorization: Bearer synthetic-http-secret"));
+            } else {
+                assert!(request.contains("u=fixture-user&t="));
+            }
+        }
+        assert!(
+            requests
+                .iter()
+                .filter(|(r, _)| r.contains("range: bytes="))
+                .count()
+                >= 2
+        );
+    }
+}
+
+#[test]
+fn private_redirect_location_never_receives_authentication() {
+    let target = TcpListener::bind("127.0.0.1:0").unwrap();
+    target.set_nonblocking(true).unwrap();
+    for kind in [Kind::Http, Kind::Opensubsonic] {
+        for audio in [false, true] {
+            let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+            let origin = format!("http://{}", listener.local_addr().unwrap());
+            let c = config(kind, &format!("{origin}/music/"));
+            let location = format!("http://{}/stolen", target.local_addr().unwrap());
+            let worker = thread::spawn(move || {
+                let mut socket = listener.accept().unwrap().0;
+                read_request(&mut socket);
+                if audio {
+                    let meta = metadata(kind, &origin);
+                    write!(
+                        socket,
+                        "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                        meta.len()
+                    )
+                    .unwrap();
+                    socket.write_all(&meta).unwrap();
+                    drop(socket);
+                    socket = listener.accept().unwrap().0;
+                    read_request(&mut socket);
+                }
+                write!(socket, "HTTP/1.1 302 Found\r\nLocation: {location}\r\nContent-Length: 0\r\nConnection: close\r\n\r\n").unwrap();
+            });
+            let error = decode_fixture(
+                &c,
+                &c.identity("fixture/id+&汉字").unwrap(),
+                Arc::new(AtomicU64::new(1)),
+                1,
+                MAX_AUDIO,
+            )
+            .unwrap_err();
+            assert!(!error.contains("synthetic"));
+            worker.join().unwrap();
+            assert_eq!(
+                target.accept().unwrap_err().kind(),
+                std::io::ErrorKind::WouldBlock
+            );
+        }
+    }
+}
+
+#[test]
+fn private_truncated_http_audio_cannot_return_successful_partial_pcm() {
+    for kind in [Kind::Http, Kind::Opensubsonic] {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let origin = format!("http://{}", listener.local_addr().unwrap());
+        let c = config(kind, &format!("{origin}/music/"));
+        let worker = thread::spawn(move || {
+            let mut socket = listener.accept().unwrap().0;
+            read_request(&mut socket);
+            let meta = metadata(kind, &origin);
+            write!(
+                socket,
+                "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                meta.len()
+            )
+            .unwrap();
+            socket.write_all(&meta).unwrap();
+            drop(socket);
+            let mut socket = listener.accept().unwrap().0;
+            read_request(&mut socket);
+            let body = wav();
+            write!(socket, "HTTP/1.1 200 OK\r\nContent-Type: audio/wav\r\nContent-Length: {}\r\nConnection: close\r\n\r\n", body.len()).unwrap();
+            socket.write_all(&body[..body.len() / 2]).unwrap();
+        });
+        let result = decode_config(
+            &c,
+            &c.identity("fixture/id+&汉字").unwrap(),
+            Arc::new(AtomicU64::new(1)),
+            1,
+            MAX_AUDIO,
+            std::time::Instant::now(),
+            Duration::from_secs(2),
+        );
+        assert!(
+            result.is_err(),
+            "truncated private HTTP response returned partial PCM"
+        );
         worker.join().unwrap();
     }
 }

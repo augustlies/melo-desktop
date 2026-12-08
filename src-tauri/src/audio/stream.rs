@@ -100,6 +100,7 @@ struct LoadClient {
     timeout: Duration,
     timed_out: Arc<AtomicBool>,
     cancellation: CancellationToken,
+    private_origin: Option<url::Origin>,
 }
 
 impl LoadClient {
@@ -126,6 +127,45 @@ impl LoadClient {
         Ok(())
     }
 
+    fn check_url(&self, url: &Url) -> std::io::Result<()> {
+        self.check()?;
+        if self.private_origin.as_ref().is_some_and(|origin| {
+            *origin != url.origin()
+                || !url.username().is_empty()
+                || url.password().is_some()
+                || url.fragment().is_some()
+        }) {
+            return Err(std::io::Error::other(
+                "Media URL must stay on the configured server origin",
+            ));
+        }
+        Ok(())
+    }
+
+    async fn media(&self, url: &Url, range: Option<String>) -> std::io::Result<reqwest::Response> {
+        self.check_url(url)?;
+        let mut request = self.inner.get(url.clone());
+        if let Some(range) = range {
+            request = request.header("range", range);
+        }
+        let response = self.send(request).await?;
+        if self.private_origin.is_some()
+            && response
+                .headers()
+                .get(reqwest::header::CONTENT_TYPE)
+                .and_then(|value| value.to_str().ok())
+                .is_some_and(|value| {
+                    let value = value.to_ascii_lowercase();
+                    value.contains("json") || value.contains("xml") || value.contains("text/html")
+                })
+        {
+            return Err(std::io::Error::other(
+                "Source returned an error document instead of audio",
+            ));
+        }
+        Ok(response)
+    }
+
     async fn send(
         &self,
         request: stream_download::http::reqwest::RequestBuilder,
@@ -137,7 +177,18 @@ impl LoadClient {
             tokio::select! {
                 result = &mut response => {
                     self.check()?;
-                    return result.map_err(std::io::Error::other);
+                    let response = result.map_err(|error| {
+                        if error.is_timeout() {
+                            self.timed_out.store(true, Ordering::Release);
+                            std::io::Error::new(std::io::ErrorKind::TimedOut, "audio stream request timed out")
+                        } else {
+                            std::io::Error::other(if self.private_origin.is_some() { error.without_url() } else { error })
+                        }
+                    })?;
+                    if self.private_origin.is_some() && !response.status().is_success() {
+                        return Err(std::io::Error::other(format!("Source HTTP {}", response.status().as_u16())));
+                    }
+                    return Ok(response);
                 }
                 () = tokio::time::sleep(Duration::from_millis(5)) => self.check()?,
                 () = self.cancellation.cancelled() => self.check()?,
@@ -146,8 +197,17 @@ impl LoadClient {
     }
 }
 
+// stream-download records Url::Display in its tracing span. Signed queries and
+// Subsonic authentication must never become diagnostics, even at debug level.
+struct MediaUrl(Url);
+impl std::fmt::Display for MediaUrl {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.write_str("[audio resource]")
+    }
+}
+
 impl stream_download::http::Client for LoadClient {
-    type Url = Url;
+    type Url = MediaUrl;
     type Headers = stream_download::http::reqwest::header::HeaderMap;
     type Response = stream_download::http::reqwest::Response;
     type Error = std::io::Error;
@@ -161,16 +221,17 @@ impl stream_download::http::Client for LoadClient {
             timeout: REQUEST_TIMEOUT,
             timed_out: Arc::new(AtomicBool::new(false)),
             cancellation: CancellationToken::new(),
+            private_origin: None,
         }
     }
 
-    async fn get(&self, url: &Url) -> Result<Self::Response, Self::Error> {
-        self.send(self.inner.get(url.clone())).await
+    async fn get(&self, url: &MediaUrl) -> Result<Self::Response, Self::Error> {
+        self.media(&url.0, None).await
     }
 
     async fn get_range(
         &self,
-        url: &Url,
+        url: &MediaUrl,
         start: u64,
         end: Option<u64>,
     ) -> Result<Self::Response, Self::Error> {
@@ -178,8 +239,7 @@ impl stream_download::http::Client for LoadClient {
             Some(end) => format!("bytes={start}-{end}"),
             None => format!("bytes={start}-"),
         };
-        self.send(self.inner.get(url.clone()).header("range", range))
-            .await
+        self.media(&url.0, Some(range)).await
     }
 }
 
@@ -384,6 +444,131 @@ pub fn download_with_headers(
     ))
 }
 
+/// Backend-only authenticated load context. Resolution, initial headers, Range
+/// requests and cached reads share one generation and total deadline. This is
+/// deliberately separate from the public provider-header allowlist.
+pub(crate) struct PrivateLoad {
+    requests: LoadClient,
+}
+
+impl PrivateLoad {
+    pub(crate) fn new(
+        origin: url::Origin,
+        headers: reqwest::header::HeaderMap,
+        generation: Arc<AtomicU64>,
+        expected: u64,
+        started: std::time::Instant,
+        timeout: Duration,
+    ) -> Result<Self, String> {
+        let inner = Client::builder()
+            .redirect(reqwest::redirect::Policy::none())
+            .default_headers(headers)
+            .connect_timeout(Duration::from_secs(5))
+            .timeout(timeout)
+            .user_agent("Melo/0.1")
+            .build()
+            .map_err(|_| "Unable to initialize source HTTP client")?;
+        let load = Self {
+            requests: LoadClient {
+                inner,
+                generation,
+                expected,
+                started,
+                timeout,
+                timed_out: Arc::new(AtomicBool::new(false)),
+                cancellation: CancellationToken::new(),
+                private_origin: Some(origin),
+            },
+        };
+        load.check()?;
+        Ok(load)
+    }
+
+    pub(crate) fn check(&self) -> Result<(), String> {
+        self.requests.check().map_err(|error| error.to_string())
+    }
+
+    pub(crate) fn json(&self, url: Url, max_bytes: u64) -> Result<serde_json::Value, String> {
+        tauri::async_runtime::block_on(async {
+            self.requests
+                .check_url(&url)
+                .map_err(|error| error.to_string())?;
+            let mut response = self
+                .requests
+                .send(self.requests.inner.get(url))
+                .await
+                .map_err(|error| error.to_string())?;
+            if response
+                .content_length()
+                .is_some_and(|length| length > max_bytes)
+            {
+                return Err("Source JSON exceeds 2 MiB".into());
+            }
+            let mut bytes = Vec::new();
+            loop {
+                self.check()?;
+                let chunk = response.chunk();
+                tokio::pin!(chunk);
+                let next = loop {
+                    tokio::select! {
+                        result = &mut chunk => {
+                            self.check()?;
+                            break result.map_err(|error| {
+                                if error.is_timeout() { "audio stream request timed out" } else { "Unable to read source JSON" }
+                            })?;
+                        },
+                        () = tokio::time::sleep(Duration::from_millis(5)) => self.check()?,
+                    }
+                };
+                self.check()?;
+                let Some(chunk) = next else { break };
+                if bytes.len() as u64 + chunk.len() as u64 > max_bytes {
+                    return Err("Source JSON exceeds 2 MiB".into());
+                }
+                bytes.extend_from_slice(&chunk);
+            }
+            serde_json::from_slice(&bytes).map_err(|_| "Invalid source JSON".into())
+        })
+    }
+
+    pub(crate) fn decode(
+        &self,
+        url: Url,
+        max_bytes: u64,
+    ) -> Result<crate::audio::decoder::DecodedAudio, String> {
+        let source = tauri::async_runtime::block_on(open_progressive_with_client(
+            max_bytes,
+            url,
+            self.requests.clone(),
+            TempStorageProvider::new(),
+        ))
+        .map_err(|error| self.safe_error(error))?;
+        decode_progressive(
+            source,
+            Arc::clone(&self.requests.generation),
+            self.requests.expected,
+        )
+        .map_err(|error| self.safe_error(error))
+    }
+
+    fn safe_error(&self, error: StreamError) -> String {
+        // Decoder/transport errors can include an authenticated URL or a server
+        // document. Only bounded, local diagnostics may cross the IPC boundary.
+        match error {
+            StreamError::Cancelled | StreamError::Timeout | StreamError::TooLarge => {
+                error.to_string()
+            }
+            _ => "Unable to load or decode source audio".into(),
+        }
+    }
+}
+
+impl Drop for PrivateLoad {
+    fn drop(&mut self) {
+        self.requests.cancellation.cancel();
+    }
+}
+
 /// Decode directly from the bounded stream-download source. Unlike the legacy
 /// byte-vector helper, this starts Symphonia as soon as the requested probe and
 /// packet ranges are available and never materializes a second full-track copy.
@@ -406,6 +591,14 @@ pub fn decode_with_headers(
         REQUEST_TIMEOUT,
         headers,
     ))?;
+    decode_progressive(source, generation, expected)
+}
+
+fn decode_progressive(
+    source: ProgressiveSource,
+    generation: Arc<AtomicU64>,
+    expected: u64,
+) -> Result<crate::audio::decoder::DecodedAudio, StreamError> {
     let timed_out = Arc::clone(&source.timed_out);
     let too_large = Arc::clone(&source.too_large);
     let decode_generation = Arc::clone(&generation);
@@ -502,8 +695,23 @@ async fn open_progressive_with_storage(
         timeout: request_timeout,
         timed_out: Arc::clone(&timed_out),
         cancellation: CancellationToken::new(),
+        private_origin: None,
     };
-    let stream = HttpStream::new(requests.clone(), url)
+    open_progressive_with_client(max_bytes, url, requests, temporary).await
+}
+
+async fn open_progressive_with_client(
+    max_bytes: u64,
+    url: Url,
+    requests: LoadClient,
+    temporary: TempStorageProvider,
+) -> Result<ProgressiveSource, StreamError> {
+    let generation = Arc::clone(&requests.generation);
+    let expected_generation = requests.expected;
+    let timed_out = Arc::clone(&requests.timed_out);
+    let started = requests.started;
+    let request_timeout = requests.timeout;
+    let stream = HttpStream::new(requests.clone(), MediaUrl(url))
         .await
         .map_err(|error| {
             if generation.load(Ordering::Acquire) != expected_generation {

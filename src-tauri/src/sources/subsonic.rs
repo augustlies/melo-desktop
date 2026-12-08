@@ -42,7 +42,9 @@ pub fn request(
         .get(endpoint(config, method, params)?)
         .send()
         .map_err(|_| "Subsonic request failed")?;
-    let json = selfhost::json(response)?;
+    response_data(selfhost::json(response)?)
+}
+fn response_data(json: Value) -> Result<Value, String> {
     let data = json
         .get("subsonic-response")
         .ok_or("Missing Subsonic response envelope")?;
@@ -121,8 +123,15 @@ fn track(config: &Config, row: &Value) -> Result<ImportTrack, String> {
         }),
     })
 }
-pub fn stream(client: &Client, config: &Config, id: &str) -> Result<Url, String> {
-    let data = request(client, config, "getSong.view", &[("id", id)])?;
+pub(crate) fn stream(
+    load: &crate::audio::stream::PrivateLoad,
+    config: &Config,
+    id: &str,
+) -> Result<Url, String> {
+    let data = response_data(load.json(
+        endpoint(config, "getSong.view", &[("id", id)])?,
+        selfhost::MAX_JSON,
+    )?)?;
     let song = data.get("song").ok_or("Missing Subsonic song")?;
     if song.get("id").and_then(Value::as_str) != Some(id) {
         return Err("Subsonic song identity mismatch".into());

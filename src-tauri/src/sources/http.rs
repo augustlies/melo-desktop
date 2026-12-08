@@ -67,15 +67,17 @@ pub fn search(client: &Client, config: &Config, query: &str) -> Result<Vec<Impor
         })
         .collect()
 }
-pub fn resolve(client: &Client, config: &Config, id: &str) -> Result<Url, String> {
-    let response = client
-        .get(config.endpoint("resolve"))
-        .headers(config.headers()?)
-        .query(&[("id", id), ("quality", "lossless")])
-        .send()
-        .map_err(|_| "HTTP source resolve failed")?;
-    let data: Media = serde_json::from_value(selfhost::json(response)?)
-        .map_err(|_| "Invalid HTTP source resolve response")?;
+pub(crate) fn resolve(
+    load: &crate::audio::stream::PrivateLoad,
+    config: &Config,
+    id: &str,
+) -> Result<Url, String> {
+    let mut url = config.endpoint("resolve");
+    url.query_pairs_mut()
+        .extend_pairs([("id", id), ("quality", "lossless")]);
+    let response = load.json(url, selfhost::MAX_JSON)?;
+    let data: Media =
+        serde_json::from_value(response).map_err(|_| "Invalid HTTP source resolve response")?;
     if data.id != id {
         return Err("HTTP source track identity mismatch".into());
     }
