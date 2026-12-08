@@ -267,3 +267,7 @@ See [docs/UPDATES.md](docs/UPDATES.md) for release/key rotation and verification
 0.1.21 用 64 KiB 有界缓冲合并 WebM 元数据扫描的小包读取与跳转，并修复 Range 尾部单块响应未唤醒读取的问题。大负载仍跳过、取消和尾部修整仍逐项校验；不保证真实上游立即 Ready。
 
 0.1.21 batches WebM metadata reads/skips through a bounded 64 KiB buffer and fixes blocked readers after one-chunk Range responses. Large payloads are skipped, cancellation and explicit padding validation remain active. This does not establish instant Ready or live/Windows listening acceptance.
+
+0.1.22 在临时文件写入前严格检查远程压缩音频限额，未知长度/分块响应也不能多写一个数据块。恰好达到 512 MiB 的合法文件可以正常返回 EOF；等待未知长度结尾仍受同一加载取消与总时限约束。
+
+0.1.22 enforces the compressed-audio ceiling before temporary-file writes, including unknown-length and chunked responses. Exact-limit resources return EOF normally; waiting for an unknown-length ending retains the same cancellation generation and total deadline.

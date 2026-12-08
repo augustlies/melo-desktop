@@ -1,0 +1,73 @@
+{
+  "version": "0.1.22",
+  "scope": "Original synthetic fixtures; private loopback HTTP and temporary files. No live providers, physical audio or Windows installation.",
+  "production_compressed_limit_bytes": 536870912,
+  "injected_test_limit_bytes": 64,
+  "regressions": {
+    "exact_eof": {
+      "test": "progressive_exact_limit_is_eof_for_known_and_unknown_lengths",
+      "framing": [
+        "Content-Length",
+        "connection-close",
+        "chunked"
+      ],
+      "payload_bytes": 64,
+      "repeated_eof": true,
+      "cached_reread": true,
+      "result": "passed"
+    },
+    "prewrite_storage": {
+      "test": "compressed_storage_never_writes_past_limit_even_after_sparse_seeks",
+      "original_file_bytes": 32,
+      "rejected_writes": [
+        [
+          0,
+          65
+        ],
+        [
+          63,
+          2
+        ],
+        [
+          4096,
+          1
+        ]
+      ],
+      "file_bytes_after_each_rejection": 32,
+      "accepted_sparse_write": [
+        63,
+        1
+      ],
+      "accepted_file_length": 64,
+      "result": "passed"
+    },
+    "unknown_overflow": {
+      "test": "progressive_unknown_length_overflow_is_sticky_and_never_returns_extra_bytes",
+      "framing": [
+        "connection-close",
+        "chunked"
+      ],
+      "prefix_bytes": 64,
+      "excess_body_bytes": 65536,
+      "caller_sentinel_unchanged": true,
+      "cursor_bytes_after_error": 64,
+      "subsequent_read_and_seek_rejected": true,
+      "result": "passed"
+    },
+    "stalled_eof": {
+      "test": "progressive_unknown_length_eof_probe_obeys_generation_and_deadline",
+      "cancel_result": "Interrupted",
+      "deadline_result": "TimedOut",
+      "each_test_response_bound_seconds": 1,
+      "false_overflow": false,
+      "result": "passed",
+      "confirmed_wait_before_cancellation_ms": 50
+    }
+  },
+  "full_rust_suite": {
+    "passed": 174,
+    "ignored": 2,
+    "native_audio_helpers": "run separately via isolated driver",
+    "vault_helpers": "unchanged; ignored in ordinary cargo test"
+  }
+}

@@ -116,3 +116,8 @@ Run `pnpm build && pnpm test:e2e` to refresh browser evidence and `pnpm test:des
 
 - `v2-webm-buffered-scan.json`: original synthetic EBML fixtures and real private-loopback HTTP. Measures 10,000 blocks with 64 KiB lookahead, a 2 MiB skipped Void, restored offsets and explicit 168-frame tail trim; also records the single-chunk Range wakeup fix and unchanged cancellation/prefetch barriers. It is metadata/transport evidence, not live-provider or physical-audio acceptance.
 - `v2-webm-buffered-native.png`: inspected local lyrics/paused playback regression from this round's real Linux Tauri/WebKitGTK run on private Xvfb/D-Bus/PulseAudio. HTTP behavior is established by the Rust fixtures above. Native WebM's 250ms Ready and real PCM are separately tested by `pnpm test:audio`; Windows/live listening remains pending.
+
+### v0.1.22 Strict HTTP byte limits
+
+- `v2-http-byte-limit.json`: deterministic tests with an injected 64-byte ceiling, private loopback HTTP (Content-Length, connection-close, chunked), actual temporary-file length checks, exact EOF/rereads, sticky overflow, generation cancellation and deadline enforcement. Production keeps its 512 MiB ceiling. No live-provider or physical-listening acceptance is claimed.
+- `v2-http-byte-limit-native.png`: inspected original local ELRC/paused playback from this round's real Linux Tauri/WebKitGTK acceptance on isolated Xvfb/D-Bus/PulseAudio. The clean near-black canvas, vivid original flower cover and four readable lyric lines remain intact. This screenshot records a local UI regression; the byte limits are established by HTTP/storage tests above. Windows/live listening remains pending.

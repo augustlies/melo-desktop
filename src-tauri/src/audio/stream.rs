@@ -1,5 +1,5 @@
 use std::{
-    io::{Read, Seek, SeekFrom, Take},
+    io::{Read, Seek, SeekFrom, Take, Write},
     sync::{
         atomic::{AtomicBool, AtomicU64, Ordering},
         Arc,
@@ -11,7 +11,7 @@ use std::{
 use stream_download::{
     http::{reqwest::Client, HttpStream},
     source::SourceStream,
-    storage::temp::TempStorageProvider,
+    storage::{temp::TempStorageProvider, StorageProvider},
     Settings, StreamDownload,
 };
 use symphonia::core::io::MediaSource;
@@ -23,6 +23,70 @@ const PREFETCH_BYTES: u64 = 512 * 1024;
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(30);
 const RETRY_TIMEOUT: Duration = Duration::from_secs(5);
+
+fn size_limit_error() -> std::io::Error {
+    std::io::Error::other("audio stream exceeds configured limit")
+}
+
+/// Progress callbacks run after storage writes. Enforce the compressed-byte
+/// ceiling here so an unknown-length response cannot overshoot on disk by an
+/// arbitrarily large HTTP chunk, including after a sparse Range seek.
+struct LimitedStorage {
+    temporary: TempStorageProvider,
+    max_bytes: u64,
+    too_large: Arc<AtomicBool>,
+}
+
+struct LimitedWriter {
+    file: std::fs::File,
+    max_bytes: u64,
+    too_large: Arc<AtomicBool>,
+}
+
+impl StorageProvider for LimitedStorage {
+    type Reader = <TempStorageProvider as StorageProvider>::Reader;
+    type Writer = LimitedWriter;
+
+    fn into_reader_writer(
+        self,
+        content_length: Option<u64>,
+    ) -> std::io::Result<(Self::Reader, Self::Writer)> {
+        let (reader, file) = self.temporary.into_reader_writer(content_length)?;
+        Ok((
+            reader,
+            LimitedWriter {
+                file,
+                max_bytes: self.max_bytes,
+                too_large: self.too_large,
+            },
+        ))
+    }
+}
+
+impl Write for LimitedWriter {
+    fn write(&mut self, buffer: &[u8]) -> std::io::Result<usize> {
+        let position = self.file.stream_position()?;
+        if !buffer.is_empty()
+            && position
+                .checked_add(buffer.len() as u64)
+                .is_none_or(|end| end > self.max_bytes)
+        {
+            self.too_large.store(true, Ordering::Release);
+            return Err(size_limit_error());
+        }
+        self.file.write(buffer)
+    }
+
+    fn flush(&mut self) -> std::io::Result<()> {
+        self.file.flush()
+    }
+}
+
+impl Seek for LimitedWriter {
+    fn seek(&mut self, position: SeekFrom) -> std::io::Result<u64> {
+        self.file.seek(position)
+    }
+}
 
 /// stream-download awaits Range/reconnect headers inside its download loop,
 /// outside that loop's cancellation select. Fence the HTTP requests themselves,
@@ -143,7 +207,7 @@ pub enum StreamError {
 /// dropped. The mutex is only the adapter required by MediaSource's Sync bound;
 /// no player-engine lock is held while reading or waiting for network bytes.
 struct ProgressiveSource {
-    reader: std::sync::Mutex<StreamDownload<TempStorageProvider>>,
+    reader: std::sync::Mutex<StreamDownload<LimitedStorage>>,
     cancellation: CancellationToken,
     timed_out: Arc<AtomicBool>,
     too_large: Arc<AtomicBool>,
@@ -151,6 +215,17 @@ struct ProgressiveSource {
     watcher: Option<thread::JoinHandle<()>>,
     requests: LoadClient,
     position: u64,
+    max_bytes: u64,
+}
+
+impl ProgressiveSource {
+    fn check(&self) -> std::io::Result<()> {
+        self.requests.check()?;
+        if self.too_large.load(Ordering::Acquire) {
+            return Err(size_limit_error());
+        }
+        Ok(())
+    }
 }
 
 impl Read for ProgressiveSource {
@@ -158,21 +233,29 @@ impl Read for ProgressiveSource {
         if buffer.is_empty() {
             return Ok(0);
         }
-        self.requests.check()?;
+        self.check()?;
         let mut reader = self
             .reader
             .lock()
             .map_err(|_| std::io::Error::other("stream reader lock poisoned"))?;
         let position = self.position;
-        if position >= MAX_AUDIO_BYTES {
-            self.too_large.store(true, Ordering::Release);
-            return Err(std::io::Error::other(
-                "audio stream exceeds configured limit",
-            ));
+        if position == self.max_bytes {
+            // Exact-size files are valid. For unknown lengths, wait for EOF
+            // (or the bounded writer's overflow error) under the same deadline
+            // and generation. Never expose a byte beyond the ceiling.
+            let result = reader.read(&mut [0; 1]);
+            self.check()?;
+            return match result? {
+                0 => Ok(0),
+                _ => {
+                    self.too_large.store(true, Ordering::Release);
+                    Err(size_limit_error())
+                }
+            };
         }
-        let length = buffer.len().min((MAX_AUDIO_BYTES - position) as usize);
+        let length = buffer.len().min((self.max_bytes - position) as usize);
         let result = reader.read(&mut buffer[..length]);
-        self.requests.check()?;
+        self.check()?;
         let read = result?;
         self.position += read as u64;
         Ok(read)
@@ -181,7 +264,7 @@ impl Read for ProgressiveSource {
 
 impl Seek for ProgressiveSource {
     fn seek(&mut self, position: SeekFrom) -> std::io::Result<u64> {
-        self.requests.check()?;
+        self.check()?;
         // Querying a cursor is local. The underlying stream's Seek(Current(0))
         // can otherwise start a Range request before any data is cached.
         if matches!(position, SeekFrom::Current(0)) {
@@ -206,17 +289,15 @@ impl Seek for ProgressiveSource {
                     std::io::Error::new(std::io::ErrorKind::InvalidInput, "invalid stream seek")
                 })?,
         };
-        if target > MAX_AUDIO_BYTES {
+        if target > self.max_bytes {
             self.too_large.store(true, Ordering::Release);
-            return Err(std::io::Error::other(
-                "audio stream exceeds configured limit",
-            ));
+            return Err(size_limit_error());
         }
         if target == self.position {
             return Ok(target);
         }
         let result = reader.seek(SeekFrom::Start(target));
-        self.requests.check()?;
+        self.check()?;
         self.position = result?;
         Ok(self.position)
     }
@@ -310,6 +391,7 @@ pub fn decode_with_headers(
     }
     let url = validate_audio_url(value)?;
     let source = tauri::async_runtime::block_on(open_progressive(
+        MAX_AUDIO_BYTES,
         url,
         generation.clone(),
         expected,
@@ -341,7 +423,9 @@ pub fn decode_with_headers(
     })
 }
 
+#[allow(clippy::too_many_arguments)] // Tests inject a small compressed-byte ceiling.
 async fn open_progressive(
+    max_bytes: u64,
     url: Url,
     generation: Arc<AtomicU64>,
     expected_generation: u64,
@@ -401,26 +485,23 @@ async fn open_progressive(
         })?;
     if stream
         .content_length()
-        .is_some_and(|length| length > MAX_AUDIO_BYTES)
+        .is_some_and(|length| length > max_bytes)
     {
         return Err(StreamError::TooLarge);
     }
     let too_large = Arc::new(AtomicBool::new(false));
-    let progress_too_large = Arc::clone(&too_large);
     let reader = StreamDownload::from_stream(
         stream,
-        TempStorageProvider::new(),
+        LimitedStorage {
+            temporary: TempStorageProvider::new(),
+            max_bytes,
+            too_large: Arc::clone(&too_large),
+        },
         Settings::default()
             // The decoder already requests its own probe/packet ranges. Avoid
             // withholding small reads behind a half-megabyte prefetch barrier.
             .prefetch_bytes(0)
-            .retry_timeout(RETRY_TIMEOUT)
-            .on_progress(move |_, state, cancellation| {
-                if state.current_chunk.end > MAX_AUDIO_BYTES {
-                    progress_too_large.store(true, Ordering::Release);
-                    cancellation.cancel();
-                }
-            }),
+            .retry_timeout(RETRY_TIMEOUT),
     )
     .await
     .map_err(|error| StreamError::Initialize(error.to_string()))?;
@@ -456,6 +537,7 @@ async fn open_progressive(
         watcher: Some(watcher),
         requests,
         position: 0,
+        max_bytes,
     })
 }
 
@@ -766,6 +848,7 @@ mod tests {
         });
         let result = (|| {
             let mut source = tauri::async_runtime::block_on(open_progressive(
+                MAX_AUDIO_BYTES,
                 url,
                 Arc::new(AtomicU64::new(1)),
                 1,
@@ -813,6 +896,7 @@ mod tests {
         let (done, completed) = mpsc::channel();
         let worker = thread::spawn(move || {
             let result = tauri::async_runtime::block_on(open_progressive(
+                MAX_AUDIO_BYTES,
                 url,
                 loading_generation,
                 1,
@@ -869,6 +953,7 @@ mod tests {
             let (done, completed) = mpsc::channel();
             let worker = thread::spawn(move || {
                 let mut source = tauri::async_runtime::block_on(open_progressive(
+                    MAX_AUDIO_BYTES,
                     url,
                     loading_generation,
                     1,
@@ -1005,6 +1090,224 @@ mod tests {
     }
 
     #[test]
+    fn compressed_storage_never_writes_past_limit_even_after_sparse_seeks() {
+        for (offset, size) in [(0, 65), (63, 2), (4096, 1)] {
+            let too_large = Arc::new(AtomicBool::new(false));
+            let storage = LimitedStorage {
+                temporary: TempStorageProvider::new(),
+                max_bytes: 64,
+                too_large: too_large.clone(),
+            };
+            let (mut reader, mut writer) = storage.into_reader_writer(None).unwrap();
+            writer.write_all(&[7; 32]).unwrap();
+            writer.seek(SeekFrom::Start(offset)).unwrap();
+            assert!(writer.write_all(&vec![9; size]).is_err());
+            assert!(too_large.load(Ordering::Acquire));
+            assert_eq!(writer.file.metadata().unwrap().len(), 32);
+            let mut bytes = Vec::new();
+            reader.read_to_end(&mut bytes).unwrap();
+            assert_eq!(bytes, [7; 32]);
+        }
+        let too_large = Arc::new(AtomicBool::new(false));
+        let (_, mut writer) = LimitedStorage {
+            temporary: TempStorageProvider::new(),
+            max_bytes: 64,
+            too_large: too_large.clone(),
+        }
+        .into_reader_writer(Some(64))
+        .unwrap();
+        writer.seek(SeekFrom::Start(63)).unwrap();
+        writer.write_all(&[7]).unwrap();
+        writer.flush().unwrap();
+        assert_eq!(writer.file.metadata().unwrap().len(), 64);
+        assert!(!too_large.load(Ordering::Acquire));
+    }
+
+    #[test]
+    fn progressive_unknown_length_overflow_is_sticky_and_never_returns_extra_bytes() {
+        // Both close-delimited and chunked HTTP have no advertised body length.
+        for chunked in [true, false] {
+            let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+            let url =
+                Url::parse(&format!("http://{}/audio", listener.local_addr().unwrap())).unwrap();
+            let (release, released) = mpsc::channel();
+            let server = thread::spawn(move || {
+                let (mut socket, _) = listener.accept().unwrap();
+                request(&mut socket);
+                let encoding = if chunked {
+                    "Transfer-Encoding: chunked\r\n"
+                } else {
+                    ""
+                };
+                write!(
+                    socket,
+                    "HTTP/1.1 200 OK\r\n{encoding}Connection: close\r\n\r\n"
+                )
+                .unwrap();
+                if chunked {
+                    socket.write_all(b"40\r\n").unwrap();
+                }
+                socket.write_all(&[7; 64]).unwrap();
+                if chunked {
+                    socket.write_all(b"\r\n").unwrap();
+                }
+                released.recv_timeout(Duration::from_secs(3)).unwrap();
+                if chunked {
+                    let _ = socket.write_all(b"10000\r\n");
+                }
+                let _ = socket.write_all(&[9; 65536]);
+                if chunked {
+                    let _ = socket.write_all(b"\r\n0\r\n\r\n");
+                }
+            });
+            let mut source = tauri::async_runtime::block_on(open_progressive(
+                64,
+                url,
+                Arc::new(AtomicU64::new(1)),
+                1,
+                Duration::from_secs(1),
+                Duration::from_secs(2),
+                Default::default(),
+            ))
+            .unwrap();
+            assert_eq!(source.byte_len(), None);
+            let mut prefix = [0; 64];
+            source.read_exact(&mut prefix).unwrap();
+            assert_eq!(prefix, [7; 64]);
+            release.send(()).unwrap();
+            let mut byte = [42];
+            assert!(source.read(&mut byte).is_err());
+            assert_eq!(byte, [42]);
+            assert_eq!(source.position, 64);
+            assert!(source.too_large.load(Ordering::Acquire));
+            assert!(source.read(&mut byte).is_err());
+            assert!(source.seek(SeekFrom::Start(0)).is_err());
+            server.join().unwrap();
+        }
+    }
+
+    #[test]
+    fn progressive_unknown_length_eof_probe_obeys_generation_and_deadline() {
+        for cancel in [true, false] {
+            let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+            let url =
+                Url::parse(&format!("http://{}/audio", listener.local_addr().unwrap())).unwrap();
+            let (release, released) = mpsc::channel();
+            let server = thread::spawn(move || {
+                let (mut socket, _) = listener.accept().unwrap();
+                request(&mut socket);
+                socket
+                    .write_all(b"HTTP/1.1 200 OK\r\nConnection: close\r\n\r\n")
+                    .unwrap();
+                socket.write_all(&[7; 64]).unwrap();
+                let _ = released.recv_timeout(Duration::from_secs(3));
+            });
+            let generation = Arc::new(AtomicU64::new(1));
+            let mut source = tauri::async_runtime::block_on(open_progressive(
+                64,
+                url,
+                generation.clone(),
+                1,
+                Duration::from_secs(1),
+                if cancel {
+                    Duration::from_secs(2)
+                } else {
+                    Duration::from_millis(300)
+                },
+                Default::default(),
+            ))
+            .unwrap();
+            source.read_exact(&mut [0; 64]).unwrap();
+            let (done, completed) = mpsc::channel();
+            let (probing, probe_started) = mpsc::channel();
+            let worker = thread::spawn(move || {
+                probing.send(()).unwrap();
+                let result = source.read(&mut [0; 1]);
+                assert!(!source.too_large.load(Ordering::Acquire));
+                done.send(result.map_err(|error| error.kind())).unwrap();
+            });
+            probe_started.recv_timeout(Duration::from_secs(1)).unwrap();
+            assert!(
+                matches!(
+                    completed.recv_timeout(Duration::from_millis(50)),
+                    Err(mpsc::RecvTimeoutError::Timeout)
+                ),
+                "an unknown-length response must wait for EOF before deciding it is oversized"
+            );
+            if cancel {
+                generation.store(2, Ordering::Release);
+            }
+            let result = completed.recv_timeout(Duration::from_secs(1));
+            release.send(()).unwrap();
+            server.join().unwrap();
+            worker.join().unwrap();
+            assert_eq!(
+                result.unwrap().unwrap_err(),
+                if cancel {
+                    std::io::ErrorKind::Interrupted
+                } else {
+                    std::io::ErrorKind::TimedOut
+                }
+            );
+        }
+    }
+
+    #[test]
+    fn progressive_exact_limit_is_eof_for_known_and_unknown_lengths() {
+        for framing in ["known", "close", "chunked"] {
+            let known_length = framing == "known";
+            let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+            let url =
+                Url::parse(&format!("http://{}/audio", listener.local_addr().unwrap())).unwrap();
+            let server = thread::spawn(move || {
+                let (mut socket, _) = listener.accept().unwrap();
+                request(&mut socket);
+                let length = if known_length {
+                    "Content-Length: 64\r\n"
+                } else if framing == "chunked" {
+                    "Transfer-Encoding: chunked\r\n"
+                } else {
+                    ""
+                };
+                write!(
+                    socket,
+                    "HTTP/1.1 200 OK\r\n{length}Connection: close\r\n\r\n"
+                )
+                .unwrap();
+                if framing == "chunked" {
+                    socket.write_all(b"40\r\n").unwrap();
+                }
+                socket.write_all(&[7; 64]).unwrap();
+                if framing == "chunked" {
+                    socket.write_all(b"\r\n0\r\n\r\n").unwrap();
+                }
+            });
+            let mut source = tauri::async_runtime::block_on(open_progressive(
+                64,
+                url,
+                Arc::new(AtomicU64::new(1)),
+                1,
+                Duration::from_secs(1),
+                Duration::from_secs(2),
+                Default::default(),
+            ))
+            .unwrap();
+            assert_eq!(source.byte_len(), known_length.then_some(64));
+            let mut bytes = Vec::new();
+            source
+                .read_to_end(&mut bytes)
+                .expect("exact limit is a valid resource, not overflow");
+            assert_eq!(bytes, [7; 64]);
+            assert_eq!(source.read(&mut [0; 1]).unwrap(), 0);
+            assert!(!source.too_large.load(Ordering::Acquire));
+            assert_eq!(source.seek(SeekFrom::Start(0)).unwrap(), 0);
+            source.read_exact(&mut [0; 64]).unwrap();
+            assert_eq!(source.read(&mut [0; 1]).unwrap(), 0);
+            server.join().unwrap();
+        }
+    }
+
+    #[test]
     fn progressive_source_rejects_advertised_audio_over_the_compressed_limit() {
         let listener = TcpListener::bind("127.0.0.1:0").expect("bind oversized fixture");
         let address = listener.local_addr().expect("fixture address");
@@ -1021,6 +1324,7 @@ mod tests {
             let _ = socket.flush();
         });
         let result = tauri::async_runtime::block_on(open_progressive(
+            MAX_AUDIO_BYTES,
             Url::parse(&format!("http://{address}/audio")).expect("fixture URL"),
             Arc::new(AtomicU64::new(1)),
             1,
