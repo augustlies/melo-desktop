@@ -221,7 +221,14 @@ fn cache_tx(
     db.execute("UPDATE tracks SET match_status='matched' WHERE id=?", [id])?;
     Ok(())
 }
-pub fn cache(path: &Path, id: &str, source: &Source, score: f64) -> Result<(), String> {
+pub fn cache_checked(
+    path: &Path,
+    id: &str,
+    source: &Source,
+    score: f64,
+    check: &dyn Fn() -> Result<(), String>,
+) -> Result<(), String> {
+    check()?;
     let mut db = super::open(path)?;
     let tx = db.transaction().map_err(err)?;
     cache_tx(
@@ -232,6 +239,7 @@ pub fn cache(path: &Path, id: &str, source: &Source, score: f64) -> Result<(), S
         crate::auth::spotify::unix_time() as i64,
     )
     .map_err(err)?;
+    check()?;
     tx.commit().map_err(err)
 }
 #[derive(Debug, Clone)]
@@ -317,9 +325,17 @@ pub fn unmatched(path: &Path) -> Result<Vec<String>, String> {
         .map_err(err)?;
     Ok(rows)
 }
-pub fn mark_failed(path: &Path, id: &str) -> Result<(), String> {
-    super::open(path)?.execute("UPDATE tracks SET match_status='failed' WHERE id=? AND NOT EXISTS(SELECT 1 FROM track_sources WHERE track_id=?)",[id,id]).map_err(err)?;
-    Ok(())
+pub fn mark_failed_checked(
+    path: &Path,
+    id: &str,
+    check: &dyn Fn() -> Result<(), String>,
+) -> Result<(), String> {
+    check()?;
+    let mut db = super::open(path)?;
+    let tx = db.transaction().map_err(err)?;
+    tx.execute("UPDATE tracks SET match_status='failed' WHERE id=? AND NOT EXISTS(SELECT 1 FROM track_sources WHERE track_id=?)",[id,id]).map_err(err)?;
+    check()?;
+    tx.commit().map_err(err)
 }
 pub fn err(e: rusqlite::Error) -> String {
     format!("曲库操作失败：{e}")
@@ -379,7 +395,7 @@ pub fn adopt_candidate(
             .map(|(id, _, _)| id)
             .ok_or("点播元数据无效")?
     };
-    cache(path, &id, &source, 1.0)?;
+    cache_checked(path, &id, &source, 1.0, &|| Ok(()))?;
     get(path, &id)
 }
 

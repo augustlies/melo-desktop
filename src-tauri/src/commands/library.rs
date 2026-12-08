@@ -356,7 +356,10 @@ pub fn library_match_start(
                 break;
             }
             if library::sources(&path, &id).is_ok_and(|s| s.is_empty()) {
-                let _ = provider::match_sources(&path, &id, &refs);
+                let _ = provider::match_sources_checked(&path, &id, &refs, &session);
+            }
+            if session.check().is_err() {
+                break;
             }
             completed += 1;
             emit(completed, true);
@@ -367,6 +370,8 @@ pub fn library_match_start(
                 std::thread::sleep(Duration::from_millis(100));
             }
         }
+        // The finished event enables Retry in the UI. Release admission first.
+        drop(session);
         emit(completed, false);
     });
     Ok(Response {

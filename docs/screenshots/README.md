@@ -134,3 +134,8 @@ Run `pnpm build && pnpm test:e2e` to refresh browser evidence and `pnpm test:des
 - `v2-selfhost-cancel.json`: separately executed private-loopback Rust assertions: 16 stalled header/body cases across both protocols and health/import, TCP EOF, scoped request cancellation, no cancelled import writes, retry and owner release. These are automated fixture results, not live-server/Windows hardware acceptance. Native desktop regression results are recorded in PROGRESS.md.
 - `v2-selfhost-cancel-native.png`: inspected original local lyrics and paused transport from this round's real Tauri/WebKitGTK regression on private Xvfb/D-Bus/PulseAudio. It records local UI/playback compatibility; HTTP cancellation is established by the separate loopback tests. Windows hardware/live-server checks remain pending.
 - Signed public NSIS discovery/download/production-signature evidence: [v0.1.27 verification](../releases/v0.1.27-verification.json). The immutable release tag points to 24c338e; the installer was verified without running it.
+
+### v0.1.28 Background matching cancellation
+
+- `v2-match-cancel.png`: inspected Chromium screenshot with simulated IPC and original synthetic metadata. The stopped 0/2 state permits retry, retains likes and the mounted paused transport, and keeps the list free of backdrop effects. The browser test also checks stale progress and two stop/retry cycles without playback commands. Network cancellation is established separately by Rust loopback tests, not this simulated UI.
+- `v2-match-cancel.json`: recorded local automated test results and limits; live servers, Windows installation and physical listening remain owner verification.

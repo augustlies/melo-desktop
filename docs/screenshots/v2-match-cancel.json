@@ -1,0 +1,67 @@
+{
+  "version": "0.1.28",
+  "scope": "Original synthetic configs on private loopback; browser UI uses explicitly simulated IPC. No live servers or owner credentials.",
+  "rustTests": [
+    "matcher_search_cancels_headers_bodies_without_late_binding_releases_slot_and_retries",
+    "matcher_deadline_includes_time_before_vault_return_and_cancelled_sessions_never_connect",
+    "cancellation_discards_late_success_and_error_without_next_query_provider_or_failure_write",
+    "cancelled_binding_and_failure_transactions_roll_back"
+  ],
+  "protocols": [
+    "OpenSubsonic",
+    "HTTP"
+  ],
+  "stalledStages": [
+    "response headers",
+    "partial JSON body"
+  ],
+  "terminalConditions": [
+    "background matching session cancellation",
+    "per-search total deadline"
+  ],
+  "stalledCases": 8,
+  "assertedCompletionBoundMs": 2000,
+  "assertions": [
+    "real TCP EOF/reset following cancellation/deadline",
+    "account cancellation does not interrupt matcher requests",
+    "slot rejects overlapping matches and admits a successful retry after completion",
+    "cancelled matches preserve all 11 metadata tables exactly",
+    "deadline exhaustion retains existing failure marking semantics",
+    "successful retry binds only canonical opaque source identity and preserves likes",
+    "generation weak owner released",
+    "expired budget before vault return / cancelled session never connects",
+    "late success/error cannot trigger another query/provider or failure write, with and without ISRC",
+    "binding/failure changes roll back when cancelled at precommit"
+  ],
+  "browser": {
+    "fullSuitePassed": 52,
+    "matcherSpecPassed": 1,
+    "starts": 2,
+    "stops": 2,
+    "playbackCommands": [],
+    "checks": [
+      "worker completion enables retry",
+      "stale progress rejected",
+      "mounted transport retained",
+      "no backdrop on scrolling content",
+      "Chinese and English controls"
+    ]
+  },
+  "validation": {
+    "rustPassed": 198,
+    "rustIgnored": 2,
+    "vitestPassed": 116,
+    "nodePassed": 2,
+    "clippyAllTargets": "passed",
+    "windowsMsvcAllTargets": "passed",
+    "linuxPackageVersion": "0.1.28"
+  },
+  "pending": [
+    "OS/keyring preemption",
+    "in-flight blocking sidecar/YTM/MusicBrainz interruption",
+    "foreground resolution cancellation IPC",
+    "full OS-vault-to-matcher integration",
+    "live server acceptance",
+    "Windows hardware/installation/physical listening"
+  ]
+}

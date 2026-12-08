@@ -269,7 +269,8 @@ pub fn query(value: &str) -> Result<&str, String> {
     }
     Ok(value)
 }
-pub fn search(config: &Config, query_text: &str) -> Result<Vec<ImportTrack>, String> {
+#[cfg(test)]
+fn search(config: &Config, query_text: &str) -> Result<Vec<ImportTrack>, String> {
     let load = requests(
         config,
         Arc::new(AtomicU64::new(0)),
@@ -321,24 +322,48 @@ pub struct Provider {
     pub app_data: PathBuf,
     pub kind: Kind,
 }
+/// Matching has its own session; account cancellation must not affect it.
+fn search_for_match(
+    config: &Config,
+    query: &str,
+    session: &crate::auth::session::Session,
+    started: std::time::Instant,
+    timeout: Duration,
+) -> Result<Vec<TrackCandidate>, String> {
+    session.check()?;
+    let (generation, expected) = session.generation();
+    let requests = requests(config, generation, expected, started, timeout)?;
+    let tracks = search_with_requests(config, query, &requests)?;
+    requests.check()?;
+    Ok(tracks
+        .into_iter()
+        .map(|t| TrackCandidate {
+            id: None,
+            title: t.title,
+            artist: Some(t.artist),
+            album: t.album,
+            duration_ms: Some(t.duration_ms),
+            webpage_url: t.source.map(|s| s.source_id),
+        })
+        .collect())
+}
 impl AudioSourceProvider for Provider {
     fn id(&self) -> &'static str {
         self.kind.id()
     }
     fn search(&self, query: &str) -> Result<Vec<TrackCandidate>, String> {
-        search(&load(&self.app_data, self.kind)?, query).map(|tracks| {
-            tracks
-                .into_iter()
-                .map(|t| TrackCandidate {
-                    id: None,
-                    title: t.title,
-                    artist: Some(t.artist),
-                    album: t.album,
-                    duration_ms: Some(t.duration_ms),
-                    webpage_url: t.source.map(|s| s.source_id),
-                })
-                .collect()
-        })
+        let slot = Arc::new(crate::auth::session::Slot::default());
+        self.search_checked(query, &slot.begin()?)
+    }
+    fn search_checked(
+        &self,
+        query: &str,
+        session: &crate::auth::session::Session,
+    ) -> Result<Vec<TrackCandidate>, String> {
+        let started = std::time::Instant::now();
+        session.check()?;
+        let config = load(&self.app_data, self.kind)?;
+        search_for_match(&config, query, session, started, Duration::from_secs(30))
     }
     fn resolve(&self, source: &Source) -> Result<ResolvedStream, String> {
         let config = load(&self.app_data, self.kind)?;

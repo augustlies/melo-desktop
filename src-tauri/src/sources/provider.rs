@@ -4,12 +4,27 @@ use super::{
     matcher::{score, Identity},
     ytdlp::{ResolvedStream, TrackCandidate},
 };
-use crate::db::library::{self, Track};
+use crate::{
+    auth::session::{Session, Slot},
+    db::library::{self, Track},
+};
 use std::{collections::HashSet, path::Path};
 
 pub trait AudioSourceProvider {
     fn id(&self) -> &'static str;
     fn search(&self, query: &str) -> Result<Vec<TrackCandidate>, String>;
+    /// Providers without interruptible I/O still fence late results. They must
+    /// not start another query or write bindings after cancellation.
+    fn search_checked(
+        &self,
+        query: &str,
+        session: &Session,
+    ) -> Result<Vec<TrackCandidate>, String> {
+        session.check()?;
+        let result = self.search(query);
+        session.check()?;
+        result
+    }
     fn resolve(&self, source: &Source) -> Result<ResolvedStream, String>;
 }
 pub struct SidecarProvider {
@@ -78,19 +93,36 @@ pub fn match_sources(
     id: &str,
     providers: &[&dyn AudioSourceProvider],
 ) -> Result<(), String> {
-    crate::recs::listenbrainz::ensure_duration(path, id)?;
+    let slot = std::sync::Arc::new(Slot::default());
+    match_sources_checked(path, id, providers, &slot.begin()?)
+}
+pub fn match_sources_checked(
+    path: &Path,
+    id: &str,
+    providers: &[&dyn AudioSourceProvider],
+    session: &Session,
+) -> Result<(), String> {
+    let check = || session.check();
+    check()?;
+    crate::recs::listenbrainz::ensure_duration_checked(path, id, &check)?;
+    check()?;
     let track = library::get(path, id)?;
     let mut found = false;
     for provider in providers {
+        check()?;
         let mut candidates = Vec::new();
         if let Some(isrc) = &track.isrc {
-            if let Ok(rows) = provider.search(isrc) {
+            if let Ok(rows) = provider.search_checked(isrc, session) {
                 candidates.extend(rows);
             }
+            check()?;
         }
-        if let Ok(rows) = provider.search(&format!("{} {}", track.artist, track.title)) {
+        if let Ok(rows) =
+            provider.search_checked(&format!("{} {}", track.artist, track.title), session)
+        {
             candidates.extend(rows);
         }
+        check()?;
         let mut ranked: Vec<_> = candidates
             .into_iter()
             .filter_map(|c| rank(&track, &c).map(|s| (s, c)))
@@ -102,15 +134,16 @@ pub fn match_sources(
                 .as_deref()
                 .and_then(|url| page_source(url).ok());
             if let Some(source) = source.filter(|s| s.provider == provider.id()) {
-                library::cache(path, id, &source, score)?;
+                library::cache_checked(path, id, &source, score, &check)?;
                 found = true;
             }
         }
     }
+    check()?;
     if found {
         Ok(())
     } else {
-        library::mark_failed(path, id)?;
+        library::mark_failed_checked(path, id, &check)?;
         Err("没有找到符合版本与时长的音源；请导入原版链接或本地文件".into())
     }
 }
@@ -221,6 +254,127 @@ mod tests {
             }
         }
     }
+    fn fixture(path: &Path, isrc: Option<String>) -> String {
+        library::persist(
+            path,
+            ImportBatch {
+                name: "original".into(),
+                platform: "csv".into(),
+                origin_id: None,
+                tracks: vec![ImportTrack {
+                    loved: false,
+                    title: "Song".into(),
+                    artist: "Artist".into(),
+                    album: None,
+                    duration_ms: 180000,
+                    isrc,
+                    source: None,
+                }],
+            },
+        )
+        .unwrap();
+        library::read(path, None).unwrap().tracks[0].id.clone()
+    }
+
+    #[test]
+    fn cancellation_discards_late_success_and_error_without_next_query_provider_or_failure_write() {
+        struct Cancels<'a> {
+            slot: &'a Slot,
+            calls: AtomicUsize,
+            fail: bool,
+        }
+        impl AudioSourceProvider for Cancels<'_> {
+            fn id(&self) -> &'static str {
+                "ytm"
+            }
+            fn search(&self, query: &str) -> Result<Vec<TrackCandidate>, String> {
+                self.calls.fetch_add(1, Ordering::SeqCst);
+                self.slot.cancel();
+                if self.fail {
+                    Err("late provider failure".into())
+                } else {
+                    Fake {
+                        provider: "ytm",
+                        fail: false,
+                        calls: AtomicUsize::new(0),
+                    }
+                    .search(query)
+                }
+            }
+            fn resolve(&self, _: &Source) -> Result<ResolvedStream, String> {
+                panic!("metadata only")
+            }
+        }
+        for isrc in [None, Some("USAAA2600001".into())] {
+            for fail in [false, true] {
+                let dir = tempfile::tempdir().unwrap();
+                let path = dir.path().join("db");
+                let id = fixture(&path, isrc.clone());
+                let before: serde_json::Value =
+                    serde_json::from_slice(&crate::db::portability::snapshot(&path).unwrap())
+                        .unwrap();
+                let slot = std::sync::Arc::new(Slot::default());
+                let session = slot.begin().unwrap();
+                let provider = Cancels {
+                    slot: &slot,
+                    calls: AtomicUsize::new(0),
+                    fail,
+                };
+                let error = match_sources_checked(&path, &id, &[&provider, &provider], &session)
+                    .unwrap_err();
+                assert!(error.contains("取消"), "{error}");
+                assert_eq!(provider.calls.load(Ordering::SeqCst), 1);
+                assert!(
+                    slot.begin().is_err(),
+                    "slot released before worker finished"
+                );
+                // A cancelled session must never even enter a provider again.
+                assert!(match_sources_checked(&path, &id, &[&provider], &session).is_err());
+                assert_eq!(provider.calls.load(Ordering::SeqCst), 1);
+                let after: serde_json::Value =
+                    serde_json::from_slice(&crate::db::portability::snapshot(&path).unwrap())
+                        .unwrap();
+                assert_eq!(before["tables"], after["tables"]);
+                drop(session);
+                let next = slot.begin().unwrap();
+                let good = Fake {
+                    provider: "ytm",
+                    fail: false,
+                    calls: AtomicUsize::new(0),
+                };
+                match_sources_checked(&path, &id, &[&good], &next).unwrap();
+                assert_eq!(library::sources(&path, &id).unwrap().len(), 1);
+            }
+        }
+    }
+
+    #[test]
+    fn cancelled_binding_and_failure_transactions_roll_back() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("db");
+        let id = fixture(&path, None);
+        let source = page_source("https://music.youtube.com/watch?v=original").unwrap();
+        for binding in [false, true] {
+            let checks = AtomicUsize::new(0);
+            let check = || {
+                if checks.fetch_add(1, Ordering::SeqCst) == 0 {
+                    Ok(())
+                } else {
+                    Err("cancel at precommit".into())
+                }
+            };
+            let result = if binding {
+                library::cache_checked(&path, &id, &source, 1.0, &check)
+            } else {
+                library::mark_failed_checked(&path, &id, &check)
+            };
+            assert_eq!(result.unwrap_err(), "cancel at precommit");
+            assert_eq!(checks.load(Ordering::SeqCst), 2);
+            assert_eq!(library::get(&path, &id).unwrap().match_status, "unmatched");
+            assert!(library::sources(&path, &id).unwrap().is_empty());
+        }
+    }
+
     #[test]
     fn lazy_match_then_forced_primary_failure_falls_back_and_records_health() {
         let dir = tempfile::tempdir().unwrap();

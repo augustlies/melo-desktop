@@ -358,10 +358,15 @@ mod tests {
 
 /// JSPF may omit duration. Fetch the canonical recording length only when a
 /// user/background matcher needs it; never guess a duration from a search hit.
-pub fn ensure_duration(path: &std::path::Path, id: &str) -> Result<(), String> {
+pub fn ensure_duration_checked(
+    path: &std::path::Path,
+    id: &str,
+    check: &dyn Fn() -> Result<(), String>,
+) -> Result<(), String> {
     use rusqlite::{params, OptionalExtension};
     use std::sync::{Mutex, OnceLock};
-    let db = crate::db::open(path)?;
+    check()?;
+    let mut db = crate::db::open(path)?;
     let recording: Option<String> = db
         .query_row(
             "SELECT recording_mbid FROM tracks WHERE id=?1 AND duration_ms=0",
@@ -385,6 +390,7 @@ pub fn ensure_duration(path: &std::path::Path, id: &str) -> Result<(), String> {
         }
     }
     let mut http = Http::new()?;
+    check()?;
     *last = Some(Instant::now());
     let value = http.json(
         http.get(&format!(
@@ -393,12 +399,15 @@ pub fn ensure_duration(path: &std::path::Path, id: &str) -> Result<(), String> {
         .query(&[("fmt", "json")]),
     )?;
     let length = recording_length(&value, &recording)?;
-    db.execute(
+    check()?;
+    let tx = db.transaction().map_err(crate::db::library::err)?;
+    tx.execute(
         "UPDATE tracks SET duration_ms=?1 WHERE id=?2 AND recording_mbid=?3 AND duration_ms=0",
         params![length as i64, id, recording],
     )
     .map_err(crate::db::library::err)?;
-    Ok(())
+    check()?;
+    tx.commit().map_err(crate::db::library::err)
 }
 fn recording_length(value: &Value, expected: &str) -> Result<u64, String> {
     if value.get("id").and_then(Value::as_str) != Some(expected) {

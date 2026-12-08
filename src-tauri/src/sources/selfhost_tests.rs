@@ -1115,3 +1115,219 @@ fn account_search_and_health_reject_redirect_targets_and_oversized_json() {
         }
     }
 }
+
+// Inject only synthetic validated configs, bypassing the OS vault. Use the same
+// request builder as Provider and the real matcher/SQLite transaction path.
+struct MatchFixture {
+    config: Config,
+    timeout: Duration,
+}
+impl AudioSourceProvider for MatchFixture {
+    fn id(&self) -> &'static str {
+        self.config.kind.id()
+    }
+    fn search(&self, _: &str) -> Result<Vec<TrackCandidate>, String> {
+        panic!("matcher must pass its session")
+    }
+    fn search_checked(
+        &self,
+        query: &str,
+        session: &crate::auth::session::Session,
+    ) -> Result<Vec<TrackCandidate>, String> {
+        search_for_match(
+            &self.config,
+            query,
+            session,
+            std::time::Instant::now(),
+            self.timeout,
+        )
+    }
+    fn resolve(&self, _: &Source) -> Result<ResolvedStream, String> {
+        panic!("matching must not resolve media")
+    }
+}
+
+#[test]
+fn matcher_search_cancels_headers_bodies_without_late_binding_releases_slot_and_retries() {
+    use crate::auth::session::Slot;
+    use std::time::Instant;
+    for kind in [Kind::Http, Kind::Opensubsonic] {
+        for partial_body in [false, true] {
+            for expire in [false, true] {
+                let directory = tempfile::tempdir().unwrap();
+                let path = directory.path().join("library.sqlite");
+                library::persist(
+                    &path,
+                    ImportBatch {
+                        name: "original fixture".into(),
+                        platform: "csv".into(),
+                        origin_id: None,
+                        tracks: vec![ImportTrack {
+                            loved: true,
+                            title: "Original Fixture".into(),
+                            artist: "Melo Test".into(),
+                            album: None,
+                            duration_ms: 2000,
+                            isrc: None,
+                            source: None,
+                        }],
+                    },
+                )
+                .unwrap();
+                let id = library::read(&path, None).unwrap().tracks[0].id.clone();
+                let before: Value =
+                    serde_json::from_slice(&db::portability::snapshot(&path).unwrap()).unwrap();
+                let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+                let base = format!("http://{}/music/", listener.local_addr().unwrap());
+                let (stalled_tx, stalled_rx) = mpsc::channel();
+                let server = thread::spawn(move || {
+                    let bytes = serde_json::to_vec(&search_document(kind, false)).unwrap();
+                    for stalled in [true, false] {
+                        let mut socket = listener.accept().unwrap().0;
+                        let request = read_request(&mut socket);
+                        if kind == Kind::Http {
+                            assert!(request.contains("x-fixture-key: synthetic-http-secret"));
+                            assert!(request.starts_with("GET /music/search?"));
+                        } else {
+                            assert!(request.starts_with("GET /music/rest/search3.view?"));
+                            assert!(request.contains("u=fixture-user&t="));
+                            assert!(!request.contains("synthetic-secret"));
+                        }
+                        if !stalled || partial_body {
+                            write!(socket, "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n", bytes.len()).unwrap();
+                            socket
+                                .write_all(if stalled { &bytes[..4] } else { &bytes })
+                                .unwrap();
+                        }
+                        if stalled {
+                            stalled_tx.send(()).unwrap();
+                            match socket.read(&mut [0; 1]) {
+                                Ok(0) => (),
+                                Err(error)
+                                    if matches!(
+                                        error.kind(),
+                                        std::io::ErrorKind::ConnectionReset
+                                            | std::io::ErrorKind::ConnectionAborted
+                                    ) => {}
+                                other => panic!("matcher retained stalled socket: {other:?}"),
+                            }
+                        }
+                    }
+                });
+                let slot = Arc::new(Slot::default());
+                let session = slot.begin().unwrap();
+                let (generation, _) = session.generation();
+                let owner = Arc::downgrade(&generation);
+                drop(generation);
+                let provider = MatchFixture {
+                    config: config(kind, &base),
+                    timeout: if expire {
+                        Duration::from_millis(500)
+                    } else {
+                        Duration::from_secs(30)
+                    },
+                };
+                let worker_path = path.clone();
+                let worker_id = id.clone();
+                let (done_tx, done_rx) = mpsc::channel();
+                let worker = thread::spawn(move || {
+                    let result = super::super::provider::match_sources_checked(
+                        &worker_path,
+                        &worker_id,
+                        &[&provider],
+                        &session,
+                    );
+                    drop(session);
+                    done_tx.send(result).unwrap();
+                });
+                stalled_rx.recv_timeout(Duration::from_secs(3)).unwrap();
+                assert!(slot.begin().is_err());
+                // Account operations have a distinct lifecycle from matching.
+                let accounts = crate::auth::session::AccountJobs::default();
+                accounts.selfhost.cancel();
+                assert!(matches!(
+                    done_rx.recv_timeout(Duration::from_millis(50)),
+                    Err(mpsc::RecvTimeoutError::Timeout)
+                ));
+                let cancelled = Instant::now();
+                if !expire {
+                    slot.cancel();
+                }
+                let error = done_rx
+                    .recv_timeout(Duration::from_secs(2))
+                    .unwrap()
+                    .unwrap_err();
+                assert!(cancelled.elapsed() < Duration::from_secs(2));
+                if !expire {
+                    assert!(error.contains("取消"), "{error}");
+                }
+                worker.join().unwrap();
+                assert!(library::sources(&path, &id).unwrap().is_empty());
+                if !expire {
+                    let after: Value =
+                        serde_json::from_slice(&db::portability::snapshot(&path).unwrap()).unwrap();
+                    assert_eq!(
+                        before["tables"], after["tables"],
+                        "cancelled match mutated metadata"
+                    );
+                } else {
+                    assert_eq!(library::get(&path, &id).unwrap().match_status, "failed");
+                }
+                let retry = slot.begin().unwrap();
+                let provider = MatchFixture {
+                    config: config(kind, &base),
+                    timeout: Duration::from_secs(3),
+                };
+                super::super::provider::match_sources_checked(&path, &id, &[&provider], &retry)
+                    .unwrap();
+                let sources = library::sources(&path, &id).unwrap();
+                assert_eq!(sources.len(), 1);
+                assert_eq!(sources[0].source.provider, kind.id());
+                assert_eq!(
+                    provider
+                        .config
+                        .track_id(&sources[0].source.source_id)
+                        .unwrap(),
+                    "fixture/id+&汉字"
+                );
+                assert!(library::get(&path, &id).unwrap().loved);
+                drop(retry);
+                drop(slot);
+                assert!(owner.upgrade().is_none(), "matcher session owner leaked");
+                server.join().unwrap();
+            }
+        }
+    }
+}
+
+#[test]
+fn matcher_deadline_includes_time_before_vault_return_and_cancelled_sessions_never_connect() {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    listener.set_nonblocking(true).unwrap();
+    for kind in [Kind::Http, Kind::Opensubsonic] {
+        let c = config(kind, &format!("http://{}/", listener.local_addr().unwrap()));
+        let slot = Arc::new(crate::auth::session::Slot::default());
+        let session = slot.begin().unwrap();
+        let error = search_for_match(
+            &c,
+            "Original",
+            &session,
+            std::time::Instant::now() - Duration::from_secs(1),
+            Duration::from_millis(10),
+        )
+        .unwrap_err();
+        assert!(error.contains("timed out"), "{error}");
+        slot.cancel();
+        assert!(search_for_match(
+            &c,
+            "Original",
+            &session,
+            std::time::Instant::now(),
+            Duration::from_secs(30)
+        )
+        .is_err());
+    }
+    assert!(
+        matches!(listener.accept(), Err(error) if error.kind() == std::io::ErrorKind::WouldBlock)
+    );
+}

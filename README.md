@@ -294,3 +294,7 @@ See [docs/UPDATES.md](docs/UPDATES.md) for release/key rotation and verification
 0.1.27 为账号页的自建音源检查/搜索导入增加取消；离开账号页也会取消。响应头、正文和入库前检查共用操作代次及30秒总时限，后台结束后才能重试；已提交的导入仍报告成功。同源鉴权、禁重定向与2 MiB JSON上限保留。系统密钥环调用仍不可抢占；真实服务器与Windows实机验证待主人完成。
 
 0.1.27 adds cancellation to self-hosted connection checks and search imports on the accounts page, including cancellation when leaving that page. HTTP headers, bodies and precommit checks share the operation generation and 30-second total deadline; retry waits for worker completion, and committed imports still report success. Same-origin authentication, disabled redirects and the 2 MiB JSON limit remain enforced. OS keyring calls remain uninterruptible; live-server and Windows hardware verification are pending.
+
+0.1.28 让曲库「停止补齐」真正取消正在等待的自托管搜索，并在原工作结束后放开重试。取消后的搜索结果不会继续绑定音源、标记失败或启动下一次搜索；已提交的有效绑定保留。其他平台/系统密钥环的当前阻塞调用仍可能等待返回，前台点播解析不在本轮取消范围内。
+
+0.1.28 connects the library's Stop matching action to pending self-hosted HTTP requests and releases retry only after the worker finishes. Late results cannot add bindings, mark a cancelled track failed or start another search; already committed bindings are retained. Other platforms and OS keyring calls can still wait for their current blocking operation. Foreground playback resolution is outside this cancellation change.
