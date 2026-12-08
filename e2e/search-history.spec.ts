@@ -118,5 +118,5 @@ test('compact English light solid history wraps long terms with accessible contr
   await expect(page.getByText('No music found. Try a shorter song title or an artist.')).toBeVisible()
   await page.getByRole('textbox', { name: 'Song, artist or link' }).fill('')
   await page.screenshot({ path: 'docs/screenshots/v2-search-history-light-solid.png', animations: 'disabled' })
-  expect(await page.locator('.content-scroll [data-glisse-backdrop]').count()).toBe(0)
+  expect(await page.locator('.content-scroll .glass').count()).toBe(0)
 })

@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test'
+import { toggleLanguage } from './settings.js'
 
 test('reload restores queue/position paused, resolves only on play, and seeks before native Play (simulated IPC)', async ({ page }) => {
   await page.addInitScript(() => {
@@ -66,11 +67,8 @@ test('memory opt-out clears saved state and persists in English, light/solid and
   await page.goto('/')
   await page.getByRole('button', { name: '下一首', exact: true }).click()
   await expect.poll(() => page.evaluate(() => localStorage.getItem('melo-playback-memory'))).not.toBeNull()
-  await page.getByRole('button', { name: '外观设置' }).click()
-  await page.getByRole('button', { name: '浅色', exact: true }).click()
-  await page.getByRole('button', { name: '就这样听', exact: true }).click()
   await expect(page.getByRole('dialog')).not.toBeVisible()
-  await page.getByRole('button', { name: 'Language / 语言' }).click()
+  await toggleLanguage(page)
   await page.emulateMedia({ reducedMotion: 'reduce' })
   await expect(page.locator('html')).toHaveAttribute('data-perf', 'low')
   await page.setViewportSize({ width: 900, height: 600 })

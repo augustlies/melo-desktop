@@ -33,3 +33,6 @@ vault.lock
 *.njsproj
 *.sln
 *.sw?
+
+# Licensed fonts are installed per machine and never committed (see public/fonts/README.md)
+public/fonts/local/

@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test'
+import { setSolid, toggleLanguage } from './settings.js'
 import { writeFileSync } from 'node:fs'
 
 test('persistent Speed Dial, HCT worker and 2000-track contained scrolling', async ({ page }) => {
@@ -75,7 +76,7 @@ test('persistent Speed Dial, HCT worker and 2000-track contained scrolling', asy
   await expect(page.getByRole('group', { name: 'Long Library 2000 - Melo Studio 19', exact: true })).toBeVisible()
   await expect(page.locator('.app-shell')).not.toHaveAttribute('data-scrolling')
   await expect(page.locator('.player-bar')).toBeInViewport()
-  expect(await page.locator('.content-scroll [data-glisse-backdrop]').count()).toBe(0)
+  expect(await page.locator('.content-scroll .glass').count()).toBe(0)
   await page.screenshot({ path: 'docs/screenshots/p2-library-2000-fixture.png' })
   await page.getByLabel('筛选曲库').fill('Long Library 0314')
   await expect(page.getByRole('group', { name: /Long Library 0314/ })).toBeVisible()
@@ -85,11 +86,11 @@ test('persistent Speed Dial, HCT worker and 2000-track contained scrolling', asy
 
 test('language selection persists and solid mode retains the palette with effects off', async ({ page }) => {
   await page.goto('/')
-  await page.getByLabel('Language / 语言').click()
+  await toggleLanguage(page)
   await expect(page.getByRole('heading', { name: 'Let music slow you down.' })).toBeVisible()
   await page.reload()
   await expect(page.getByRole('button', { name: 'Home', exact: true })).toBeVisible()
-  await page.getByRole('button', { name: 'Solid mode' }).click()
+  await setSolid(page, true)
   await expect(page.locator('.player-bar')).toHaveCSS('backdrop-filter', 'none')
   await page.screenshot({ path: 'docs/screenshots/p2-home-en-solid.png' })
   await page.getByRole('button', { name: 'Library', exact: true }).click()
@@ -101,6 +102,6 @@ test('language selection persists and solid mode retains the palette with effect
   await page.getByRole('button', { name: 'Play queue' }).click()
   await expect(page.getByRole('dialog', { name: 'Up next' })).toBeVisible()
   await page.keyboard.press('Escape')
-  await page.getByLabel('Language / 语言').click()
+  await toggleLanguage(page)
   await expect(page.getByRole('heading', { name: '音乐账号' })).toBeVisible()
 })

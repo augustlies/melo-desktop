@@ -1,10 +1,10 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="1000" height="1000" viewBox="0 0 1000 1000">
-<title>Bloom in blue — original Melo illustration</title>
-<path fill="#1936d2" d="M0 0h1000v1000H0z"/>
-<circle cx="850" cy="150" r="225" fill="#274beb"/>
-<path d="M500 1000Q440 700 530 410" fill="none" stroke="#00d69e" stroke-width="30"/>
-<path d="M500 860Q160 790 155 565q305-5 345 295M510 760q320-55 335-305-305 10-335 305" fill="#00d69e"/>
-<path d="m500 860-230-220m240 120 220-220" stroke="#09664e" stroke-width="12"/>
+<title>Bloom in green — original Melo illustration</title>
+<path fill="#1e6b3a" d="M0 0h1000v1000H0z"/>
+<circle cx="850" cy="150" r="225" fill="#2c8a4b"/>
+<path d="M500 1000Q440 700 530 410" fill="none" stroke="#b9e04a" stroke-width="30"/>
+<path d="M500 860Q160 790 155 565q305-5 345 295M510 760q320-55 335-305-305 10-335 305" fill="#b9e04a"/>
+<path d="m500 860-230-220m240 120 220-220" stroke="#0d3b1d" stroke-width="12"/>
 <g fill="#ff592f" transform="translate(515 360)"><ellipse rx="135" ry="235" transform="rotate(-60)"/><ellipse rx="135" ry="235" transform="rotate(60)"/><ellipse rx="135" ry="235"/><ellipse rx="210" ry="105" transform="translate(0 60)"/></g>
 <circle cx="515" cy="385" r="70" fill="#ffe648"/>
 </svg>

@@ -2,9 +2,9 @@
 <title>Solar coast — original Melo illustration</title>
 <path fill="#ff651b" d="M0 0h1000v1000H0z"/>
 <circle cx="710" cy="290" r="158" fill="#ffe84d"/>
-<path d="M0 490 185 310 350 450 530 220 810 510 1000 385V1000H0" fill="#6d26bc"/>
-<path d="m0 565 200-135 135 115 200-180 230 195 235-85v525H0" fill="#252cba"/>
-<path d="M0 610h1000v390H0z" fill="#005ce6"/>
-<path d="M0 650h195m80 0h180m95 0h280M80 710h230m75 0h310m110 0h195M0 785h170m90 0h300m110 0h220M95 860h280m105 0h295" stroke="#00dfd7" stroke-width="10"/>
-<path d="M0 900q170-160 345-80l185 180H0M1000 770q-190 40-270 230h270" fill="#101c56"/>
+<path d="M0 490 185 310 350 450 530 220 810 510 1000 385V1000H0" fill="#c8321b"/>
+<path d="m0 565 200-135 135 115 200-180 230 195 235-85v525H0" fill="#8f1d10"/>
+<path d="M0 610h1000v390H0z" fill="#e8541c"/>
+<path d="M0 650h195m80 0h180m95 0h280M80 710h230m75 0h310m110 0h195M0 785h170m90 0h300m110 0h220M95 860h280m105 0h295" stroke="#ffc24b" stroke-width="10"/>
+<path d="M0 900q170-160 345-80l185 180H0M1000 770q-190 40-270 230h270" fill="#3d0f07"/>
 </svg>

@@ -1,5 +1,6 @@
 /// <reference lib="dom" />
 import { expect, test, type Page } from '@playwright/test'
+import { toggleLanguage } from './settings.js'
 
 const clearFocus = (page: Page) => page.evaluate(() => (document.activeElement as HTMLElement)?.blur())
 
@@ -60,27 +61,26 @@ test('search focus, typing, composition, dialogs and persistent opt-out protect 
   await page.keyboard.press('Escape'); await clearFocus(page)
   await page.keyboard.press('Space'); await expect(page.getByRole('button', { name: '播放', exact: true })).toBeVisible()
   await page.reload(); await page.keyboard.press('q'); await expect(page.getByRole('dialog')).toHaveCount(0)
-  await page.getByRole('button', { name: '键盘快捷键', exact: true }).click()
+  // App commands (Ctrl/⌘+/ and Ctrl/⌘+,) stay available with player shortcuts off.
+  await page.keyboard.press('Control+/')
   await expect(help.getByRole('checkbox')).not.toBeChecked()
   await help.getByRole('checkbox').check(); await page.keyboard.press('Escape'); await expect(help).not.toBeVisible(); await clearFocus(page)
   await page.keyboard.press('Space'); await expect(page.getByRole('button', { name: '播放', exact: true })).toBeVisible()
 })
 
-test('help fits dark glass and compact light solid English, with Escape focus restoration', async ({ page }) => {
+test('help fits glass and compact solid English, with Escape focus restoration', async ({ page }) => {
   await page.goto('/')
-  const trigger = page.getByRole('button', { name: '键盘快捷键', exact: true })
-  await trigger.click()
+  const trigger = page.locator('.sidebar').getByRole('button', { name: '设置' })
+  await trigger.focus()
+  await page.keyboard.press('Control+/')
   const help = page.getByRole('dialog', { name: '键盘快捷键' })
   await expect(help.getByText('后退 / 前进 5 秒')).toBeVisible()
   await page.screenshot({ path: 'docs/screenshots/v2-keyboard-dark.png', animations: 'disabled' })
   await page.keyboard.press('Escape'); await expect(trigger).toBeFocused()
-  await page.getByRole('button', { name: '外观设置' }).click()
-  await page.getByRole('button', { name: '浅色', exact: true }).click()
-  await page.getByRole('button', { name: '就这样听', exact: true }).click()
-  await page.getByRole('button', { name: 'Language / 语言' }).click()
+  await toggleLanguage(page)
   await page.emulateMedia({ reducedMotion: 'reduce' })
   await page.setViewportSize({ width: 900, height: 600 })
-  await page.getByRole('button', { name: 'Keyboard shortcuts', exact: true }).click()
+  await page.keyboard.press('Control+/')
   const english = page.getByRole('dialog', { name: 'Keyboard shortcuts' })
   await expect(english).toHaveClass('solid-modal')
   await english.getByRole('checkbox', { name: 'Enable player shortcuts' }).scrollIntoViewIfNeeded()

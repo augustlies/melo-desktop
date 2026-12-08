@@ -10,7 +10,8 @@ const rows = [
   ['搜索音乐', ['Ctrl / ⌘', 'K']],
   ['打开 / 收起歌词', ['L']],
   ['播放队列', ['Q']],
-  ['键盘快捷键', ['?']],
+  ['打开设置', ['Ctrl / ⌘', ',']],
+  ['键盘快捷键', ['Ctrl / ⌘', '/']],
 ] as const
 
 export function KeyboardHelp({ solid, open, onOpenChange, enabled, onEnabledChange }: {

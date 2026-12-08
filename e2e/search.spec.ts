@@ -48,6 +48,6 @@ test('native-adapter metadata contract renders canonical search results and reco
   expect(requests[2]).toBeGreaterThan(requests[1])
   expect(calls.map(c => c.command)).not.toContain('ytdlp_resolve_audio')
   expect(calls.map(c => c.command)).not.toContain('credential_status')
-  expect(await page.locator('.content-scroll [data-glisse-backdrop]').count()).toBe(0)
+  expect(await page.locator('.content-scroll .glass').count()).toBe(0)
   await page.screenshot({ path: 'docs/screenshots/v2-search-fixture.png', animations: 'disabled' })
 })

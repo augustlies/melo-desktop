@@ -1,10 +1,94 @@
-@import url('https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Noto+Sans+SC:wght@400;500;600;700&display=swap');
+@import './fonts.css';
 @import 'tailwindcss';
 
-:root { --error:#ffaca1;--canvas:#080a09;--surface:#111513;--text:#fafcfb;--muted:#adb6b1;--faint:#8b9690;--green:#b2f4d3;--accent:var(--palette-dark,#b2f4d3);--line:#ffffff1c;--hover:#ffffff09; font-family: 'DM Sans', 'Noto Sans SC', sans-serif; color:var(--text);background:var(--canvas);font-synthesis: none; text-rendering: optimizeLegibility; font-smooth: always; font-optical-sizing: auto; font-weight: 400; }
-html[data-theme='light'] { --error:#a6241f;--canvas:#ffffff;--surface:#f4f7f5;--text:#101813;--muted:#526259;--faint:#65766b;--green:#176345;--accent:var(--palette-light,#176345);--line:#102b1b24;--hover:#102b1b08; }
+/* ───────────────────────────── Design tokens ─────────────────────────────
+   One theme: white. The interface is ink on paper; the only colour in the
+   window comes from album artwork. Glass is reserved for three surfaces that
+   float over scrolling content: playback bar, sidebar, scrolled toolbar.
+   Spacing: 4px rhythm. Radii: 8 small · 11 controls · 18 cards/panels · pill.
+   Type (macOS scale): 28/22/20 titles · 15/14/13 body · 12/11 captions.
+   Weights: 400 and 600 only.
+   ───────────────────────────────────────────────────────────────────────── */
+:root {
+  --font-serif: 'Melo Serif', Georgia, 'PingFang SC', 'Microsoft YaHei UI', 'Microsoft YaHei', 'Noto Sans CJK SC', 'Noto Sans SC', serif;
+  --font-mono: 'Melo Mono', 'SF Mono', 'Cascadia Mono', Consolas, 'PingFang SC', 'Microsoft YaHei UI', 'Noto Sans CJK SC', monospace;
+  font-family: var(--font-serif);
+  font-weight: 400;
+  font-optical-sizing: auto;
+  font-kerning: normal;
+  font-synthesis: none; text-rendering: optimizeLegibility;
+  -webkit-font-smoothing: antialiased;
+
+  --space-1: 4px; --space-2: 8px; --space-3: 12px; --space-4: 16px; --space-5: 20px; --space-6: 24px; --space-8: 32px; --space-10: 40px;
+  --radius-sm: 8px; --radius-control: 11px; --radius-card: 18px; --radius-panel: 18px; --radius-sheet: 18px;
+  --radius-art-sm: 8px;
+  --sidebar-width: 236px; --window-inset: 10px; --topbar-height: 60px; --capsule-height: 72px;
+
+  --ease: cubic-bezier(.2, .8, .2, 1);
+  --ease-in-out: cubic-bezier(.65, 0, .35, 1);
+  /* Critically-damped-ish spring (≈ stiffness 260, damping 22). */
+  --spring: linear(0, .009, .035 2.1%, .141 4.4%, .281 6.7%, .723 12.9%, .938 16.7%, 1.017 19.4%, 1.067, 1.099 24.3%, 1.108 26%, 1.103, 1.085 30.8%, 1.027 37.4%, 1.002 41%, .987 45.3%, .986 49.3%, .998 57.4%, 1.002 67.5%, 1);
+
+  /* Paper & ink */
+  --canvas: #ffffff;
+  --parchment: #f5f5f7;
+  --surface: #ffffff;
+  --surface-2: #f5f5f7;
+  --text: #1d1d1f;
+  --muted: #6e6e73;
+  --faint: #7a7a7a;
+  --line: rgb(0 0 0 / .08);
+  --line-strong: rgb(0 0 0 / .12);
+  --hover: rgb(0 0 0 / .04);
+  --fill: rgb(0 0 0 / .05);
+  --fill-hover: rgb(0 0 0 / .08);
+  --fill-lip: rgb(255 255 255 / .7);
+  --error: #b42318;
+  --accent: #1d1d1f;
+  --on-accent: #ffffff;
+  --focus: rgb(29 29 31 / .55);
+  --select: rgb(0 0 0 / .06);
+  --scrim: rgb(0 0 0 / .18);
+  --range-track: rgb(0 0 0 / .1);
+  --range-fill: #1d1d1f;
+
+  /* Glass — white frost with a curved specular arc.
+     backdrop: blur(22px) saturate(180%) → optional faint lens
+     body:     parchment-white tint, a domed highlight from the top edge
+     rim:      angle-lit 1px ring (bright arc on top, faint return on the bottom)
+     depth:    bottom inner reflection + one soft lift shadow */
+  --glass-top: rgb(255 255 255 / .72);
+  --glass-tint: rgb(248 248 249 / .6);
+  --glass-bottom: rgb(236 236 238 / .66);
+  --glass-blur: 22px;
+  --glass-saturate: 1.8;
+  --glass-arc: rgb(255 255 255 / .7);
+  --glass-lip: rgb(255 255 255 / 1);
+  --glass-bounce: rgb(255 255 255 / .75);
+  --glass-shade: rgb(0 0 0 / .08);
+  --glass-outline: rgb(0 0 0 / .09);
+  --glass-lift: 0 1px 2px rgb(0 0 0 / .05), 0 10px 28px -10px rgb(0 0 0 / .16);
+  --rim-hot: rgb(255 255 255 / 1);
+  --rim-cool: rgb(255 255 255 / .55);
+  --rim-shade: rgb(0 0 0 / .045);
+  --rim-return: rgb(255 255 255 / .9);
+  --play-fill: #1d1d1f;
+  --play-fill-hover: #000000;
+  --play-ink: #ffffff;
+
+  color: var(--text);
+  background: var(--canvas);
+  color-scheme: light;
+}
+
+/* Numbers, durations and shortcuts: mono with tabular figures. */
+.num, kbd, time, output, .track-time, .timeline span, [role='timer'] {
+  font-family: var(--font-mono); font-variant-numeric: tabular-nums;
+}
+
 * { box-sizing: border-box; }
-body { margin: 0; min-width: 900px; min-height: 100vh; }
+body { margin: 0; min-width: 900px; min-height: 100vh; overflow: hidden; }
 button { font: inherit; color: inherit; cursor: pointer; }
-button:focus-visible { outline: 2px solid #c6e3ce; outline-offset: 3px; }
-::selection { color: #142019; background: #b4d4c0; }
+input, textarea, select { font: inherit; }
+:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+::selection { color: var(--on-accent); background: var(--accent); }

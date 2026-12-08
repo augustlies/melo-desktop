@@ -1,4 +1,3 @@
-import { Button } from 'glisse'
 import type { ReactNode } from 'react'
 
 type GlassPlayButtonProps = {
@@ -10,19 +9,9 @@ type GlassPlayButtonProps = {
   loading?: boolean
 }
 
-/** Small-area glass control; keep glisse away from scrolling/library content. */
+/** The primary transport action: the one ink-filled object in the bar. */
 export function GlassPlayButton({ label, onClick, children, solid = false, disabled = false, loading = false }: GlassPlayButtonProps) {
-  if (solid) return <button className="play-button solid-play-button" disabled={disabled || loading} aria-busy={loading} aria-label={label} onClick={onClick}>{children}</button>
-  return (
-    <Button
-      aria-label={label}
-      disabled={disabled}
-      loading={loading}
-      className="play-button glass-play-button"
-      onClick={onClick}
-      size="sm"
-      variant="glass"
-      icon={children}
-    />
-  )
+  return <button className={`play-button ${solid ? 'solid-play-button' : 'glass-play-button'}`} disabled={disabled || loading} aria-busy={loading} aria-label={label} onClick={onClick}>
+    {loading ? <span className="play-spinner" aria-hidden="true" /> : children}
+  </button>
 }

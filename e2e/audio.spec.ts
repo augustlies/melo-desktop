@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test'
+import { toggleLanguage } from './settings.js'
 
 test('audio normalization preference persists with accessible Chinese and English controls', async ({ page }) => {
   await page.goto('/')
@@ -13,7 +14,7 @@ test('audio normalization preference persists with accessible Chinese and Englis
   await page.getByRole('button', { name: '音频设置', exact: true }).click()
   await expect(dialog.getByRole('button', { name: '关闭响度均衡', exact: true })).toHaveAttribute('aria-pressed', 'true')
   await page.keyboard.press('Escape')
-  await page.getByRole('button', { name: 'Language / 语言' }).click()
+  await toggleLanguage(page)
   await page.getByRole('button', { name: 'Audio settings', exact: true }).click()
   await expect(page.getByRole('dialog', { name: 'Audio settings' })).toBeVisible()
   await page.getByRole('button', { name: 'Track loudness normalization', exact: true }).click()
@@ -45,10 +46,7 @@ test('volume and mute share state between capsule and settings, survive reload, 
   await expect.poll(() => page.evaluate(() => JSON.parse(localStorage.getItem('melo-volume') || '{}'))).toEqual({ level: 42, muted: false, lastAudible: 42 })
   await page.screenshot({ path: 'docs/screenshots/v2-volume-dark.png', animations: 'disabled' })
   await page.keyboard.press('Escape')
-  await page.getByRole('button', { name: '外观设置' }).click()
-  await page.getByRole('button', { name: '浅色', exact: true }).click()
-  await page.getByRole('button', { name: '就这样听', exact: true }).click()
-  await page.getByRole('button', { name: 'Language / 语言' }).click()
+  await toggleLanguage(page)
   await page.getByRole('button', { name: 'Audio settings', exact: true }).click()
   await expect(page.getByRole('slider', { name: 'Output volume' })).toHaveValue('42')
   await page.screenshot({ path: 'docs/screenshots/v2-volume-light.png', animations: 'disabled' })

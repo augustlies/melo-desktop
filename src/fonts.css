@@ -1,0 +1,23 @@
+/* Anthropic Serif / Mono are licensed per machine and never committed.
+   Resolution order: an installed copy (local()), then a git-ignored copy in
+   public/fonts/local/, then the fallback stacks in index.css.
+   See public/fonts/README.md. */
+@font-face {
+  font-family: 'Melo Serif';
+  src: local('Anthropic Serif Web Text Light'), local('AnthropicSerifWebWeb-TextLight'),
+    url('/fonts/local/AnthropicSerif-Regular.ttf') format('truetype');
+  /* Variable font: the name table says "Light" (its default instance), the
+     wght axis covers 300–800. Declaring the range lets 400/600 use real
+     masters instead of synthesised bold. */
+  font-weight: 300 800;
+  font-style: normal;
+  font-display: swap;
+}
+@font-face {
+  font-family: 'Melo Mono';
+  src: local('Anthropic Mono Web'), local('AnthropicMonoWebWeb-Regular'),
+    url('/fonts/local/AnthropicMono-Regular.ttf') format('truetype');
+  font-weight: 300 800;
+  font-style: normal;
+  font-display: swap;
+}

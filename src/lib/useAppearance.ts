@@ -4,10 +4,6 @@ const storageKey = 'melo.appearance'
 const reducedEffectsQuery = '(prefers-reduced-motion: reduce), (prefers-reduced-transparency: reduce)'
 
 export function useAppearance() {
-  const [colorTheme, setColorTheme] = useState<'dark' | 'light'>(() => {
-    try { return localStorage.getItem('melo.colorTheme') === 'light' ? 'light' : 'dark' }
-    catch { return 'dark' }
-  })
   const [mode, setMode] = useState<'glass' | 'solid'>(() => {
     try {
       return localStorage.getItem(storageKey) === 'solid' ? 'solid' : 'glass'
@@ -31,16 +27,12 @@ export function useAppearance() {
     return () => { delete document.documentElement.dataset.perf }
   }, [solid])
 
+  // Melo has one theme: white. The attribute stays for stylesheet hooks.
   useEffect(() => {
-    document.documentElement.dataset.theme = colorTheme
-    document.documentElement.style.colorScheme = colorTheme
-    return () => { delete document.documentElement.dataset.theme; document.documentElement.style.removeProperty('color-scheme') }
-  }, [colorTheme])
-
-  function selectColorTheme(theme: 'dark' | 'light') {
-    setColorTheme(theme)
-    try { localStorage.setItem('melo.colorTheme', theme) } catch { /* Keep the in-memory choice. */ }
-  }
+    document.documentElement.dataset.theme = 'light'
+    document.documentElement.style.colorScheme = 'light'
+    try { localStorage.removeItem('melo.colorTheme') } catch { /* Nothing to clean up. */ }
+  }, [])
 
   function toggleAppearance() {
     const next = mode === 'solid' ? 'glass' : 'solid'
@@ -52,5 +44,5 @@ export function useAppearance() {
     }
   }
 
-  return { solid, reducedEffects, toggleAppearance, colorTheme, selectColorTheme }
+  return { solid, reducedEffects, toggleAppearance }
 }

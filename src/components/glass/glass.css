@@ -1,73 +1,172 @@
-/* Glisse supplies the SVG lens, RGB dispersion and specular rim. Keep tint
-   nearly clear: artwork retains its color instead of receiving a gray wash.
-   WebKitGTK uses the same small surfaces with blur/saturation/rim fallback. */
-.app-shell, .melo-modal {
-  --lg-glass: rgb(212 255 234 / .035);
-  --lg-glass-clear: rgb(212 255 234 / .025);
-  --lg-glass-active: rgb(212 255 234 / .09);
-  --lg-glass-clear-active: rgb(212 255 234 / .09);
-  --lg-edge: rgb(245 255 250 / .32);
-  --lg-drop: rgb(0 0 0 / .18);
-  --lg-glass-bend: 1.5;
-  --lg-glass-dispersion: .7;
-  --lg-rim-shine: .8;
-  --lg-foreground: var(--text);
-  --lg-saturate: 1.75;
-  --lg-fill: var(--accent);
+/* ───────────────────────── Liquid Glass material ─────────────────────────
+   Layers, back to front:
+   1. backdrop: blur → saturation/brightness → refraction lens (--lens, Chromium only)
+   2. tint + top sheen (background-image, below the label)
+   3. inner light: inset shadows (top lip, bottom bounce, soft inner glow)
+   4. angle-lit specular rim (::before, a 1px masked ring)
+   5. drop shadow that lifts the surface off the content layer
+   Finishes: clear (small controls, selection) and regular (capsule, sheets, sidebar).
+   ───────────────────────────────────────────────────────────────────────── */
+
+:where(.glass) { position: relative; }
+.glass {
+  isolation: isolate;
+  color: var(--text);
+  /* Body: frost tint, shaded slightly darker towards the bottom (a convex slab),
+     with a domed arc of light along the top edge. */
+  background:
+    radial-gradient(90% 70% at 50% -22%, var(--glass-arc) 0%, rgb(255 255 255 / 0) 100%),
+    linear-gradient(180deg, var(--glass-top) 0%, var(--glass-tint) 55%, var(--glass-bottom) 100%);
+  -webkit-backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-saturate));
+  backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-saturate)) var(--lens,);
+  /* Chromium drops filter functions that follow an SVG url(), so the lens goes last. */
+  box-shadow:
+    inset 0 1px 0 var(--glass-lip),
+    inset 0 -1px 0 var(--glass-bounce),
+    inset 0 -14px 22px -18px var(--glass-shade),
+    0 0 0 .5px var(--glass-outline),
+    var(--glass-lift);
+  transition: transform 520ms var(--spring), box-shadow 240ms var(--ease), background-color 240ms var(--ease), opacity 240ms var(--ease);
 }
-.app-shell[data-theme='light'], html[data-theme='light'] .melo-modal {
-  --lg-glass: rgb(255 255 255 / .16);
-  --lg-glass-clear: rgb(255 255 255 / .1);
-  --lg-edge: rgb(255 255 255 / .75);
-  --lg-drop: rgb(18 55 35 / .1);
+/* Angle-lit rim: a ring brightest along the top arc, fading down the sides
+   and returning as a faint reflection on the bottom edge. */
+.glass::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  border-radius: inherit;
+  padding: 1.25px;
+  pointer-events: none;
+  background:
+    radial-gradient(60% 90% at 50% 0%, var(--rim-hot) 0%, rgb(255 255 255 / 0) 100%),
+    linear-gradient(180deg, var(--rim-cool) 0%, var(--rim-shade) 50%, var(--rim-shade) 75%, var(--rim-return) 100%);
+  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+  -webkit-mask-composite: xor;
+  mask: linear-gradient(#000 0 0) content-box exclude, linear-gradient(#000 0 0);
 }
-.melo-glass { --lg-blur: 3px; --lg-gain: 1.08; }
-.melo-glass[data-variant='regular'] { --lg-blur: 10px; }
-.player-bar.melo-glass {
-  --lg-glass-clear: color-mix(in srgb,var(--palette-dark,#b2f4d3) 3%,transparent);
-  --lg-glass-bend: 1.65;
-  --lg-glass-dispersion: .8;
-  --lg-rim-shine: .9;
-  --lg-blur: 3px;
-  --lg-saturate: 1.8;
-  border: 0;
-  box-shadow: 0 12px 32px #0003,inset 0 1px 0 #f1fff838,inset 0 -1px 0 #d2f9ff1c;
+
+/* ── Control-layer buttons ── */
+.glass-button {
+  display: inline-flex; align-items: center; justify-content: center; gap: 7px;
+  height: 34px; padding: 0 14px;
+  border: 0; border-radius: 999px;
+  font-size: 13px; font-weight: 400;
+  white-space: nowrap;
 }
-.player-bar.melo-glass:before {content:'';position:absolute;inset:0;border-radius:inherit;padding:1px;pointer-events:none;background:linear-gradient(135deg,#effff680 0%,#effff610 19%,transparent 42%,#f4ffef20 71%,#daefff80 100%);mask:linear-gradient(#fff 0 0) content-box,linear-gradient(#fff 0 0);mask-composite:exclude;-webkit-mask-composite:xor;}
-.melo-glass-action {--lg-blur:3px;--lg-rim-shine:.7;}
-.glass-play-button {--lg-glass:color-mix(in srgb,var(--accent) 14%,transparent);--lg-foreground:var(--text);}
-.solid-surface {background:var(--surface);border:1px solid var(--line);}
-.cover-play.solid-surface {background:#151d19;color:#fff;}
-.solid-action {display:inline-flex;align-items:center;justify-content:center;gap:7px;height:28px;padding:0 12px;border:1px solid var(--line);border-radius:14px;background:var(--surface);color:var(--text);font-size:12px;}
-.nav-item {position:relative;isolation:isolate;}
-.nav-content {display:flex;align-items:center;gap:13px;position:relative;}
-.nav-item .nav-lens {position:absolute;inset:0;z-index:-1;border-radius:20px;--lg-glass-clear:rgb(115 245 181 / .065);--lg-blur:3px;--lg-glass-bend:1.2;--lg-glass-dispersion:.35;}
-.nav-item.selected {background:transparent;}
-.melo-modal {--lg-surface:rgb(10 18 14 / .88);--lg-surface-edge:#e0fff02e;--lg-field-glass:rgb(174 245 210 / .05);--lg-glass-bend:1.2;--lg-glass-dispersion:.5;--lg-modal-radius:26px;color:var(--text);}
-html[data-theme='light'] .melo-modal {--lg-surface:rgb(255 255 255 / .91);--lg-surface-edge:#133c2329;}
-.melo-modal::backdrop {background:#02080540;}
-.melo-modal .lg-modal-card {border:1px solid var(--line);}
-.melo-modal .lg-modal-bar .lg-sheet-title {font-size:20px;font-weight:500;line-height:26px;}
-.melo-modal .lg-modal-bar {min-height:62px;padding-inline:20px;}
-.melo-modal .lg-modal-card .lg-modal-body {padding-top:80px;}
-.modal-intro {color:var(--muted);font-size:13px;line-height:1.8;}
-.queue-list {display:grid;gap:8px;margin-top:20px;}
-.queue-track {display:flex;align-items:center;gap:13px;padding:10px;border:0;border-bottom:1px solid var(--line);border-radius:0;background:transparent;color:var(--text);text-align:left;}
-.queue-track:hover {background:var(--hover);}
-.queue-track .cover {width:44px;height:44px;border-radius:9px;}
-.queue-track>span:nth-child(2) {display:grid;gap:5px;flex:1;}
-.queue-track small {color:var(--muted);font-size:11px;}
-.queue-track svg {color:var(--accent);}
-.material-options {display:flex;gap:10px;margin-top:20px;}
-.theme-options {display:flex;gap:8px;margin:18px 0;}
-.theme-options button {border:1px solid var(--line);border-radius:20px;padding:8px 22px;background:var(--surface);color:var(--muted);font-size:13px;}
-.theme-options button[aria-pressed='true'] {background:var(--accent);color:var(--canvas);border-color:transparent;}
-.solid-modal {margin:auto;width:min(520px,calc(100% - 40px));max-height:calc(100vh - 64px);box-sizing:border-box;padding:24px;border:1px solid var(--line);border-radius:26px;background:var(--surface);color:var(--text);overflow:auto;}
-.solid-modal::backdrop {background:#02080580;}
-.solid-modal-heading {display:flex;align-items:center;justify-content:space-between;gap:20px;margin-bottom:20px;}
-.solid-modal-heading h2 {font-size:20px;font-weight:500;margin:0;}
-.solid-modal-heading>button {display:grid;place-items:center;width:28px;height:28px;border-radius:50%;border:1px solid var(--line);background:var(--surface);color:var(--text);}
-html[data-perf='low'] .melo-glass,html[data-perf='low'] .lg-glass {backdrop-filter:none!important;-webkit-backdrop-filter:none!important;}
-/* Scrolling temporarily uses frost; the independent idle clock restores optics. */
-.app-shell[data-scrolling] :is(.melo-glass,.melo-glass-action,.glass-play-button) {--lg-filter:saturate(1.75)!important;}
-.app-shell[data-scrolling] .artwork-atmosphere {animation-play-state:paused;}
+.glass-button.icon-only { width: 34px; padding: 0; }
+.glass-button svg { width: 16px; height: 16px; flex-shrink: 0; }
+.glass-button:hover:enabled { --glass-tint: rgb(255 255 255 / .85); }
+.glass-button:active:enabled { transform: scale(.95); transition-duration: 120ms; }
+.glass-button:disabled { opacity: .45; cursor: default; }
+
+/* ── Content-layer action (no backdrop work over scrolling content) ── */
+.tinted-action, .solid-action {
+  display: inline-flex; align-items: center; justify-content: center; gap: 7px;
+  height: 32px; padding: 0 15px;
+  border: 0; border-radius: 999px;
+  background: var(--surface);
+  box-shadow: inset 0 0 0 1px var(--line-strong);
+  color: var(--text);
+  font-size: 13px; font-weight: 400; white-space: nowrap;
+  transition: background-color 160ms var(--ease), transform 320ms var(--spring);
+}
+.tinted-action.icon-only, .solid-action.icon-only { width: 32px; padding: 0; }
+.tinted-action svg, .solid-action svg { width: 15px; height: 15px; flex-shrink: 0; }
+.tinted-action:hover:enabled, .solid-action:hover:enabled { background: var(--parchment); }
+.tinted-action:active:enabled, .solid-action:active:enabled { transform: scale(.95); transition-duration: 100ms; }
+.tinted-action:disabled, .solid-action:disabled { opacity: .4; cursor: default; }
+.tinted-action[aria-pressed='true'], .solid-action[aria-pressed='true'] { background: var(--text); color: var(--on-accent); box-shadow: none; }
+
+/* ── Play button: the one ink-filled object in the bar ── */
+.play-button {
+  display: grid; place-items: center; flex-shrink: 0; border: 0; padding: 0; width: 40px; height: 40px; border-radius: 50%;
+  background: var(--play-fill); color: var(--play-ink);
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / .18), 0 4px 12px -4px rgb(0 0 0 / .35);
+  transition: transform 320ms var(--spring), background-color 160ms var(--ease);
+}
+.play-button svg { width: 16px; height: 16px; }
+.play-button:hover:enabled { background: var(--play-fill-hover); }
+.play-button:active:enabled { transform: scale(.92); transition-duration: 100ms; }
+.play-button:disabled { opacity: .45; cursor: default; }
+.solid-play-button { box-shadow: none; }
+.play-spinner { width: 15px; height: 15px; border-radius: 50%; border: 2px solid currentColor; border-right-color: transparent; animation: spin 800ms linear infinite; }
+@keyframes spin { to { transform: rotate(360deg); } }
+
+/* ── Navigation selection ── */
+.nav-item { position: relative; isolation: isolate; }
+.nav-content { position: relative; display: flex; align-items: center; gap: 11px; min-width: 0; }
+.nav-pill {
+  position: absolute; inset: 0; z-index: -1; border-radius: var(--radius-control);
+  background: var(--select);
+  animation: pill-in 360ms var(--spring);
+}
+@keyframes pill-in { from { transform: scale(.95); opacity: .4; } }
+
+/* ── Range (volume, timeline share the look) ── */
+.melo-range, .solid-slider {
+  --track: var(--range-track);
+  appearance: none; -webkit-appearance: none;
+  width: 100%; min-width: 0; height: 18px; margin: 0;
+  background: transparent; cursor: pointer;
+}
+.melo-range::-webkit-slider-runnable-track, .solid-slider::-webkit-slider-runnable-track {
+  height: 4px; border-radius: 4px;
+  background: linear-gradient(to right, var(--range-fill) var(--progress, 0%), var(--track) var(--progress, 0%));
+}
+.melo-range::-moz-range-track, .solid-slider::-moz-range-track { height: 4px; border-radius: 4px; background: var(--track); }
+.melo-range::-moz-range-progress, .solid-slider::-moz-range-progress { height: 4px; border-radius: 4px; background: var(--range-fill); }
+.melo-range::-webkit-slider-thumb, .solid-slider::-webkit-slider-thumb {
+  -webkit-appearance: none; appearance: none;
+  width: 12px; height: 12px; margin-top: -4px; border-radius: 50%;
+  background: #fff; box-shadow: 0 0 0 .5px rgb(0 0 0 / .2), 0 1px 3px rgb(0 0 0 / .25);
+  transform: scale(0); transition: transform 380ms var(--spring);
+}
+.melo-range::-moz-range-thumb, .solid-slider::-moz-range-thumb { width: 12px; height: 12px; border: 0; border-radius: 50%; background: #fff; }
+.melo-range:is(:hover, :focus-visible, :active)::-webkit-slider-thumb, .solid-slider:is(:hover, :focus-visible, :active)::-webkit-slider-thumb { transform: scale(1); }
+.melo-range:focus-visible { outline: none; }
+.melo-range:focus-visible::-webkit-slider-runnable-track { box-shadow: 0 0 0 2px var(--focus); }
+.melo-range:disabled { opacity: .4; cursor: default; }
+
+/* ── Sheets (modal dialogs): opaque white paper, never glass ── */
+:is(.solid-modal, .glass-modal) {
+  margin: auto; padding: 0; border: 0; background: transparent; color: var(--text);
+  width: min(560px, calc(100vw - 48px)); max-height: calc(100vh - 72px);
+  overflow: visible; border-radius: var(--radius-sheet);
+}
+:is(.solid-modal, .glass-modal)[open] { animation: sheet-in 380ms var(--spring); }
+:is(.solid-modal, .glass-modal)::backdrop { background: var(--scrim); animation: fade-in 200ms var(--ease); }
+.sheet-body {
+  display: flex; flex-direction: column;
+  max-height: calc(100vh - 72px); border-radius: var(--radius-sheet); overflow: hidden;
+  background: var(--surface);
+  box-shadow: 0 0 0 .5px var(--line-strong), 0 24px 60px -20px rgb(0 0 0 / .28), 0 4px 14px -6px rgb(0 0 0 / .08);
+}
+.sheet-heading { display: flex; align-items: center; justify-content: space-between; gap: 20px; padding: 20px 20px 4px 24px; }
+.sheet-heading h2 { margin: 0; font-size: 20px; font-weight: 600; letter-spacing: -.01em; }
+.sheet-close {
+  display: grid; place-items: center; width: 28px; height: 28px; border: 0; border-radius: 50%;
+  background: var(--fill); color: var(--muted); transition: background-color 160ms var(--ease), transform 320ms var(--spring);
+}
+.sheet-close:hover { background: var(--fill-hover); color: var(--text); }
+.sheet-close:active { transform: scale(.95); }
+.sheet-content { padding: 4px 24px 24px; overflow: auto; overscroll-behavior: contain; scrollbar-width: thin; }
+@keyframes sheet-in { from { opacity: 0; transform: translateY(10px) scale(.98); } }
+@keyframes fade-in { from { opacity: 0; } }
+
+/* While content scrolls, the lens pauses (blur + saturation stay); the idle
+   clock in useScrollingEffects restores refraction ~150 ms after scrolling. */
+.app-shell[data-scrolling] .glass { --lens: blur(0px) !important; }
+
+/* ── Solid / reduced effects ── */
+.solid-surface { background: var(--surface); box-shadow: 0 0 0 .5px var(--line-strong), 0 1px 2px rgb(0 0 0 / .04); }
+html[data-perf='low'] .glass {
+  -webkit-backdrop-filter: none !important; backdrop-filter: none !important;
+  background: var(--surface);
+}
+@media (prefers-reduced-transparency: reduce) {
+  .glass { -webkit-backdrop-filter: none; backdrop-filter: none; background: var(--surface); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .glass, :is(.solid-modal, .glass-modal)[open], :is(.solid-modal, .glass-modal)::backdrop, .nav-pill { animation: none !important; transition: none !important; }
+}

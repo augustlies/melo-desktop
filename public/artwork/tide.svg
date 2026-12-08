@@ -1,10 +1,10 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="1000" height="1000" viewBox="0 0 1000 1000">
-<title>High tide — original Melo illustration</title>
-<path fill="#00bec9" d="M0 0h1000v1000H0z"/>
-<circle cx="700" cy="220" r="138" fill="#eeff6a"/>
-<path d="M-100 560q300-260 570-85t650-15v540H-100" fill="#0078e5"/>
-<path d="M-100 685q300-260 570-85t650-15v415H-100" fill="#1748dc"/>
-<path d="M-100 820q300-260 570-85t650-15v280H-100" fill="#142c98"/>
-<g fill="none" stroke="#74ffef" stroke-width="9"><path d="M-100 540q300-260 570-85t650-15M-100 665q300-260 570-85t650-15M-100 800q300-260 570-85t650-15"/></g>
-<path d="M0 945q250-145 500-55t500-40v150H0" fill="#081b58"/>
+<title>Desert tide — original Melo illustration</title>
+<path fill="#f39a1e" d="M0 0h1000v1000H0z"/>
+<circle cx="700" cy="220" r="138" fill="#fff3b0"/>
+<path d="M-100 560q300-260 570-85t650-15v540H-100" fill="#e5641a"/>
+<path d="M-100 685q300-260 570-85t650-15v415H-100" fill="#c1401a"/>
+<path d="M-100 820q300-260 570-85t650-15v280H-100" fill="#8a2410"/>
+<g fill="none" stroke="#ffd36e" stroke-width="9"><path d="M-100 540q300-260 570-85t650-15M-100 665q300-260 570-85t650-15M-100 800q300-260 570-85t650-15"/></g>
+<path d="M0 945q250-145 500-55t500-40v150H0" fill="#43110a"/>
 </svg>

@@ -1,4 +1,12 @@
 export const translations: Record<string, string> = {
+  '打开设置': 'Open settings',
+  '设置': 'Settings',
+  '外观': 'Appearance',
+  '语言': 'Language',
+  '完成': 'Done',
+  '查看全部': 'Show all',
+  '材质': 'Material',
+  '外观与更新': 'Appearance & updates',
   '最近搜索': 'Recent searches',
   '记住搜索': 'Remember searches',
   '清空历史': 'Clear history',

@@ -1,58 +1,80 @@
 import { useLanguage } from '../../lib/useLanguage'
-import { Button, Glass, Modal, Slider } from 'glisse'
-import { useEffect, useRef } from 'react'
+import { useEffect, useRef, type ButtonHTMLAttributes, type CSSProperties, type HTMLAttributes, type ReactNode } from 'react'
 import { X } from 'lucide-react'
-import type { ButtonHTMLAttributes, CSSProperties, HTMLAttributes, ReactNode } from 'react'
+import { useLens } from './useLens'
+import type { LensOptions } from './lens'
 import './glass.css'
 
-/** The scrolling library never owns an optical filter. Only these small,
- * stationary surfaces and transient controls instantiate Glisse's lenses. */
-export function GlassSurface({ solid = false, finish = 'clear', children, className = '', ...props }:
-  HTMLAttributes<HTMLDivElement> & { solid?: boolean; finish?: 'clear' | 'frost'; children: ReactNode }) {
+/**
+ * Melo's material system.
+ *  - Content layer (artwork, lists, text, dialogs): opaque paper, never refracted.
+ *  - Glass layer: only the playback bar, the sidebar and the scrolled toolbar.
+ *    White frost with a domed specular arc and an angle-lit rim; the edge lens
+ *    is deliberately faint (no colour fringe) and only reads when artwork
+ *    passes beneath.
+ */
+export const LENS = {
+  capsule: { bezel: 22, strength: 16, dispersion: 0 },
+  panel: { bezel: 16, strength: 9, dispersion: 0 },
+  control: { bezel: 12, strength: 8, dispersion: 0 },
+  pill: { bezel: 10, strength: 6, dispersion: 0 },
+  sheet: { bezel: 18, strength: 10, dispersion: 0 },
+} satisfies Record<string, LensOptions>
+
+type Finish = 'clear' | 'regular'
+
+export function GlassSurface({ solid = false, finish = 'clear', lens = 'panel', children, className = '', ...props }:
+  HTMLAttributes<HTMLDivElement> & { solid?: boolean; finish?: Finish; lens?: keyof typeof LENS; children?: ReactNode }) {
+  const ref = useLens<HTMLDivElement>(LENS[lens], !solid)
   if (solid) return <div {...props} className={`solid-surface ${className}`}>{children}</div>
-  return <Glass {...props} variant={finish === 'frost' ? 'regular' : 'clear'} className={`melo-glass ${className}`}>{children}</Glass>
+  return <div {...props} ref={ref} data-finish={finish} className={`glass ${className}`}>{children}</div>
 }
 
-export function GlassAction({ solid = false, icon, children, className = '', ...props }:
-  ButtonHTMLAttributes<HTMLButtonElement> & { solid?: boolean; icon?: ReactNode }) {
-  if (solid) return <button {...props} className={`solid-action ${className}`}>{icon}{children}</button>
-  return <Button {...props} size="sm" icon={icon} className={`melo-glass-action ${className}`}>{children}</Button>
+/**
+ * A button. `floating` puts it on the control layer (toolbar, overlays) as real
+ * glass; otherwise it is a tinted content-layer button.
+ */
+export function GlassAction({ solid = false, floating = false, icon, children, className = '', ...props }:
+  ButtonHTMLAttributes<HTMLButtonElement> & { solid?: boolean; floating?: boolean; icon?: ReactNode }) {
+  const lensRef = useLens<HTMLButtonElement>(LENS.control, floating && !solid)
+  const iconOnly = !children
+  const shape = iconOnly ? ' icon-only' : ''
+  if (solid) return <button {...props} className={`solid-action${shape} ${className}`}>{icon}{children}</button>
+  if (floating) return <button {...props} ref={lensRef} className={`glass glass-button${shape} ${className}`}>{icon}{children}</button>
+  return <button {...props} className={`tinted-action${shape} ${className}`}>{icon}{children}</button>
 }
 
 export function GlassSlider({ solid, label, value, onValueChange }: { solid: boolean; label: string; value: number; onValueChange: (value: number) => void }) {
-  if (solid) return <input className="solid-slider" aria-label={label} type="range" min={0} max={100} step={1} value={value} onChange={event => onValueChange(Number(event.target.value))} />
-  return <Slider aria-label={label} min={0} max={100} step={1} value={value} onValueChange={onValueChange} />
+  return <input className={solid ? 'solid-slider' : 'melo-range'} aria-label={label} type="range" min={0} max={100} step={1} value={value}
+    style={{ '--progress': `${value}%` } as CSSProperties} onChange={event => onValueChange(Number(event.target.value))} />
 }
 
-export function GlassNavItem({ solid, selected, children, ...props }:
+export function GlassNavItem({ solid, selected, children, className = '', ...props }:
   ButtonHTMLAttributes<HTMLButtonElement> & { solid: boolean; selected: boolean }) {
-  return <button {...props} aria-current={selected ? 'page' : undefined} className={`nav-item ${selected ? 'selected' : ''}`}>
-    {selected && <GlassSurface aria-hidden="true" solid={solid} className="nav-lens"><span /></GlassSurface>}
+  return <button {...props} aria-current={selected ? 'page' : undefined} className={`nav-item ${selected ? 'selected' : ''} ${className}`}>
+    {selected && <span aria-hidden="true" data-solid={solid || undefined} className="nav-pill" />}
     <span className="nav-content">{children}</span>
   </button>
 }
 
+/** Modal sheet on the native top layer: built-in focus trap, Escape and focus restore. */
 export function GlassModal({ solid, open, onOpenChange, title, children }:
   { solid: boolean; open: boolean; onOpenChange: (open: boolean) => void; title: string; children: ReactNode }) {
-  if (solid) return <SolidModal open={open} onOpenChange={onOpenChange} title={title}>{children}</SolidModal>
-  // Glisse owns the dialog's focus trap, top layer, Escape and focus restore.
-  return <Modal open={open} onOpenChange={onOpenChange} title={title} className="melo-modal" style={{ '--lg-blur': '10px' } as CSSProperties}>
-    {children}
-  </Modal>
-}
-
-function SolidModal({ open, onOpenChange, title, children }: { open: boolean; onOpenChange: (open: boolean) => void; title: string; children: ReactNode }) {
   const { t } = useLanguage()
   const ref = useRef<HTMLDialogElement>(null)
   useEffect(() => {
     const dialog = ref.current
     if (!dialog) return
-    if (open && !dialog.open) dialog.showModal()
+    if (open && !dialog.open) dialog.showModal?.()
     else if (!open && dialog.open) dialog.close()
     return () => { if (dialog.open) dialog.close() }
   }, [open])
-  return <dialog ref={ref} aria-label={title} className="solid-modal" onCancel={event => { event.preventDefault(); onOpenChange(false) }}>
-    <div className="solid-modal-heading"><h2>{title}</h2><button aria-label={t("关闭")} onClick={() => onOpenChange(false)}><X size={19} /></button></div>
-    {children}
+  return <dialog ref={ref} aria-label={title} className={solid ? 'solid-modal' : 'glass-modal'}
+    onCancel={event => { event.preventDefault(); onOpenChange(false) }}
+    onClick={event => { if (event.target === event.currentTarget) onOpenChange(false) }}>
+    {open && <div className="sheet-body">
+      <div className="sheet-heading"><h2>{title}</h2><button className="sheet-close" aria-label={t('关闭')} onClick={() => onOpenChange(false)}><X size={17} /></button></div>
+      <div className="sheet-content">{children}</div>
+    </div>}
   </dialog>
 }

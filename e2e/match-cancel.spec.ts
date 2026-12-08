@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test'
+import { toggleLanguage } from './settings.js'
 
 test('background matching stop waits for worker completion, then permits retry without playback (simulated IPC)', async ({ page }) => {
   await page.addInitScript(() => {
@@ -44,7 +45,7 @@ test('background matching stop waits for worker completion, then permits retry w
   await page.getByRole('button', { name: '停止补齐', exact: true }).click()
   await page.evaluate(() => (globalThis as unknown as Fixture).__matchFixture.finish())
   await expect(start).toBeEnabled()
-  await page.getByRole('button', { name: 'Language / 语言' }).click()
+  await toggleLanguage(page)
   await expect(page.getByRole('button', { name: 'Match sources in background' })).toBeEnabled()
   expect(await transport?.evaluate(element => element.isConnected)).toBe(true)
   const evidence = await page.evaluate(() => {
@@ -52,7 +53,7 @@ test('background matching stop waits for worker completion, then permits retry w
     return { ...fixture.counts(), playback: fixture.playback }
   })
   expect(evidence).toEqual({ starts: 2, stops: 2, playback: [] })
-  expect(await page.locator('.content-scroll [data-glisse-backdrop]').count()).toBe(0)
+  expect(await page.locator('.content-scroll .glass').count()).toBe(0)
 })
 
 type Fixture = { __matchFixture: { playback: string[]; finish: () => void; stale: () => void; counts: () => { starts: number; stops: number } } }

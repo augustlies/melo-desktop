@@ -19,8 +19,9 @@ describe('home player shell', () => {
     expect(likeButton).toHaveClass('liked')
   })
 
-  it('persists solid mode and keeps playback controls available without glisse effects', () => {
+  it('persists solid mode from Settings and keeps playback controls available', () => {
     const view = render(<App />)
+    fireEvent.click(screen.getByRole('button', { name: '设置' }))
     fireEvent.click(screen.getByRole('button', { name: '纯色模式' }))
     expect(document.documentElement).toHaveAttribute('data-perf', 'low')
     expect(screen.getByRole('button', { name: '暂停' })).toHaveClass('solid-play-button')
@@ -28,7 +29,17 @@ describe('home player shell', () => {
     expect(screen.getByRole('button', { name: '播放' })).toBeInTheDocument()
     view.unmount()
     render(<App />)
+    fireEvent.click(screen.getByRole('button', { name: '设置' }))
     expect(screen.getByRole('button', { name: '纯色模式' })).toHaveAttribute('aria-pressed', 'true')
+  })
+
+  it('opens Settings with Ctrl+, and keeps the toolbar free of secondary controls', () => {
+    render(<App />)
+    expect(screen.queryByRole('button', { name: '外观设置' })).toBeNull()
+    expect(screen.queryByRole('button', { name: '键盘快捷键' })).toBeNull()
+    expect(screen.getByRole('button', { name: '迷你播放器' }).closest('.player-bar')).not.toBeNull()
+    fireEvent.keyDown(window, { key: ',', ctrlKey: true })
+    expect(screen.getByRole('group', { name: 'Language / 语言' })).toBeInTheDocument()
   })
 
   it('expands and collapses Now Playing without replacing transport or losing paused position', () => {

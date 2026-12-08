@@ -10,7 +10,7 @@ test('library preview shows import routes without enabling native file or accoun
   await expect(page.getByRole('group', { name: 'A Walk - Tycho' })).toBeVisible()
   await expect(page.getByRole('group', { name: / - / })).toHaveCount(1)
   await page.getByLabel('筛选曲库').clear()
-  expect(await page.locator('.content-scroll [data-glisse-backdrop]').count()).toBe(0)
+  expect(await page.locator('.content-scroll .glass').count()).toBe(0)
   await page.screenshot({ path: 'docs/screenshots/p1-library.png' })
 })
 
@@ -101,7 +101,7 @@ test('recommendation actions with a simulated IPC queue preserve origins and ban
   await expect(page.locator('.now-copy strong')).toHaveText('After the Rain 5')
   await page.locator('.content-scroll').evaluate(element => { element.scrollTop = 450 })
   await page.screenshot({ path: 'docs/screenshots/p1-recommendations-fixture.png' })
-  expect(await page.locator('.content-scroll [data-glisse-backdrop]').count()).toBe(0)
+  expect(await page.locator('.content-scroll .glass').count()).toBe(0)
 })
 
 test('metadata export and checked restore confirmation with an explicitly simulated backend', async ({ page }) => {
@@ -150,5 +150,5 @@ test('metadata export and checked restore confirmation with an explicitly simula
   await page.getByRole('button', { name: '取消待恢复备份' }).click()
   await expect(page.getByText('已取消恢复，当前曲库保留。')).toBeVisible()
   await page.screenshot({ path: 'docs/screenshots/p1-portability-fixture.png' })
-  expect(await page.locator('.content-scroll [data-glisse-backdrop]').count()).toBe(0)
+  expect(await page.locator('.content-scroll .glass').count()).toBe(0)
 })

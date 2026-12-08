@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test'
+import { toggleLanguage } from './settings.js'
 
 test('sleep timer presets, replacement, cancel, expiry and explicit resume (simulated IPC)', async ({ page }) => {
   await page.addInitScript(() => {
@@ -55,10 +56,7 @@ test('sleep timer presets, replacement, cancel, expiry and explicit resume (simu
 
 test('sleep controls fit light solid English at minimum window size with reduced motion', async ({ page }) => {
   await page.goto('/')
-  await page.getByRole('button', { name: '外观设置' }).click()
-  await page.getByRole('button', { name: '浅色', exact: true }).click()
-  await page.getByRole('button', { name: '就这样听', exact: true }).click()
-  await page.getByRole('button', { name: 'Language / 语言' }).click()
+  await toggleLanguage(page)
   await page.emulateMedia({ reducedMotion: 'reduce' })
   await page.setViewportSize({ width: 900, height: 600 })
   await page.getByRole('button', { name: 'Audio settings', exact: true }).click()
