@@ -263,3 +263,7 @@ See [docs/UPDATES.md](docs/UPDATES.md) for release/key rotation and verification
 0.1.18 按 WebM 明确的 DiscardPadding 修整 Opus 尾部。原创 250ms WebM 与 Ogg Opus 夹具逐采样一致，原生播放也断言 250ms 时长；真实在线流和 Windows 物理听感仍待验证。
 
 0.1.20 makes slow HTTP loads cancellable while waiting for initial, Range and reconnect headers. All requests share the original load deadline, position queries stay local, and the decoder can read small available ranges without a 512 KiB prefetch barrier. PCM is still decoded before playback; live providers and Windows physical listening remain pending.
+
+0.1.21 用 64 KiB 有界缓冲合并 WebM 元数据扫描的小包读取与跳转，并修复 Range 尾部单块响应未唤醒读取的问题。大负载仍跳过、取消和尾部修整仍逐项校验；不保证真实上游立即 Ready。
+
+0.1.21 batches WebM metadata reads/skips through a bounded 64 KiB buffer and fixes blocked readers after one-chunk Range responses. Large payloads are skipped, cancellation and explicit padding validation remain active. This does not establish instant Ready or live/Windows listening acceptance.

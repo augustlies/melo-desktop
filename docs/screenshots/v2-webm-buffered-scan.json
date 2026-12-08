@@ -1,0 +1,50 @@
+{
+  "version": "0.1.21",
+  "host": "Linux Rust tests, original synthetic metadata and private-loopback HTTP only",
+  "lookaheadBytes": 65536,
+  "measuredSource": {
+    "smallBlocks": 10000,
+    "skippedVoidBytes": 2097152,
+    "previousUnderlyingSeeks": 10007,
+    "underlyingSeeks": 3,
+    "underlyingReads": 4,
+    "readBytes": 131099,
+    "restoredInitialOffset": 17,
+    "lacedFinalPacket": 10002,
+    "finalDiscardFrames": 168
+  },
+  "http": {
+    "smallBlocks": 10000,
+    "requests": [
+      0,
+      2187172
+    ],
+    "responseBodyBytes": 131094,
+    "maximumFixtureBodyPerResponse": 131072,
+    "finalDiscardFrames": 168,
+    "initialCursorRestored": true,
+    "initialMagicReread": true,
+    "tailBodyWrittenOnce": true,
+    "wholeContainerDownloaded": false
+  },
+  "regressions": [
+    "per-element cancellation inside buffered headers",
+    "non-WebM probe limited to four bytes",
+    "exact reader-offset restoration including errors",
+    "explicit prefetch barrier retained",
+    "single-chunk Range tail wakes blocked reader",
+    "unchanged 12000-frame sample-identical WebM/Ogg decode"
+  ],
+  "dependencyPatch": "src-tauri/vendor/PATCHES.md: MIT stream-download 0.16.1 prefetch wakeup",
+  "liveProvidersWindowsPhysicalListening": "pending owner verification",
+  "boundary": "PCM is still decoded before Ready; the bounded WebM metadata pass may inspect headers through the whole container. No instant Ready claim.",
+  "nativeRegression": {
+    "returncode": 0,
+    "naturalCompletionMs": 45947,
+    "timerPauseSeconds": 60.234,
+    "webmReadyMs": 250,
+    "gaplessSilentFrames": 0,
+    "screenshot": "v2-webm-buffered-native.png",
+    "scope": "Local synthetic playback and original lyrics; HTTP metadata assertions are separate loopback tests."
+  }
+}

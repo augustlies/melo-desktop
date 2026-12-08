@@ -614,6 +614,189 @@ mod tests {
     }
 
     #[test]
+    fn first_chunk_wakes_zero_prefetch_reads_but_preserves_explicit_barriers() {
+        for prefetch in [0, 1024] {
+            let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+            let url =
+                Url::parse(&format!("http://{}/audio", listener.local_addr().unwrap())).unwrap();
+            let (sent, seen) = mpsc::channel();
+            let (release, released) = mpsc::channel();
+            let server = thread::spawn(move || {
+                let (mut socket, _) = listener.accept().unwrap();
+                request(&mut socket);
+                write!(
+                    socket,
+                    "HTTP/1.1 200 OK\r\nContent-Length: 2048\r\nConnection: close\r\n\r\n"
+                )
+                .unwrap();
+                socket.write_all(&[7; 16]).unwrap();
+                sent.send(()).unwrap();
+                released.recv_timeout(Duration::from_secs(3)).unwrap();
+                let _ = socket.write_all(&[7; 2032]);
+            });
+            let (done, completed) = mpsc::channel();
+            let worker = thread::spawn(move || {
+                let mut reader = tauri::async_runtime::block_on(async {
+                    let client = Client::builder()
+                        .timeout(Duration::from_secs(2))
+                        .build()
+                        .unwrap();
+                    let stream = HttpStream::new(client, url).await.unwrap();
+                    StreamDownload::from_stream(
+                        stream,
+                        TempStorageProvider::new(),
+                        Settings::default().prefetch_bytes(prefetch),
+                    )
+                    .await
+                    .unwrap()
+                });
+                let mut byte = [0];
+                let result = reader.read_exact(&mut byte).map(|()| byte);
+                done.send(result).unwrap();
+            });
+            seen.recv_timeout(Duration::from_secs(3)).unwrap();
+            let early = completed.recv_timeout(Duration::from_millis(100));
+            release.send(()).unwrap();
+            let result = if prefetch == 0 {
+                early.expect("available first chunk must wake zero-prefetch reads")
+            } else {
+                assert!(
+                    matches!(early, Err(mpsc::RecvTimeoutError::Timeout)),
+                    "an explicit prefetch barrier must not return early"
+                );
+                completed.recv_timeout(Duration::from_secs(1)).unwrap()
+            };
+            assert_eq!(result.unwrap(), [7]);
+            worker.join().unwrap();
+            server.join().unwrap();
+        }
+    }
+
+    #[test]
+    fn webm_metadata_scan_batches_http_ranges_and_skips_large_void() {
+        // Original EBML fixture: 10,000 tiny blocks, a 2 MiB Void, then one
+        // explicitly padded packet. Each response stops after 128 KiB, forcing
+        // genuine Range requests without sending the whole container eagerly.
+        let mut bytes = vec![
+            0x1a, 0x45, 0xdf, 0xa3, 0x80, 0x18, 0x53, 0x80, 0x67, 0xff, 0x1f, 0x43, 0xb6, 0x75,
+            0xff,
+        ];
+        for _ in 0..10_000 {
+            bytes.extend_from_slice(&[0xa3, 0x87, 0x81, 0, 0, 0, 1, 2, 3]);
+        }
+        bytes.extend_from_slice(&[0xec, 0x10, 0x20, 0, 0]);
+        bytes.resize(bytes.len() + 2 * 1024 * 1024, 0);
+        bytes.extend_from_slice(&[
+            0xa0, 0x94, 0xa1, 0x87, 0x81, 0, 0, 0, 1, 2, 3, 0x75, 0xa2, 0x88,
+        ]);
+        bytes.extend_from_slice(&3_500_000_i64.to_be_bytes());
+        let bytes = Arc::new(bytes);
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = Url::parse(&format!("http://{}/audio", listener.local_addr().unwrap())).unwrap();
+        listener.set_nonblocking(true).unwrap();
+        let stop = Arc::new(AtomicBool::new(false));
+        let server_stop = stop.clone();
+        let server = thread::spawn(move || {
+            let mut workers = Vec::new();
+            let mut offsets = Vec::new();
+            let mut sent = 0;
+            let deadline = std::time::Instant::now() + Duration::from_secs(6);
+            while !server_stop.load(Ordering::Acquire) && std::time::Instant::now() < deadline {
+                match listener.accept() {
+                    Ok((mut socket, _)) => {
+                        socket
+                            .set_read_timeout(Some(Duration::from_secs(1)))
+                            .unwrap();
+                        let mut headers = Vec::new();
+                        while !headers.ends_with(b"\r\n\r\n") && headers.len() < 8192 {
+                            let mut byte = [0];
+                            if socket.read_exact(&mut byte).is_err() {
+                                break;
+                            }
+                            headers.push(byte[0]);
+                        }
+                        // Dropping the decoded source may cancel a connection
+                        // just accepted for background gap filling.
+                        if !headers.ends_with(b"\r\n\r\n") {
+                            continue;
+                        }
+                        let request = String::from_utf8(headers).unwrap().to_ascii_lowercase();
+                        let start = request
+                            .lines()
+                            .find_map(|line| {
+                                line.strip_prefix("range: bytes=")?
+                                    .split('-')
+                                    .next()?
+                                    .parse::<usize>()
+                                    .ok()
+                            })
+                            .unwrap_or(0);
+                        assert!(start < bytes.len());
+                        offsets.push(start);
+                        assert!(offsets.len() <= 16, "too many metadata Range requests");
+                        let end = (start + 128 * 1024).min(bytes.len());
+                        let bytes = bytes.clone();
+                        let stop = server_stop.clone();
+                        sent += end - start;
+                        workers.push(thread::spawn(move || {
+                            socket.set_write_timeout(Some(Duration::from_secs(2))).unwrap();
+                            let response = if start == 0 {
+                                write!(socket, "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nAccept-Ranges: bytes\r\nConnection: close\r\n\r\n", bytes.len())
+                            } else {
+                                write!(socket, "HTTP/1.1 206 Partial Content\r\nContent-Length: {}\r\nContent-Range: bytes {}-{}/{}\r\nAccept-Ranges: bytes\r\nConnection: close\r\n\r\n", end - start, start, end - 1, bytes.len())
+                            };
+                            if response.is_err() { return; }
+                            let _ = socket.write_all(&bytes[start..end]);
+                            let deadline = std::time::Instant::now() + Duration::from_secs(5);
+                            while !stop.load(Ordering::Acquire) && std::time::Instant::now() < deadline {
+                                thread::sleep(Duration::from_millis(5));
+                            }
+                        }));
+                    }
+                    Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {
+                        thread::sleep(Duration::from_millis(2))
+                    }
+                    Err(error) => panic!("accept metadata fixture: {error}"),
+                }
+            }
+            for worker in workers {
+                worker.join().unwrap();
+            }
+            (offsets, sent)
+        });
+        let result = (|| {
+            let mut source = tauri::async_runtime::block_on(open_progressive(
+                url,
+                Arc::new(AtomicU64::new(1)),
+                1,
+                Duration::from_secs(2),
+                Duration::from_secs(4),
+                Default::default(),
+            ))?;
+            let padding = super::super::webm::inspect(&mut source, &|| false)?;
+            assert_eq!(padding.frames(1, 10_000), (0, 168));
+            assert_eq!(source.stream_position()?, 0);
+            // Decoder must still see the initial bytes after scan lookahead.
+            let mut magic = [0; 4];
+            source.read_exact(&mut magic)?;
+            assert_eq!(magic, [0x1a, 0x45, 0xdf, 0xa3]);
+            Ok::<_, StreamError>(())
+        })();
+        stop.store(true, Ordering::Release);
+        let (offsets, sent) = server.join().unwrap();
+        println!("WebM metadata HTTP: offsets={offsets:?}, body bytes={sent}");
+        result.unwrap();
+        assert!(
+            (2..=6).contains(&offsets.len()),
+            "unexpected requests: {offsets:?}"
+        );
+        assert!(offsets.iter().any(|offset| *offset > 2 * 1024 * 1024));
+        // The library may immediately start filling a skipped gap after EOF;
+        // allow that one response while still rejecting a whole-Void download.
+        assert!(sent < 512 * 1024, "Void payload downloaded: {sent} bytes");
+    }
+
+    #[test]
     fn progressive_initial_headers_are_cancelled_without_waiting_for_http_timeout() {
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let url = Url::parse(&format!("http://{}/audio", listener.local_addr().unwrap())).unwrap();

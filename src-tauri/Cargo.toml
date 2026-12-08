@@ -1,6 +1,6 @@
 [package]
 name = "melo-desktop"
-version = "0.1.20"
+version = "0.1.21"
 description = "Melo desktop music player"
 authors = ["augustlies"]
 edition = "2021"
@@ -72,6 +72,7 @@ overflow-checks = false
 # Only its Windows implementation is built; see vendor/PATCHES.md.
 [patch.crates-io]
 tauri-plugin-decoration = { path = "vendor/tauri-plugin-decoration" }
+stream-download = { path = "vendor/stream-download" }
 
 [dev-dependencies]
 tauri = { version = "2", features = ["test"] }

@@ -7,3 +7,24 @@ Tauri 2.13 and rfd 0.18 already link GTK 0.19; Cargo resolves target-specific
 Linux plugin support is not compiled, tested, or claimed by Melo. Keep this
 patch until upstream's manifest supports the current Tauri dependency graph.
 The original MIT license is in tauri-plugin-decoration/LICENSE.
+
+# stream-download 0.16.1 (MIT OR Apache-2.0; MIT option used)
+
+Vendored Rust sources and normalized manifests from the crates.io 0.16.1
+package; upstream tag v0.16.1 resolves to
+`74bd011587b2a4f67c12f870f92ca8368991ec99` in
+<https://github.com/aschey/stream-download-rs>. Both original license texts from
+that tag are retained; the MIT text is also bundled with the application.
+
+- `src/source/mod.rs`: after prefetch completes, notify an already satisfied
+  requested position. The upstream first chunk after a Range seek records the
+  cached range but does not wake the blocked reader. A one-chunk response can
+  therefore wait for unrelated background gap filling or the total deadline.
+  Preserve explicit prefetch barriers; notify only after `prefetch_complete`.
+- `src/lib.rs`: remove the unused `tracing::error` import, exposed as a warning
+  when building the dependency from a local path.
+- `src/settings.rs`: remove trailing whitespace from one documentation line.
+
+Melo's loopback HTTP regression exercises 10,000 small WebM blocks, a skipped
+2 MiB Void and a one-chunk padded tail. No upstream GPL code is involved and
+this is a patched dependency, not a second application crate/workspace member.

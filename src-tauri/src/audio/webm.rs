@@ -1,6 +1,10 @@
 //! Original, bounded EBML metadata pass for Symphonia 0.6.1's missing
-//! BlockGroup DiscardPadding propagation. Audio payloads are skipped, never copied.
-use std::{collections::BTreeMap, io::SeekFrom};
+//! BlockGroup DiscardPadding propagation. A fixed lookahead batches nearby
+//! headers; large payloads are skipped without a whole-container copy.
+use std::{
+    collections::BTreeMap,
+    io::{BufReader, Read, Seek, SeekFrom},
+};
 use symphonia::core::io::MediaSource;
 
 const SEGMENT: u32 = 0x18538067;
@@ -11,6 +15,7 @@ const BLOCK: u32 = 0xa1;
 const PADDING: u32 = 0x75a2;
 const MAX_ELEMENTS: usize = 1_000_000;
 const MAX_PADDING: usize = 4096;
+const SCAN_BUFFER_BYTES: usize = 64 * 1024;
 
 #[derive(Default)]
 pub(super) struct Padding {
@@ -31,7 +36,7 @@ impl Padding {
 }
 
 struct Scan<'a, R> {
-    source: &'a mut R,
+    source: BufReader<&'a mut R>,
     end: u64,
     elements: usize,
     counts: BTreeMap<u32, u64>,
@@ -50,8 +55,9 @@ fn invalid() -> std::io::Error {
     )
 }
 
-/// Only seekable complete inputs are inspected. Restore the exact reader offset
-/// even on failure; the decoder's loading worker owns this entire pass.
+/// Inspect seekable inputs with a known length. Restore the exact reader offset
+/// even on failure; the decoder's loading worker owns this entire pass. Small
+/// skips stay inside a bounded buffer instead of causing a Range per packet.
 pub(super) fn inspect<R: MediaSource>(
     source: &mut R,
     cancelled: &dyn Fn() -> bool,
@@ -73,7 +79,7 @@ pub(super) fn inspect<R: MediaSource>(
         source.seek(SeekFrom::Start(initial))?;
         let end = source.byte_len().ok_or_else(invalid)?;
         let mut scan = Scan {
-            source,
+            source: BufReader::with_capacity(SCAN_BUFFER_BYTES, source),
             end,
             elements: 0,
             counts: BTreeMap::new(),
@@ -101,6 +107,18 @@ pub(super) fn inspect<R: MediaSource>(
 impl<R: MediaSource> Scan<'_, R> {
     fn position(&mut self) -> std::io::Result<u64> {
         self.source.stream_position()
+    }
+    fn seek(&mut self, target: u64) -> std::io::Result<()> {
+        let delta = i128::from(target) - i128::from(self.position()?);
+        if let Ok(delta) = i64::try_from(delta) {
+            // BufReader::seek(Start) discards even a useful cached window.
+            // seek_relative retains it for forward payload skips and the small
+            // rewind at an unknown-size Cluster boundary.
+            self.source.seek_relative(delta)?;
+        } else {
+            self.source.seek(SeekFrom::Start(target))?;
+        }
+        Ok(())
     }
     fn vint(&mut self, id: bool) -> std::io::Result<(u64, usize, bool)> {
         let mut first = [0];
@@ -147,8 +165,7 @@ impl<R: MediaSource> Scan<'_, R> {
         })
     }
     fn skip(&mut self, element: Element) -> std::io::Result<()> {
-        self.source.seek(SeekFrom::Start(element.end))?;
-        Ok(())
+        self.seek(element.end)
     }
     fn segment(&mut self, end: u64, cancelled: &dyn Fn() -> bool) -> std::io::Result<()> {
         while self.position()? < end {
@@ -191,7 +208,7 @@ impl<R: MediaSource> Scan<'_, R> {
                         | 0x1254c367
                 )
             {
-                self.source.seek(SeekFrom::Start(start))?;
+                self.seek(start)?;
                 return Ok(());
             }
             match element.id {
@@ -293,7 +310,115 @@ impl<R: MediaSource> Scan<'_, R> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::io::Cursor;
+    use std::io::{Cursor, Read, Seek};
+
+    struct MeasuredSource {
+        inner: Cursor<Vec<u8>>,
+        reads: usize,
+        seeks: usize,
+        bytes: usize,
+    }
+    impl Read for MeasuredSource {
+        fn read(&mut self, buffer: &mut [u8]) -> std::io::Result<usize> {
+            self.reads += 1;
+            let read = self.inner.read(buffer)?;
+            self.bytes += read;
+            Ok(read)
+        }
+    }
+    impl Seek for MeasuredSource {
+        fn seek(&mut self, target: SeekFrom) -> std::io::Result<u64> {
+            self.seeks += 1;
+            self.inner.seek(target)
+        }
+        fn stream_position(&mut self) -> std::io::Result<u64> {
+            Ok(self.inner.position())
+        }
+    }
+    impl MediaSource for MeasuredSource {
+        fn is_seekable(&self) -> bool {
+            true
+        }
+        fn byte_len(&self) -> Option<u64> {
+            Some(self.inner.get_ref().len() as u64)
+        }
+    }
+
+    #[test]
+    fn batches_small_packet_headers_but_skips_large_payloads_and_restores_offset() {
+        let mut bytes = webm(&[0x1f, 0x43, 0xb6, 0x75, 0xff]);
+        for _ in 0..10_000 {
+            bytes.extend(element(&[SIMPLE as u8], &block(1, false)));
+        }
+        // Large Void must be skipped, never pulled into a whole-container copy.
+        bytes.extend_from_slice(&[0xec, 0x10, 0x20, 0x00, 0x00]);
+        bytes.resize(bytes.len() + 2 * 1024 * 1024, 0);
+        bytes.extend(group(1, 3_500_000, true));
+        let mut source = MeasuredSource {
+            inner: Cursor::new([vec![42; 17], bytes].concat()),
+            reads: 0,
+            seeks: 0,
+            bytes: 0,
+        };
+        source.inner.set_position(17);
+        let padding = inspect(&mut source, &|| false).unwrap();
+        assert_eq!(source.inner.position(), 17);
+        assert_eq!(padding.frames(1, 10_002), (0, 168));
+        assert_eq!(padding.frames(1, 9_999), (0, 0));
+        assert!(
+            source.seeks < 16,
+            "{} underlying seeks for 10,000 packets",
+            source.seeks
+        );
+        assert!(
+            source.reads < 16,
+            "{} underlying reads for 10,000 packets",
+            source.reads
+        );
+        assert!(
+            source.bytes < 256 * 1024,
+            "large payload was read: {} bytes",
+            source.bytes
+        );
+        println!(
+            "WebM metadata scan: {} seeks / {} reads / {} bytes",
+            source.seeks, source.reads, source.bytes
+        );
+    }
+
+    #[test]
+    fn cached_headers_still_observe_cancellation_without_extra_reads() {
+        let mut bytes = webm(&[0x1f, 0x43, 0xb6, 0x75, 0xff]);
+        for _ in 0..100 {
+            bytes.extend(element(&[SIMPLE as u8], &block(1, false)));
+        }
+        let mut source = MeasuredSource {
+            inner: Cursor::new(bytes),
+            reads: 0,
+            seeks: 0,
+            bytes: 0,
+        };
+        let checks = std::cell::Cell::new(0);
+        let error = inspect(&mut source, &|| {
+            checks.set(checks.get() + 1);
+            checks.get() == 20
+        })
+        .err()
+        .unwrap();
+        assert_eq!(error.kind(), std::io::ErrorKind::Interrupted);
+        assert_eq!(source.inner.position(), 0);
+        assert_eq!(checks.get(), 20);
+        assert_eq!(
+            source.reads, 2,
+            "cancel must be checked even within a cached buffer"
+        );
+
+        source.inner = Cursor::new(vec![1; 128 * 1024]);
+        source.bytes = 0;
+        assert!(inspect(&mut source, &|| false).unwrap().entries.is_empty());
+        assert_eq!(source.bytes, 4, "non-WebM probing must stay small");
+        assert_eq!(source.inner.position(), 0);
+    }
     fn element(id: &[u8], data: &[u8]) -> Vec<u8> {
         assert!(data.len() < 127);
         [id, &[0x80 | data.len() as u8], data].concat()

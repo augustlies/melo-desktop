@@ -111,3 +111,8 @@ Run `pnpm build && pnpm test:e2e` to refresh browser evidence and `pnpm test:des
 
 - `v2-http-load-cancellation.json`: private-loopback Rust behavior evidence for stalled initial/Range headers, shared cancellation/deadline, small available reads and local cursor queries. No public provider, credentials or physical audio.
 - `v2-http-load-native.png`: inspected Linux Tauri/WebKitGTK baseline regression from this round's isolated Xvfb/D-Bus/PulseAudio run, showing original local ELRC and a paused native session. This is local playback UI evidence; HTTP cancellation is established by the loopback tests above. Windows appearance/listening remains pending.
+
+### v0.1.21 Buffered WebM metadata
+
+- `v2-webm-buffered-scan.json`: original synthetic EBML fixtures and real private-loopback HTTP. Measures 10,000 blocks with 64 KiB lookahead, a 2 MiB skipped Void, restored offsets and explicit 168-frame tail trim; also records the single-chunk Range wakeup fix and unchanged cancellation/prefetch barriers. It is metadata/transport evidence, not live-provider or physical-audio acceptance.
+- `v2-webm-buffered-native.png`: inspected local lyrics/paused playback regression from this round's real Linux Tauri/WebKitGTK run on private Xvfb/D-Bus/PulseAudio. HTTP behavior is established by the Rust fixtures above. Native WebM's 250ms Ready and real PCM are separately tested by `pnpm test:audio`; Windows/live listening remains pending.

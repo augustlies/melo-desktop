@@ -2840,7 +2840,7 @@ checksum = "33746aadcb41349ec291e7f2f0a3aa6834d1d7c58066fb4b01f68efc4c4b7631"
 
 [[package]]
 name = "melo-desktop"
-version = "0.1.20"
+version = "0.1.21"
 dependencies = [
  "aes-gcm",
  "base64 0.22.1",
@@ -5028,8 +5028,6 @@ checksum = "ff7589a1859b09232522bb9edf076ca7fcf14ded96685d3fa629db73023ffbb7"
 [[package]]
 name = "stream-download"
 version = "0.16.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "75ffdb71547d4dd19e9b727f90b0745b0fc2ffa4f86c4c9f36264ae6dec7432d"
 dependencies = [
  "bytes",
  "educe",

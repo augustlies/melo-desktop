@@ -34,3 +34,5 @@ MELO_YTM_LIVE_PROBE=1 cargo test --manifest-path src-tauri/Cargo.toml \
 ```
 
 The probe does not download/play audio or assert a successful BotGuard challenge. Recorded results and pending work belong in `PROGRESS.md`.
+
+Since 0.1.21 the metadata pass uses at most 64 KiB lookahead and retains nearby payload skips inside that window. Large elements still seek; non-WebM probing reads only four bytes. The MIT stream-download dependency has a documented first-post-Range-chunk wakeup patch (see `src-tauri/vendor/PATCHES.md`).

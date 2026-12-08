@@ -50,3 +50,10 @@ or reference-player source, and no provider lyrics archive, is bundled.
   <https://github.com/tauri-apps/plugins-workspace>; Apache-2.0 text included above.
   Updater uses rustls without native TLS or OpenSSL. Self-hosted protocol adapters
   and update fixtures are original Melo code/data.
+
+- **stream-download 0.16.1** — Austin Schey, MIT OR Apache-2.0 (MIT option used).
+  <https://github.com/aschey/stream-download-rs>; license:
+  [stream-download-MIT.txt](licenses/stream-download-MIT.txt).
+  Vendored with a post-Range prefetch wakeup fix and import/comment cleanup;
+  exact provenance and patches are recorded in `src-tauri/vendor/PATCHES.md`.
+  Only rustls HTTP and temporary-file storage features are enabled.
