@@ -10,7 +10,10 @@ Status: IN PROGRESS — 按TASK第二阶段持续打磨至2026-12-20，不写DON
 - `pnpm test:audio`首次与Linux完整原生desktop/多套编译及Chromium测试并行时，volume PCM最大步进断言失败（0.02499 >0.002），未放宽阈值；停止并行后单独重跑完整audio driver全通过：四格式真实CPAL、WebM 250ms Ready、gapless DC探针 **0静音帧**、音量五段录制 **最大步进0.00064087**、静音 **60,963帧**。这是一次同时负载失败及其隔离复测，不写成首次通过。
 - `pnpm test:desktop`完整退出0：私有Xvfb/Openbox/D-Bus/PulseAudio，实际窗口/WAL、GTK、推荐 **21/9** 与 **3,184ms manual_skip**、45,868ms自然 completed 的gapless MPRIS/history交接、歌词/Now Playing/mini、快捷键、记忆重启、60.167秒睡眠、队列键盘排序、最近播放实际SQLite视图、2,000行滚动、真实GTK文件夹/原生拖放、三行SQLite批量喜欢及完整11表恢复全过。最近播放native JSON只证明原生视图/暂停MPRIS和历史不变；按修正后的文档，不再声称该native步骤执行了GTK导出（CSV/M3U8导出由Rust与Chromium另测）。
 - 原生运行刷新的既有首页/历史/volume截图全部恢复基线，不把自动变动当新证据。新增 `docs/screenshots/v2-webm-audio-native.json`，记录私有null-sink合成夹具、明确DiscardPadding、12,000帧/250ms、Ogg逐样本对照和live/Windows待主人验证；本轮没有界面变更，未伪造视觉截图。README/fixture说明/AGENTS已说明只按显式元数据修整以及本轮验证边界，P0.3/P2.4/live/Windows实机/物理耳听状态不扩大。
-- package/Cargo/lock/Tauri版本统一 **0.1.18**。本地验证和原生改动已完成，功能提交与本轮CI/Release仍待本轮push后核对；下一步继续 TASK 第二阶段安全有界渐进加载/流缓存或剩余P2.4原创BotGuard/PO-token helper，不把现有EJS处理冒充PO-token实现。
+- package/Cargo/lock/Tauri版本统一 **0.1.18**。功能提交 **f34995e651f48d1843b1b62bdcd7a590292dba69** 已推送，远端 tag `v0.1.18` 经 `git ls-remote` 核对仍精确绑定该提交，没有后移tag。
+- [CI **47987933685**](https://github.com/augustlies/melo-desktop/actions/runs/47987933685) 三个 job 全绿：Frontend **111 Vitest / 50 Chromium**；Linux fmt/Clippy / **163 Rust**，实际native CPAL WebM四格式（250ms Ready）、**0 gapless静音帧 / 0.00064087** 音量最大步进、完整原生窗口验收（自然gapless **46,692ms / completed**、睡眠 **60.166秒**、历史/队列/multi-select/import/11表恢复）；Windows **157 Rust**、NSIS与 Credential Manager **10,522字节Cookie / 32字节key**跨进程重启成功。
+- 公开签名 Release **47987933821** 全绿，发布 `v0.1.18` NSIS **61,282,611 bytes**、独立sig和 latest.json。release runner 与本机 `node scripts/verify-release.mjs --release` 均实际匿名模拟 **0.1.1→0.1.18**：生产签名/版本绑定通过，篡改/伪造版本拒绝；下载包 SHA-256 **8304b8aaefb6f35662f067b4e890354b48d9eb814b8901a7b1c7b9e26bbc6cfe** 与 GitHub asset digest 一致，未运行安装器。真实 Windows 安装/重启与物理声卡听感仍待主人验证。
+- 下一步继续 TASK 第二阶段安全有界渐进加载/流缓存或剩余P2.4原创BotGuard/PO-token helper，不把现有EJS处理冒充PO-token实现。
 
 
 ## 本轮完成（2026-12-08：第二阶段 0.1.16 曲库多选批量操作）
