@@ -183,8 +183,8 @@ export default function App() {
     }
   }, [active, mini.mini])
   const contentScroll = useRef<HTMLDivElement>(null)
-  useEffect(() => { if (contentScroll.current) contentScroll.current.scrollTop = 0 }, [active])
   const [libraryFilter, setLibraryFilter] = useState<string | null>(null)
+  useEffect(() => { if (contentScroll.current) contentScroll.current.scrollTop = 0 }, [active, libraryFilter])
   const [libraryRevision, setLibraryRevision] = useState(0)
   const [liked, setLiked] = useState(false)
   const { solid, reducedEffects, toggleAppearance, colorTheme, selectColorTheme } = useAppearance()
@@ -238,7 +238,7 @@ export default function App() {
         <div className="side-label collection-label">{t("你的音乐")} <button aria-label={t("新建歌单")}><Plus size={15} /></button></div>
         <nav className="nav-list">
           <button className="nav-item" onClick={() => { setLibraryFilter('loved'); setActive('曲库') }}><Heart size={18} />{t("我喜欢的音乐")}</button>
-          <button className="nav-item"><ListMusic size={18} />{t("最近播放")}</button>
+          <button className={`nav-item${active === '曲库' && libraryFilter === 'recent' ? ' selected' : ''}`} aria-current={active === '曲库' && libraryFilter === 'recent' ? 'page' : undefined} onClick={() => { setLibraryFilter('recent'); setActive('曲库') }}><ListMusic size={18} />{t("最近播放")}</button>
           <button className="nav-item"><Disc3 size={18} />{t("专辑收藏")}</button>
         </nav>
         <div className="sidebar-bottom"><div className="avatar">M</div><div><strong>{t("本地音乐")}</strong><small>{t("你的音乐，只属于你")}</small></div><MoreHorizontal size={18} /></div>

@@ -51,6 +51,9 @@ fn row(r: &rusqlite::Row<'_>) -> rusqlite::Result<Track> {
     })
 }
 const FIELDS: &str = "t.id,t.title,t.artist,t.album,t.duration_ms,t.isrc,t.loved,t.match_status";
+// Reuse the exact read-only scope for CSV/M3U8 export. A durable playing
+// checkpoint is real listening too; zero-listening loads/seeks are excluded.
+pub(super) const RECENT_FILTER: &str = "JOIN (SELECT track_id,started_at,id,ROW_NUMBER() OVER (PARTITION BY track_id ORDER BY started_at DESC,id DESC) AS recency FROM play_events WHERE played_ms>0) recent ON recent.track_id=t.id AND recent.recency=1 WHERE t.dislike_level<2 ORDER BY recent.started_at DESC,recent.id DESC,t.id LIMIT 2000";
 pub fn playlists(path: &Path) -> Result<Vec<Playlist>, String> {
     let db = super::open(path)?;
     let playlists = db.prepare("SELECT p.id,p.name,p.origin_platform,COUNT(pt.track_id),p.is_pinned FROM playlists p LEFT JOIN playlist_tracks pt ON pt.playlist_id=p.id GROUP BY p.id ORDER BY p.is_pinned DESC,p.pin_order,p.updated_at DESC,p.id").map_err(err)?.query_map([], |r| Ok(Playlist { id:r.get(0)?, name:r.get(1)?, platform:r.get(2)?, count:r.get::<_, i64>(3)? as u64, pinned:r.get(4)? })).map_err(err)?.collect::<Result<Vec<_>,_>>().map_err(err)?;
@@ -61,6 +64,7 @@ pub fn read(path: &Path, playlist: Option<&str>) -> Result<Library, String> {
     let playlists = playlists(path)?;
     let (sql, filter) = match playlist {
         Some("loved") => (format!("SELECT {FIELDS} FROM tracks t WHERE t.loved=1 AND t.dislike_level<2 ORDER BY t.created_at,t.id LIMIT {MAX_TRACKS}"), None),
+        Some("recent") => (format!("SELECT {FIELDS} FROM tracks t {RECENT_FILTER}"), None),
         Some(id) => (format!("SELECT {FIELDS} FROM playlist_tracks pt JOIN tracks t ON t.id=pt.track_id WHERE pt.playlist_id=?1 ORDER BY pt.position,t.id LIMIT {MAX_TRACKS}"), Some(id)),
         None => (format!("SELECT {FIELDS} FROM tracks t ORDER BY t.created_at,t.id LIMIT {MAX_TRACKS}"), None),
     };
@@ -398,6 +402,88 @@ mod tests {
                 source: None,
             }],
         }
+    }
+    #[test]
+    fn recent_list_is_distinct_ordered_read_only_and_exports_the_same_scope() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("db");
+        let mut list = batch();
+        list.tracks = ["First", "Second", "Tied", "Unplayed", "Hidden"]
+            .into_iter()
+            .map(|title| ImportTrack {
+                title: title.into(),
+                isrc: None,
+                ..batch().tracks.remove(0)
+            })
+            .collect();
+        persist(&path, list).unwrap();
+        let tracks = read(&path, None).unwrap().tracks;
+        let id = |title: &str| {
+            tracks
+                .iter()
+                .find(|track| track.title == title)
+                .unwrap()
+                .id
+                .clone()
+        };
+        let db = super::super::open(&path).unwrap();
+        for (title, started, played, reason) in [
+            ("First", 10, 1000, "manual_skip"),
+            ("Second", 20, 45000, "completed"),
+            ("First", 30, 500, "playing"), // interrupted durable checkpoint
+            ("Tied", 30, 900, "seek_skip"), // stable event-ID tiebreaker
+            ("First", 5, 700, "playing"),  // restored late, older listening
+            ("Unplayed", 50, 0, "error"),
+            ("Second", 60, 0, "seek_skip"), // must not move Second to the top
+            ("Hidden", 70, 1000, "manual_ban"),
+        ] {
+            db.execute("INSERT INTO play_events(track_id,started_at,played_ms,duration_ms,end_reason,is_looped,source_origin) VALUES (?1,?2,?3,180000,?4,0,'manual')", params![id(title),started,played,reason]).unwrap();
+        }
+        db.execute(
+            "UPDATE tracks SET dislike_level=2 WHERE id=?",
+            [id("Hidden")],
+        )
+        .unwrap();
+        let before = super::super::portability::snapshot(&path).unwrap();
+        let recent = read(&path, Some("recent")).unwrap();
+        assert_eq!(
+            recent
+                .tracks
+                .iter()
+                .map(|track| track.title.as_str())
+                .collect::<Vec<_>>(),
+            ["Tied", "First", "Second"]
+        );
+        assert_eq!(recent.playlists.len(), 1);
+        for format in ["csv", "m3u8"] {
+            let bytes =
+                super::super::portability::export_list(&path, Some("recent"), format).unwrap();
+            let file = dir.path().join(format!("recent.{format}"));
+            std::fs::write(&file, bytes).unwrap();
+            let parsed = crate::sources::import::parse_file(&file).unwrap();
+            assert_eq!(
+                parsed
+                    .tracks
+                    .iter()
+                    .map(|track| track.title.as_str())
+                    .collect::<Vec<_>>(),
+                ["Tied", "First", "Second"]
+            );
+        }
+        assert_eq!(super::super::portability::snapshot(&path).unwrap(), before);
+    }
+    #[test]
+    fn recent_history_bounds_distinct_tracks_after_ordering() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("db");
+        let db = super::super::open(&path).unwrap();
+        db.execute_batch("WITH RECURSIVE sequence(n) AS (VALUES(1) UNION ALL SELECT n+1 FROM sequence WHERE n<2001) INSERT INTO tracks(id,title,artist,norm_key,created_at,updated_at) SELECT 'recent-'||n,'Original '||n,'Melo Studio','melo::'||n,1,1 FROM sequence;
+            INSERT INTO play_events(track_id,started_at,played_ms,duration_ms,end_reason,source_origin) SELECT id,CAST(substr(id,8) AS INTEGER),500,45000,'playing','manual' FROM tracks;
+            INSERT INTO play_events(track_id,started_at,played_ms,duration_ms,end_reason,source_origin) SELECT id,0,100,45000,'playing','manual' FROM tracks;").unwrap();
+        let recent = read(&path, Some("recent")).unwrap();
+        assert_eq!(recent.tracks.len(), 2000);
+        assert_eq!(recent.tracks[0].title, "Original 2001");
+        assert_eq!(recent.tracks[1999].title, "Original 2");
     }
     #[test]
     fn speed_dial_order_survives_reopen_and_invalid_updates_roll_back() {

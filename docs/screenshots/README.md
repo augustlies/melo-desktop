@@ -99,3 +99,10 @@ Run `pnpm build && pnpm test:e2e` to refresh browser evidence and `pnpm test:des
 - `v2-queue-editor.png`: Chromium, Chinese dark/glass, reordered/removed queue while the same transport remains paused at 12,345 ms. Preview metadata, no live provider acceptance.
 - `v2-queue-editor-light-solid.png`: Chromium 900×600, English light/solid/reduced motion, virtualized 2,000-track original fixture after keyboard reorder/removal; 1,999 tracks remain and no horizontal overflow.
 - `v2-queue-editor-native.png` / `.json`: isolated real X11/WebKitGTK keyboard reorder and reverse, persisted queue order, unchanged paused MPRIS metadata/position and SQLite history-session count. Native run result is recorded in PROGRESS.md; Windows remains owner verification.
+
+### v0.1.17 Recently played
+
+- `v2-recent-listening.png`: Chromium with explicitly simulated library/history IPC; two distinct original synthetic tracks are ordered newest first, and the same paused transport remains mounted.
+- `v2-recent-listening-light-solid.png`: English 900×600 light/solid/reduced-motion browser view, with contained scrolling and no horizontal overflow.
+- `v2-recent-listening-native.png` / `.json`: real Linux Tauri/WebKitGTK over isolated synthetic play history and private Xvfb/D-Bus/PulseAudio. The native driver exports the selected recent order through GTK CSV and checks unchanged paused MPRIS/history. No account or owner music data is used.
+- `v2-recent-listening-export-native.png`: real GTK export chooser opened from the currently selected recent-history view.

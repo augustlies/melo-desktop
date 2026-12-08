@@ -359,7 +359,7 @@ pub fn export_list(path: &Path, playlist: Option<&str>, format: &str) -> Result<
     let mut db = super::open(path)?;
     let tx = db.transaction().map_err(err)?;
     validate_data(&tx)?;
-    let (filter, param) = match playlist { Some("loved") => ("WHERE t.loved=1 AND t.dislike_level<2 ORDER BY t.created_at,t.id", None), Some(id) => ("JOIN playlist_tracks pt ON pt.track_id=t.id WHERE pt.playlist_id=? ORDER BY pt.position,t.id", Some(id)), None => ("ORDER BY t.created_at,t.id", None) };
+    let (filter, param) = match playlist { Some("loved") => ("WHERE t.loved=1 AND t.dislike_level<2 ORDER BY t.created_at,t.id", None), Some("recent") => (super::library::RECENT_FILTER, None), Some(id) => ("JOIN playlist_tracks pt ON pt.track_id=t.id WHERE pt.playlist_id=? ORDER BY pt.position,t.id", Some(id)), None => ("ORDER BY t.created_at,t.id", None) };
     let mut query = tx.prepare(&format!("SELECT t.id,t.title,t.artist,t.album,t.isrc,t.duration_ms,t.loved FROM tracks t {filter}")).map_err(err)?;
     let read = |r: &rusqlite::Row<'_>| -> rusqlite::Result<(String, PortableTrack)> {
         Ok((

@@ -24,6 +24,33 @@ beforeEach(() => {
   vi.mocked(ipc.loveTracks).mockResolvedValue({ requestId: 3, data: 1 })
 })
 describe('persistent library', () => {
+  it('reads recent listening without playing and discards a late recent response after navigation', async () => {
+    let finish!: (value: ipc.LibraryResponse<ipc.LibraryData>) => void
+    vi.mocked(ipc.readLibrary).mockImplementation(id => id === 'recent'
+      ? new Promise(resolve => { finish = resolve })
+      : Promise.resolve({ requestId: 2, data: library }))
+    render(<LibraryPage {...props} initialPlaylist="recent" />)
+    expect(screen.getByRole('heading', { name: '最近播放' })).toBeVisible()
+    await waitFor(() => expect(ipc.readLibrary).toHaveBeenCalledWith('recent'))
+    fireEvent.click(screen.getByRole('button', { name: '全部音乐' }))
+    await screen.findByText('Song')
+    await act(async () => finish({ requestId: 1, data: { ...library, tracks: [{ ...track, title: 'Old recent result' }] } }))
+    expect(screen.queryByText('Old recent result')).not.toBeInTheDocument()
+    expect(props.onSelect).not.toHaveBeenCalled()
+    expect(props.onQueue).not.toHaveBeenCalled()
+  })
+  it('shows a specific empty recent view and keeps recent rows when unliked', async () => {
+    vi.mocked(ipc.readLibrary).mockResolvedValue({ requestId: 1, data: { playlists: [], tracks: [] } })
+    render(<LibraryPage {...props} initialPlaylist="recent" />)
+    await screen.findByText('还没有最近播放')
+    vi.mocked(ipc.readLibrary).mockResolvedValue({ requestId: 2, data: { ...library, tracks: [{ ...track, loved: true }] } })
+    fireEvent.click(screen.getByRole('button', { name: '刷新' }))
+    await screen.findByText('Song')
+    fireEvent.click(screen.getByRole('button', { name: '喜欢' }))
+    await waitFor(() => expect(ipc.loveTrack).toHaveBeenCalledWith('one', false))
+    expect(screen.getByText('Song')).toBeVisible()
+    expect(props.onSelect).not.toHaveBeenCalled()
+  })
   it('imports a file, reads its ordered playlist and only matches when requested or played', async () => {
     vi.mocked(ipc.choosePlaylistFile).mockResolvedValue('/tmp/music.csv')
     vi.mocked(ipc.importPlaylistFile).mockResolvedValue({ requestId: 3, data: { playlistId: 'list', tracks: 1 } })

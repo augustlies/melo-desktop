@@ -40,6 +40,10 @@ In **Up next**, reorder with arrow buttons or `Alt + ↑ / ↓`, remove tracks, 
 
 Select tracks in **Library**, then like/unlike up to 2,000 at once. Changes save atomically; failures keep your selection. Changing the playlist or filter clears the selection. **Play selected** replaces the playback queue in list order; selecting or liking tracks preserves current playback.
 
+最近播放 / Recently played（0.1.17）：侧栏入口从真实播放历史按最近聆听排列，每首只显示一次，最多2,000首；零聆听和永久屏蔽记录不进入列表。可照常筛选、收藏，并将当前顺序导出为 CSV/M3U8。浏览和导出不会启动音频；只有点「播放选中」才会替换队列。
+
+**Recently played** uses durable listening history, newest first, with each track shown once and a 2,000-track bound. Zero-listening events and permanently hidden tracks are excluded. Search, likes and CSV/M3U8 export keep the displayed order; browsing/exporting never starts playback. Only **Play selected** changes the queue.
+
 迷你播放器 / Mini player（0.1.14）：点击顶栏小窗图标，把当前窗口收成420×260的小播放器；可置顶、拖动、调整大小、切歌、暂停、调音量和进度。按 `Esc`、点击展开或封面恢复原窗口/页面，队列和音频设置会先展开再打开。播放会话与队列继续保留，退出小窗恢复原来的窗口尺寸、位置、最大化与置顶状态。小窗状态仅在本次运行中有效。
 
 Use the top-bar mini-player button for a compact 420×260 window with optional always-on-top, transport, volume and seeking. Press `Esc`, expand or click the cover to restore your window and page. Queue/audio dialogs expand first. The same playback session and queue continue; original geometry, maximization and pinning return on exit. Compact mode lasts for this session only.

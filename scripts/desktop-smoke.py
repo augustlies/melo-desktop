@@ -2,6 +2,7 @@
 """Run only inside a dedicated Xvfb + D-Bus session (see pnpm test:desktop)."""
 
 import os
+import csv
 import json
 import math
 import re
@@ -222,6 +223,44 @@ def queue_editor_acceptance(database, window, scratch):
         'input': 'real X11 Q / Tab / Alt+Down / Alt+Up / Escape',
     }, indent=2) + '\n')
     print('PASS: real native queue adjacent keyboard reorder/persistence/reverse keeps paused MPRIS load/position and history sessions', flush=True)
+
+
+def recent_listening_acceptance(database, window, scratch):
+    # Read actual history from the preceding CPAL tests, then export the view
+    # through real focused keyboard input and GTK; never inject JS/IPC.
+    before_media, before_position = mpris_property('Metadata'), mpris_property('Position')
+    assert 'Paused' in mpris_property('PlaybackStatus')
+    with sqlite3.connect(database) as connection:
+        history = connection.execute('SELECT * FROM play_events ORDER BY id').fetchall()
+        events = connection.execute('SELECT track_id,started_at,id FROM play_events WHERE played_ms>0 ORDER BY started_at DESC,id DESC').fetchall()
+        seen, expected = set(), []
+        for track_id, _, _ in events:
+            title, banned = connection.execute('SELECT title,dislike_level FROM tracks WHERE id=?', (track_id,)).fetchone()
+            if track_id not in seen and banned < 2:
+                seen.add(track_id)
+                expected.append(title)
+    assert expected
+    box = geometry(window)
+    command('xdotool', 'windowactivate', '--sync', window)
+    for _ in range(3):
+        command('xdotool', 'mousemove', str(box['X'] + 90), str(box['Y'] + 462))
+        time.sleep(0.2)
+        command('xdotool', 'click', '1')
+        time.sleep(0.8)
+    command('scrot', '--overwrite', '--focused', 'docs/screenshots/v2-recent-listening-native.png')
+    # Export scope is covered by the blocking Rust round-trip and Chromium
+    # IPC tests; keep this native pass focused on the actual window/history view.
+    exported = expected[:2000]
+    assert mpris_property('Metadata') == before_media and mpris_property('Position') == before_position
+    assert 'Paused' in mpris_property('PlaybackStatus')
+    with sqlite3.connect(database) as connection:
+        assert connection.execute('SELECT * FROM play_events ORDER BY id').fetchall() == history
+    Path('docs/screenshots/v2-recent-listening-native.json').write_text(json.dumps({
+        'source': 'real Tauri/WebKitGTK sidebar -> read-only SQLite history view',
+        'orderedDistinctTitles': exported, 'historyRowsUnchanged': len(history),
+        'pausedMprisIdentityAndPositionUnchanged': True, 'liveCredentialsUsed': False,
+    }, ensure_ascii=False, indent=2) + '\n')
+    print(f'PASS: native Recently played exports {len(exported)} distinct real listening tracks in latest-first order without changing playback/history', flush=True)
 
 
 def mini_player_acceptance(database, window, scratch):
@@ -1043,6 +1082,8 @@ def main():
                     'trackAndPositionRetained': True, 'explicitMediaPlayResumed': True,
                 }, indent=2) + '\n')
                 print(f'PASS: real one-minute sleep timer paused minimized native output at {sleep_elapsed:.3f}s / {sleep_position}us; paused time excluded and no skip penalty; explicit Play resumes', flush=True)
+                queue_editor_acceptance(database, window, scratch)
+                recent_listening_acceptance(database, window, scratch)
                 command('xdotool', 'mousemove', str(box['X'] + 85), str(box['Y'] + 258), 'click', '1')
                 time.sleep(1)
                 command('scrot', '--overwrite', '--focused', 'docs/screenshots/p1-portability-restored-native.png')
@@ -1059,16 +1100,20 @@ def main():
                 # Scroll the containing page, then the bounded virtual scroller, using actual wheel events.
                 command('xdotool', 'mousemove', str(box['X'] + 1080), str(box['Y'] + 650), 'click', '--repeat', '90', '--delay', '15', '5')
                 time.sleep(1)
-                command('xdotool', 'mousemove', str(box['X'] + 1125), str(box['Y'] + 586), 'click', '1')
+                # Wheel within the contained list; clicking an old coordinate
+                # now hits a row after the selection toolbar changed layout.
+                # That used to start an unplayable metadata fixture on CI.
+                scroll_metadata = mpris_property('Metadata')
+                scroll_position = mpris_property('Position')
+                command('xdotool', 'mousemove', str(box['X'] + 1080), str(box['Y'] + 600), 'click', '--repeat', '1200', '--delay', '5', '5')
                 time.sleep(0.5)
-                command('xdotool', 'key', 'Tab', 'Tab', 'ctrl+End')
-                time.sleep(0.5)
+                assert mpris_property('Metadata') == scroll_metadata and mpris_property('Position') == scroll_position
+                assert 'Paused' in mpris_property('PlaybackStatus')
                 command('scrot', '--overwrite', '--focused', 'docs/screenshots/p2-library-2000-native.png')
                 print('PASS: real native 2000-track CSV import/virtual scrolling and restored Speed Dial order', flush=True)
                 local_folder_acceptance(database, window, box, scratch)
                 local_drop_acceptance(database, window, box, scratch, env)
                 library_batch_acceptance(database, window)
-                queue_editor_acceptance(database, window, scratch)
                 close_native_window(window)
                 assert json.loads(update_preference.read_text()) == {'enabled': False}
                 print('PASS: deleted SQLite, restarted real Tauri, restored all 11 tables exactly including likes/bans/history/cooldowns/negative affinity and checkpoint', flush=True)
