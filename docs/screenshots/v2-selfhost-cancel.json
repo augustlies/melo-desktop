@@ -58,6 +58,7 @@
     "restoredPausedPositionMs": 12000,
     "freshListeningAfterRestartMs": 4415,
     "restoredMetadataTables": 11,
-    "scope": "Local synthetic playback/window/library regression; account HTTP cancellation is proven separately by loopback tests"
+    "scope": "Local synthetic playback/window/library regression; account HTTP cancellation is proven separately by loopback tests",
+    "outerToolExitCode": 143
   }
 }
