@@ -52,6 +52,7 @@ pub struct Settings<S> {
     pub(crate) seek_buffer_size: usize,
     pub(crate) retry_timeout: Duration,
     pub(crate) cancel_on_drop: bool,
+    pub(crate) defer_gap_downloads: bool,
     #[educe(Debug = false, PartialEq = false)]
     pub(crate) on_progress: Option<ProgressFn<S>>,
     #[educe(Debug = false, PartialEq = false)]
@@ -65,6 +66,7 @@ impl<S> Default for Settings<S> {
             seek_buffer_size: 128,
             retry_timeout: Duration::from_secs(5),
             cancel_on_drop: true,
+            defer_gap_downloads: false,
             on_progress: None,
             on_reconnect: None,
         }
@@ -72,6 +74,17 @@ impl<S> Default for Settings<S> {
 }
 
 impl<S> Settings<S> {
+    /// Wait for reader demand instead of automatically downloading skipped gaps
+    /// after a seekable, known-length response ends. Reads spanning a gap resume
+    /// downloading it; cached reads and EOF remain local. Defaults to `false`.
+    #[must_use]
+    pub fn defer_gap_downloads(self, defer_gap_downloads: bool) -> Self {
+        Self {
+            defer_gap_downloads,
+            ..self
+        }
+    }
+
     /// How many bytes to download from the stream before allowing read requests.
     /// This is used to create a buffer between the read position and the stream position
     /// and prevent stuttering.

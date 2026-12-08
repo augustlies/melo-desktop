@@ -123,6 +123,8 @@ pub(crate) struct Source<S: SourceStream, W: StorageWriter> {
     seek_tx: mpsc::Sender<u64>,
     seek_rx: mpsc::Receiver<u64>,
     prefetch_bytes: u64,
+    defer_gap_downloads: bool,
+    waiting_for_demand: bool,
     retry_timeout: Duration,
     on_progress: Option<ProgressFn<S>>,
     on_reconnect: Option<ReconnectFn<S>>,
@@ -156,6 +158,8 @@ where
             content_length,
             prefetch_complete: settings.prefetch_bytes == 0,
             prefetch_bytes: settings.prefetch_bytes,
+            defer_gap_downloads: settings.defer_gap_downloads,
+            waiting_for_demand: false,
             retry_timeout: settings.retry_timeout,
             on_progress: settings.on_progress,
             on_reconnect: settings.on_reconnect,
@@ -199,9 +203,18 @@ where
             let next_chunk = timeout(self.retry_timeout, stream.next());
             tokio::select! {
                 position = self.seek_rx.recv() => {
+                    // A read at the active writer cursor only needs the next
+                    // chunk. Do not replace that response with a duplicate GET.
+                    if self.defer_gap_downloads {
+                        let position = position.expect("seek_tx dropped");
+                        if self.downloaded.get(position).is_some()
+                            || (!self.waiting_for_demand && position == self.writer.stream_position()?) {
+                            continue;
+                        }
+                    }
                     self.handle_seek(stream, &position).await?;
                 },
-                bytes = next_chunk => {
+                bytes = next_chunk, if !self.waiting_for_demand => {
                     let Ok(bytes) = bytes else {
                         self.handle_reconnect(stream).await?;
                         continue;
@@ -243,6 +256,7 @@ where
                 self.prefetch_complete = true;
             }
             self.seek(stream, position, None).await?;
+            self.waiting_for_demand = false;
         }
         Ok(())
     }
@@ -306,12 +320,7 @@ where
         // reader now instead of waiting for a second chunk (or gap backfill).
         // Keep the prefetch barrier for callers that explicitly requested one.
         if self.prefetch_complete {
-            if let Some(requested) = self.requested_position.get() {
-                if stream_position >= requested {
-                    self.requested_position.clear();
-                    self.position_reached.notify_position_reached();
-                }
-            }
+            self.notify_requested_position(stream_position);
         }
 
         self.report_prefetch_progress(stream, stream_position, download_start, written);
@@ -323,6 +332,23 @@ where
             if let Some(content_length) = self.content_length {
                 let gap = self.get_download_gap(content_length);
                 if let Some(gap) = gap {
+                    if self.defer_gap_downloads {
+                        // A read can span several short Range responses. Keep
+                        // satisfying that read before parking; never claim the
+                        // whole sparse file is downloaded or return hole zeros.
+                        let position = self.writer.stream_position()?;
+                        if self
+                            .requested_position
+                            .get()
+                            .is_some_and(|end| end > position)
+                            && self.downloaded.get(position).is_none()
+                        {
+                            self.seek(stream, position, None).await?;
+                        } else {
+                            self.waiting_for_demand = true;
+                        }
+                        return Ok(DownloadAction::Continue);
+                    }
                     debug!(
                         missing = format!("{gap:?}"),
                         "downloading missing stream chunk"
@@ -397,19 +423,7 @@ where
                 self.downloaded.add(position..new_position);
             }
 
-            if let Some(requested) = self.requested_position.get() {
-                debug!(
-                    requested_position = requested,
-                    current_position = new_position,
-                    "received requested position"
-                );
-
-                if new_position >= requested {
-                    debug!("notifying position reached");
-                    self.requested_position.clear();
-                    self.position_reached.notify_position_reached();
-                }
-            }
+            self.notify_requested_position(new_position);
             if new_written == 0 {
                 // We're not able to write any data, so we need to wait for space to be available
                 debug!("waiting for next read");
@@ -425,6 +439,23 @@ where
             );
         }
         Ok(new_position)
+    }
+
+    fn notify_requested_position(&self, position: u64) {
+        if let Some(requested) = self.requested_position.get() {
+            // Filling a gap can join an already cached continuation. Wake the
+            // reader if that contiguous range covers its target, even when the
+            // current response ends before it. Other unrelated holes may remain.
+            let cached_continuation = self.defer_gap_downloads
+                && self
+                    .downloaded
+                    .get(position)
+                    .is_some_and(|range| range.end >= requested);
+            if position >= requested || cached_continuation {
+                self.requested_position.clear();
+                self.position_reached.notify_position_reached();
+            }
+        }
     }
 
     fn should_seek(&mut self, stream: &S, position: u64) -> io::Result<bool> {
@@ -527,6 +558,7 @@ where
             position_reached: self.position_reached.clone(),
             seek_tx: self.seek_tx.clone(),
             content_length: self.content_length,
+            defer_gap_downloads: self.defer_gap_downloads,
         }
     }
 }

@@ -271,3 +271,7 @@ See [docs/UPDATES.md](docs/UPDATES.md) for release/key rotation and verification
 0.1.22 在临时文件写入前严格检查远程压缩音频限额，未知长度/分块响应也不能多写一个数据块。恰好达到 512 MiB 的合法文件可以正常返回 EOF；等待未知长度结尾仍受同一加载取消与总时限约束。
 
 0.1.22 enforces the compressed-audio ceiling before temporary-file writes, including unknown-length and chunked responses. Exact-limit resources return EOF normally; waiting for an unknown-length ending retains the same cancellation generation and total deadline.
+
+0.1.23 在远程 WebM 尾部校验后暂停无关缺口回填，解码器读到缺口时再继续下载。8 MiB Void 合成夹具扫描/闲置只需 2 次请求，含解码回看共 3 次；12,000 帧 PCM 与原始夹具逐样本一致。完整 padding 校验、加载取消和总时限保留；不代表真实上游秒开或 Windows 物理听感验收。
+
+0.1.23 defers unrequested gap downloads after remote WebM tail validation, resuming when the decoder reads a missing range. An 8 MiB Void fixture uses two requests for scan/idle and three including decoder lookbehind, with all 12,000 PCM frames matching the original. Full padding validation, cancellation and the load deadline remain active; live readiness and Windows physical listening remain pending.

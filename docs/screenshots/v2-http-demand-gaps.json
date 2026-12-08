@@ -1,0 +1,79 @@
+{
+  "version": "0.1.23",
+  "host": "Linux Rust / real private loopback HTTP; synthetic original WebM Opus",
+  "test": "audio::stream::tests::webm_scan_restore_and_decode_do_not_backfill_unrequested_void",
+  "skippedVoidBytes": 8388608,
+  "beforeFix": {
+    "idleMs": 100,
+    "requestCount": 48,
+    "unsolicitedGapRequests": 46,
+    "unsolicitedGapBodyBytes": 3014656,
+    "assertion": "expected 2 requests; failed"
+  },
+  "afterFix": {
+    "scanAndIdleRequests": [
+      [
+        0,
+        65536
+      ],
+      [
+        8388870,
+        4339
+      ]
+    ],
+    "scanAndIdleBodyBytes": 69875,
+    "includingDecodeRequests": [
+      [
+        0,
+        65536
+      ],
+      [
+        8388870,
+        4339
+      ],
+      [
+        8323334,
+        65536
+      ]
+    ],
+    "includingDecodeBodyBytes": 135411,
+    "lastRequest": "explicit Symphonia 64 KiB lookbehind",
+    "pcmFramesPerChannel": 12000,
+    "channels": 2,
+    "sampleForSampleEqualsOriginal": true
+  },
+  "regressions": [
+    "512 KiB exact-byte multi-response read across sparse gaps",
+    "gap ending exactly at cached tail wakes target in cached continuation",
+    "exact EOF and cached reread",
+    "idle generation cancel / total deadline / source drop terminate task",
+    "default eager backfill retained",
+    "unknown-length exact-limit / sticky overflow / cancelled EOF probes retained",
+    "explicit prefetch barrier retained"
+  ],
+  "limits": "512 MiB compressed storage; 512 MiB decoded PCM; full explicit padding inspection; original cancellation generation and total deadline",
+  "validation": {
+    "rustPassed": 178,
+    "rustIgnored": 2,
+    "nativeAudioHelpersIgnoredByOrdinaryCargoTest": 3,
+    "nativeVaultHelpersIgnoredByOrdinaryCargoTest": 2,
+    "vitestPassed": 111,
+    "chromiumPassed": 50,
+    "nodePassed": 2,
+    "clippy": "all-targets -D warnings passed",
+    "windowsMsvcCheck": "passed; existing decoration deprecation warnings",
+    "linuxDebBytes": 97143490,
+    "linuxRpmBytes": 97148286,
+    "privateAudio": "exit 0",
+    "gaplessSilentFrames": 0,
+    "activePcmSamples": 269465,
+    "volumeMaxFrameStep": 0.00064087,
+    "privateNativeDesktop": "exit 0",
+    "naturalCompletedMs": 46362,
+    "realSleepTimerSeconds": 60.229,
+    "metadataRestoreTables": 11,
+    "nativeUiScreenshot": "v2-http-demand-native.png",
+    "nativeUiScreenshotInspected": true
+  },
+  "liveProvidersWindowsPhysicalAudio": "pending owner verification; no instant Ready claim"
+}

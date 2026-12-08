@@ -202,9 +202,9 @@ pub enum StreamError {
 }
 
 /// A stream-download reader exposed as Symphonia's seekable media source. The
-/// decoder reads only the ranges it needs; the download task continues in the
-/// background and is cancelled when the generation changes or the source is
-/// dropped. The mutex is only the adapter required by MediaSource's Sync bound;
+/// decoder reads the ranges it needs; after a seek reaches EOF, unrequested
+/// gaps wait for reader demand. Downloading is cancelled when the generation
+/// changes or the source is dropped. The mutex adapts MediaSource's Sync bound;
 /// no player-engine lock is held while reading or waiting for network bytes.
 struct ProgressiveSource {
     reader: std::sync::Mutex<StreamDownload<LimitedStorage>>,
@@ -501,6 +501,9 @@ async fn open_progressive(
             // The decoder already requests its own probe/packet ranges. Avoid
             // withholding small reads behind a half-megabyte prefetch barrier.
             .prefetch_bytes(0)
+            // WebM validation seeks to the tail, then restores the beginning.
+            // Leave skipped payloads alone until the decoder requests them.
+            .defer_gap_downloads(true)
             .retry_timeout(RETRY_TIMEOUT),
     )
     .await
@@ -695,6 +698,295 @@ mod tests {
         String::from_utf8(bytes).unwrap().to_ascii_lowercase()
     }
 
+    // A seekable server with bounded responses. The initial body pauses after
+    // 64 KiB; Range responses end normally, including a one-chunk EOF tail.
+    struct RangeFixture {
+        url: Url,
+        requests: Arc<std::sync::Mutex<Vec<(usize, usize)>>>,
+        stop: Arc<AtomicBool>,
+        worker: Option<thread::JoinHandle<()>>,
+    }
+
+    impl RangeFixture {
+        fn new(bytes: Vec<u8>) -> Self {
+            let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+            let url =
+                Url::parse(&format!("http://{}/audio", listener.local_addr().unwrap())).unwrap();
+            listener.set_nonblocking(true).unwrap();
+            let requests = Arc::new(std::sync::Mutex::new(Vec::new()));
+            let observed = requests.clone();
+            let stop = Arc::new(AtomicBool::new(false));
+            let stopped = stop.clone();
+            let worker = thread::spawn(move || {
+                let bytes = Arc::new(bytes);
+                let mut workers = Vec::new();
+                while !stopped.load(Ordering::Acquire) {
+                    match listener.accept() {
+                        Ok((mut socket, _)) => {
+                            let bytes = bytes.clone();
+                            let observed = observed.clone();
+                            let stopped = stopped.clone();
+                            workers.push(thread::spawn(move || {
+                                socket.set_read_timeout(Some(Duration::from_secs(1))).unwrap();
+                                let mut headers = Vec::new();
+                                while !headers.ends_with(b"\r\n\r\n") {
+                                    let mut byte = [0];
+                                    if socket.read_exact(&mut byte).is_err() { return; }
+                                    headers.push(byte[0]);
+                                    assert!(headers.len() < 8192);
+                                }
+                                let headers = String::from_utf8(headers).unwrap().to_ascii_lowercase();
+                                let range = headers.lines().find_map(|line| line.strip_prefix("range: bytes="));
+                                let start = range.map_or(0, |range| range.split('-').next().unwrap().parse::<usize>().unwrap());
+                                let end = (start + 64 * 1024).min(bytes.len());
+                                assert!(start < end);
+                                socket.set_write_timeout(Some(Duration::from_secs(1))).unwrap();
+                                let response = if range.is_some() {
+                                    write!(socket, "HTTP/1.1 206 Partial Content\r\nContent-Length: {}\r\nContent-Range: bytes {}-{}/{}\r\nAccept-Ranges: bytes\r\nConnection: close\r\n\r\n", end - start, start, end - 1, bytes.len())
+                                } else {
+                                    write!(socket, "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nAccept-Ranges: bytes\r\nConnection: close\r\n\r\n", bytes.len())
+                                };
+                                if response.is_err() { return; }
+                                let sent = socket.write_all(&bytes[start..end]).is_ok();
+                                observed.lock().unwrap().push((start, if sent { end - start } else { 0 }));
+                                if range.is_none() {
+                                    while !stopped.load(Ordering::Acquire) {
+                                        thread::sleep(Duration::from_millis(2));
+                                    }
+                                }
+                            }));
+                        }
+                        Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {
+                            thread::sleep(Duration::from_millis(2))
+                        }
+                        Err(error) => panic!("range fixture: {error}"),
+                    }
+                }
+                for worker in workers {
+                    worker.join().unwrap();
+                }
+            });
+            Self {
+                url,
+                requests,
+                stop,
+                worker: Some(worker),
+            }
+        }
+
+        fn snapshot(&self) -> Vec<(usize, usize)> {
+            self.requests.lock().unwrap().clone()
+        }
+    }
+
+    impl Drop for RangeFixture {
+        fn drop(&mut self) {
+            self.stop.store(true, Ordering::Release);
+            self.worker.take().unwrap().join().unwrap();
+        }
+    }
+
+    #[test]
+    fn webm_scan_restore_and_decode_do_not_backfill_unrequested_void() {
+        let original = include_bytes!("../../tests/fixtures/tone.webm");
+        // Keep the original EBML header, Info, Tracks and audio Cluster. Omit
+        // SeekHead/Cues (their offsets change) and update the Segment size.
+        let mut bytes = original[..36].to_vec();
+        bytes.extend_from_slice(&[0x18, 0x53, 0x80, 0x67]);
+        bytes.extend_from_slice(&[0; 8]);
+        bytes.extend_from_slice(&original[4147..4356]);
+        bytes.extend_from_slice(&[0xec, 0x10, 0x80, 0, 0]); // 8 MiB Void
+        bytes.resize(bytes.len() + 8 * 1024 * 1024, 0);
+        let tail = bytes.len();
+        bytes.extend_from_slice(&original[5419..9758]);
+        let segment_size = (1_u64 << 56) | (bytes.len() as u64 - 48);
+        bytes[40..48].copy_from_slice(&segment_size.to_be_bytes());
+        let local = crate::audio::decoder::decode(std::io::Cursor::new(bytes.clone()));
+        assert!(
+            local.is_ok(),
+            "synthetic container must decode locally: {local:?}"
+        );
+        let fixture = RangeFixture::new(bytes);
+        let generation = Arc::new(AtomicU64::new(1));
+        let mut source = tauri::async_runtime::block_on(open_progressive(
+            MAX_AUDIO_BYTES,
+            fixture.url.clone(),
+            generation.clone(),
+            1,
+            Duration::from_secs(1),
+            Duration::from_secs(3),
+            Default::default(),
+        ))
+        .unwrap();
+        let padding = super::super::webm::inspect(&mut source, &|| false).unwrap();
+        assert_eq!(padding.frames(1, 12), (0, 168));
+        assert_eq!(source.stream_position().unwrap(), 0);
+        thread::sleep(Duration::from_millis(100));
+        let after_scan = fixture.snapshot();
+        assert_eq!(
+            after_scan.len(),
+            2,
+            "unsolicited gap requests: {after_scan:?}"
+        );
+        assert_eq!(after_scan[0].0, 0);
+        assert!(after_scan[1].0 >= tail);
+        let decoded = crate::audio::decoder::decode_cancellable(source, generation, 1).unwrap();
+        let reference =
+            crate::audio::decoder::decode(std::io::Cursor::new(original.as_slice())).unwrap();
+        assert_eq!(decoded.samples, reference.samples);
+        assert_eq!(decoded.samples.len(), 12_000 * decoded.channels as usize);
+        let after_decode = fixture.snapshot();
+        // Symphonia requests one 64 KiB lookbehind before the Cluster. That
+        // explicit decoder demand is allowed; unrelated early gaps are not.
+        assert_eq!(after_decode.len(), 3);
+        assert_eq!(after_decode[2].0, tail - 64 * 1024);
+        assert!(after_decode.iter().map(|(_, size)| size).sum::<usize>() < 136 * 1024);
+        println!("WebM scan/idle={after_scan:?}, decode={after_decode:?}, PCM frames=12000, skipped Void=8388608");
+    }
+
+    #[test]
+    fn deferred_gaps_resume_for_reads_spanning_multiple_responses_and_exact_eof() {
+        let bytes: Vec<_> = (0..512 * 1024).map(|index| (index % 251) as u8).collect();
+        let fixture = RangeFixture::new(bytes.clone());
+        let mut source = tauri::async_runtime::block_on(open_progressive(
+            MAX_AUDIO_BYTES,
+            fixture.url.clone(),
+            Arc::new(AtomicU64::new(1)),
+            1,
+            Duration::from_secs(1),
+            Duration::from_secs(3),
+            Default::default(),
+        ))
+        .unwrap();
+        // Cache the prefix, jump to EOF, then return without an uncached Seek:
+        // Read itself must fetch the first missing byte and continue after each
+        // short response. It must not return sparse-file zeros or deadlock.
+        source.read_exact(&mut [0; 16]).unwrap();
+        source.seek(SeekFrom::End(-16)).unwrap();
+        let mut tail = [0; 16];
+        source.read_exact(&mut tail).unwrap();
+        assert_eq!(tail, bytes[bytes.len() - 16..]);
+        thread::sleep(Duration::from_millis(50));
+        assert_eq!(fixture.snapshot().len(), 2);
+        assert_eq!(source.read(&mut [0; 1]).unwrap(), 0);
+        assert_eq!(source.seek(SeekFrom::End(0)).unwrap(), bytes.len() as u64);
+        // End one response exactly where the previously cached tail begins,
+        // while an unrelated earlier hole remains. The read target is in that
+        // cached continuation, so it must wake without another HTTP response.
+        let start = bytes.len() - 16 - 64 * 1024;
+        source.seek(SeekFrom::Start(start as u64)).unwrap();
+        let mut suffix = vec![0; 64 * 1024 + 16];
+        source.read_exact(&mut suffix).unwrap();
+        assert_eq!(suffix, bytes[start..]);
+        source.seek(SeekFrom::Start(0)).unwrap();
+        let mut decoded = Vec::new();
+        source.read_to_end(&mut decoded).unwrap();
+        assert_eq!(decoded, bytes);
+        assert_eq!(source.read(&mut [0; 1]).unwrap(), 0);
+        println!("Demand read across 512 KiB: {:?}", fixture.snapshot());
+        source.seek(SeekFrom::Start(0)).unwrap();
+        source.read_exact(&mut [0; 32]).unwrap();
+    }
+
+    #[test]
+    fn deferred_gap_idle_task_stops_on_cancel_deadline_and_drop() {
+        for action in ["cancel", "deadline", "drop"] {
+            let fixture = RangeFixture::new(vec![7; 1024 * 1024]);
+            let generation = Arc::new(AtomicU64::new(1));
+            let mut source = tauri::async_runtime::block_on(open_progressive(
+                MAX_AUDIO_BYTES,
+                fixture.url.clone(),
+                generation.clone(),
+                1,
+                Duration::from_secs(1),
+                if action == "deadline" {
+                    Duration::from_millis(300)
+                } else {
+                    Duration::from_secs(3)
+                },
+                Default::default(),
+            ))
+            .unwrap();
+            source.read_exact(&mut [0; 4]).unwrap();
+            source.seek(SeekFrom::End(-4)).unwrap();
+            source.read_exact(&mut [0; 4]).unwrap();
+            thread::sleep(Duration::from_millis(50));
+            assert_eq!(fixture.snapshot().len(), 2);
+            let handle = source.reader.lock().unwrap().handle();
+            if action == "drop" {
+                drop(source);
+            } else {
+                if action == "cancel" {
+                    generation.store(2, Ordering::Release);
+                }
+                tauri::async_runtime::block_on(async {
+                    tokio::time::timeout(Duration::from_secs(1), source.cancellation.cancelled())
+                        .await
+                        .unwrap();
+                });
+                let expected = if action == "cancel" {
+                    std::io::ErrorKind::Interrupted
+                } else {
+                    std::io::ErrorKind::TimedOut
+                };
+                assert_eq!(
+                    source.seek(SeekFrom::Start(0)).unwrap_err().kind(),
+                    expected
+                );
+                assert_eq!(source.read(&mut [0; 1]).unwrap_err().kind(), expected);
+            }
+            tauri::async_runtime::block_on(async {
+                tokio::time::timeout(Duration::from_secs(1), handle.wait_for_completion())
+                    .await
+                    .unwrap();
+            });
+            assert_eq!(
+                fixture.snapshot().len(),
+                2,
+                "idle task must not backfill during {action}"
+            );
+        }
+    }
+
+    #[test]
+    fn stream_default_still_backfills_gaps_without_reader_demand() {
+        let bytes = vec![7; 512 * 1024];
+        let fixture = RangeFixture::new(bytes.clone());
+        let mut reader = tauri::async_runtime::block_on(async {
+            let client = Client::builder()
+                .timeout(Duration::from_secs(2))
+                .build()
+                .unwrap();
+            let stream = HttpStream::new(client, fixture.url.clone()).await.unwrap();
+            StreamDownload::from_stream(
+                stream,
+                TempStorageProvider::new(),
+                Settings::default().prefetch_bytes(0),
+            )
+            .await
+            .unwrap()
+        });
+        reader.read_exact(&mut [0; 16]).unwrap();
+        reader.seek(SeekFrom::End(-16)).unwrap();
+        reader.read_exact(&mut [0; 16]).unwrap();
+        tauri::async_runtime::block_on(async {
+            tokio::time::timeout(
+                Duration::from_secs(2),
+                reader.handle().wait_for_completion(),
+            )
+            .await
+            .unwrap();
+        });
+        assert!(
+            fixture.snapshot().len() > 2,
+            "default must keep its eager gap behavior"
+        );
+        reader.seek(SeekFrom::Start(0)).unwrap();
+        let mut restored = Vec::new();
+        reader.read_to_end(&mut restored).unwrap();
+        assert_eq!(restored, bytes);
+    }
+
     #[test]
     fn first_chunk_wakes_zero_prefetch_reads_but_preserves_explicit_barriers() {
         for prefetch in [0, 1024] {
@@ -869,14 +1161,9 @@ mod tests {
         let (offsets, sent) = server.join().unwrap();
         println!("WebM metadata HTTP: offsets={offsets:?}, body bytes={sent}");
         result.unwrap();
-        assert!(
-            (2..=6).contains(&offsets.len()),
-            "unexpected requests: {offsets:?}"
-        );
+        assert_eq!(offsets.len(), 2, "unexpected requests: {offsets:?}");
         assert!(offsets.iter().any(|offset| *offset > 2 * 1024 * 1024));
-        // The library may immediately start filling a skipped gap after EOF;
-        // allow that one response while still rejecting a whole-Void download.
-        assert!(sent < 512 * 1024, "Void payload downloaded: {sent} bytes");
+        assert!(sent < 256 * 1024, "Void payload downloaded: {sent} bytes");
     }
 
     #[test]

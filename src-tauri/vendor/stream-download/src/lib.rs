@@ -446,7 +446,7 @@ impl<P: StorageProvider> StreamDownload<P> {
     async fn from_create_stream<S, F, Fut>(
         create_stream: F,
         storage_provider: P,
-        settings: Settings<S>,
+        mut settings: Settings<S>,
     ) -> Result<Self, StreamInitializationError<S>>
     where
         S: SourceStream<Error: Debug + Send>,
@@ -457,6 +457,7 @@ impl<P: StorageProvider> StreamDownload<P> {
             .await
             .map_err(StreamInitializationError::StreamCreationFailure)?;
         let content_length = stream.content_length();
+        settings.defer_gap_downloads &= stream.supports_seek() && content_length.is_some();
         let (reader, writer) = storage_provider
             .into_reader_writer(content_length)
             .map_err(StreamInitializationError::StorageCreationFailure)?;
@@ -572,6 +573,14 @@ impl<P: StorageProvider> Read for StreamDownload<P> {
 
         trace!(buffer_length = buf.len(), "read requested");
         let stream_position = self.output_reader.stream_position()?;
+        if self.handle.defer_gap_downloads
+            && self
+                .content_length
+                .is_some_and(|end| stream_position >= end)
+        {
+            return Ok(0);
+        }
+        let mut first_missing = stream_position;
         let requested_position =
             self.normalize_requested_position(stream_position + buf.len() as u64);
         trace!(
@@ -588,12 +597,16 @@ impl<P: StorageProvider> Read for StreamDownload<P> {
                 debug!("requested position already downloaded");
                 return self.handle_read(buf);
             }
+            first_missing = closest_set.end;
             debug!("requested position not yet downloaded");
         } else {
             debug!("stream position not yet downloaded");
         }
 
         self.handle.request_position(requested_position);
+        if self.handle.defer_gap_downloads {
+            self.handle.seek(first_missing);
+        }
         debug!(
             requested_position = requested_position,
             "waiting for requested position"
@@ -619,6 +632,11 @@ impl<P: StorageProvider> Seek for StreamDownload<P> {
 
         let absolute_seek_position = self.get_absolute_seek_position(relative_position)?;
         let absolute_seek_position = self.normalize_requested_position(absolute_seek_position);
+        if self.handle.defer_gap_downloads && Some(absolute_seek_position) == self.content_length {
+            return self
+                .output_reader
+                .seek(SeekFrom::Start(absolute_seek_position));
+        }
 
         debug!(absolute_seek_position, "absolute seek position");
         if let Some(closest_set) = self

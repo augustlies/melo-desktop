@@ -18,6 +18,7 @@ pub(crate) struct SourceHandle {
     pub(super) requested_position: RequestedPosition,
     pub(super) position_reached: PositionReached,
     pub(super) content_length: Option<u64>,
+    pub(crate) defer_gap_downloads: bool,
     pub(super) seek_tx: mpsc::Sender<u64>,
     pub(super) notify_read: NotifyRead,
 }
