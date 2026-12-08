@@ -4,7 +4,12 @@ use crate::{
     sources::import::{ImportBatch, ImportTrack},
 };
 use serde_json::{json, Value};
-use std::{io::Write, net::TcpListener, sync::mpsc, thread};
+use std::{
+    io::{Read, Write},
+    net::TcpListener,
+    sync::mpsc,
+    thread,
+};
 fn config(kind: Kind, base: &str) -> Config {
     let mut c = Config {
         kind,
@@ -832,5 +837,281 @@ fn private_truncated_http_audio_cannot_return_successful_partial_pcm() {
             "truncated private HTTP response returned partial PCM"
         );
         worker.join().unwrap();
+    }
+}
+
+fn search_document(kind: Kind, health_only: bool) -> Value {
+    match kind {
+        Kind::Http => {
+            json!({"tracks":[{"id":"fixture/id+&汉字","title":"Original Fixture","artist":"Melo Test","durationMs":2000,"isrc":"USAAA2600001"}]})
+        }
+        Kind::Opensubsonic if health_only => json!({"subsonic-response":{"status":"ok"}}),
+        Kind::Opensubsonic => {
+            json!({"subsonic-response":{"status":"ok","searchResult3":{"song":[song()]}}})
+        }
+    }
+}
+
+#[test]
+fn account_search_and_health_cancel_stalled_headers_bodies_release_slot_and_retry() {
+    use crate::auth::session::Slot;
+    use std::time::Instant;
+    // Both protocols, both operations, both HTTP stages and both terminal paths.
+    for kind in [Kind::Http, Kind::Opensubsonic] {
+        for health_only in [false, true] {
+            for partial_body in [false, true] {
+                for expire in [false, true] {
+                    let directory = tempfile::tempdir().unwrap();
+                    let path = directory.path().join("library.sqlite");
+                    drop(db::open(&path).unwrap());
+                    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+                    let base = format!("http://{}/music/", listener.local_addr().unwrap());
+                    let c = config(kind, &base);
+                    let (stalled_tx, stalled_rx) = mpsc::channel();
+                    let server = thread::spawn(move || {
+                        let bytes =
+                            serde_json::to_vec(&search_document(kind, health_only)).unwrap();
+                        for stalled in [true, false] {
+                            let mut socket = listener.accept().unwrap().0;
+                            let request = read_request(&mut socket);
+                            if kind == Kind::Http {
+                                assert!(request.contains("x-fixture-key: synthetic-http-secret"));
+                                assert!(request.starts_with("GET /music/search?"));
+                            } else {
+                                let method = if health_only {
+                                    "ping.view?"
+                                } else {
+                                    "search3.view?"
+                                };
+                                assert!(request.starts_with(&format!("GET /music/rest/{method}")));
+                                assert!(request.contains("u=fixture-user&t="));
+                                assert!(!request.contains("synthetic-secret"));
+                            }
+                            if !stalled || partial_body {
+                                write!(socket, "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n", bytes.len()).unwrap();
+                                socket
+                                    .write_all(if stalled { &bytes[..4] } else { &bytes })
+                                    .unwrap();
+                            }
+                            if stalled {
+                                stalled_tx.send(()).unwrap();
+                                match socket.read(&mut [0; 1]) {
+                                    Ok(0) => (),
+                                    Err(error)
+                                        if matches!(
+                                            error.kind(),
+                                            std::io::ErrorKind::ConnectionReset
+                                                | std::io::ErrorKind::ConnectionAborted
+                                        ) => {}
+                                    other => panic!(
+                                        "cancelled account operation kept TCP socket: {other:?}"
+                                    ),
+                                }
+                            }
+                        }
+                    });
+                    let slot = Arc::new(Slot::default());
+                    let session = slot.begin_request(11).unwrap();
+                    let (generation, expected) = session.generation();
+                    let generation_owner = Arc::downgrade(&generation);
+                    let worker_path = path.clone();
+                    let (done_tx, done_rx) = mpsc::channel();
+                    let worker = thread::spawn(move || {
+                        let load = requests(
+                            &c,
+                            generation,
+                            expected,
+                            Instant::now(),
+                            if expire {
+                                Duration::from_millis(400)
+                            } else {
+                                Duration::from_secs(30)
+                            },
+                        )
+                        .unwrap();
+                        let result = if health_only {
+                            health(&c, &load)
+                        } else {
+                            crate::commands::selfhost::import_config(
+                                &worker_path,
+                                &c,
+                                "Original",
+                                &load,
+                            )
+                            .map(|_| ())
+                        };
+                        drop(load);
+                        drop(session);
+                        done_tx.send(result).unwrap();
+                    });
+                    stalled_rx.recv_timeout(Duration::from_secs(3)).unwrap();
+                    assert!(slot.begin().is_err(), "overlapping operation was admitted");
+                    let cancelled = Instant::now();
+                    if !expire {
+                        slot.cancel_request(11);
+                    }
+                    let error = done_rx
+                        .recv_timeout(Duration::from_secs(2))
+                        .unwrap()
+                        .unwrap_err();
+                    assert!(cancelled.elapsed() < Duration::from_secs(2));
+                    assert!(
+                        error.contains(if expire { "timed out" } else { "superseded" }),
+                        "{error}"
+                    );
+                    for secret in ["synthetic", "fixture-user", "127.0.0.1", "http://"] {
+                        assert!(!error.contains(secret), "{error}");
+                    }
+                    worker.join().unwrap();
+                    let db = db::open(&path).unwrap();
+                    for table in ["tracks", "playlists", "track_sources", "entity_affinity"] {
+                        assert_eq!(
+                            db.query_row(&format!("SELECT count(*) FROM {table}"), [], |row| row
+                                .get::<_, i64>(
+                                0
+                            ))
+                            .unwrap(),
+                            0,
+                            "cancelled import modified {table}"
+                        );
+                    }
+                    drop(db);
+                    // Same slot, same server: retry must use the new generation.
+                    let session = slot.begin_request(12).unwrap();
+                    slot.cancel_request(11);
+                    session.check().expect("late cancellation affected retry");
+                    let c = config(kind, &base);
+                    let (generation, expected) = session.generation();
+                    let load = requests(
+                        &c,
+                        generation,
+                        expected,
+                        Instant::now(),
+                        Duration::from_secs(3),
+                    )
+                    .unwrap();
+                    if health_only {
+                        health(&c, &load).unwrap();
+                    } else {
+                        assert_eq!(
+                            crate::commands::selfhost::import_config(&path, &c, "Original", &load)
+                                .unwrap()
+                                .tracks,
+                            1
+                        );
+                        // Cancellation arriving after commit cannot undo a reported success.
+                        slot.cancel_request(12);
+                    }
+                    let db = db::open(&path).unwrap();
+                    assert_eq!(
+                        db.query_row("SELECT count(*) FROM tracks", [], |row| row
+                            .get::<_, i64>(0))
+                            .unwrap(),
+                        i64::from(!health_only)
+                    );
+                    drop(db);
+                    drop(load);
+                    drop(session);
+                    drop(slot);
+                    assert!(
+                        generation_owner.upgrade().is_none(),
+                        "account generation owner leaked"
+                    );
+                    server.join().unwrap();
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn account_deadline_and_cancel_before_http_do_not_connect() {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    listener.set_nonblocking(true).unwrap();
+    for kind in [Kind::Http, Kind::Opensubsonic] {
+        let c = config(kind, &format!("http://{}/", listener.local_addr().unwrap()));
+        assert!(requests(
+            &c,
+            Arc::new(AtomicU64::new(2)),
+            1,
+            std::time::Instant::now(),
+            Duration::from_secs(30)
+        )
+        .is_err());
+        assert!(requests(
+            &c,
+            Arc::new(AtomicU64::new(1)),
+            1,
+            std::time::Instant::now() - Duration::from_secs(31),
+            Duration::from_secs(30)
+        )
+        .is_err());
+    }
+    assert_eq!(
+        listener.accept().unwrap_err().kind(),
+        std::io::ErrorKind::WouldBlock
+    );
+}
+
+#[test]
+fn account_search_and_health_reject_redirect_targets_and_oversized_json() {
+    let target = TcpListener::bind("127.0.0.1:0").unwrap();
+    target.set_nonblocking(true).unwrap();
+    for kind in [Kind::Http, Kind::Opensubsonic] {
+        for health_only in [false, true] {
+            let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+            let c = config(
+                kind,
+                &format!("http://{}/music/", listener.local_addr().unwrap()),
+            );
+            let location = format!("http://{}/stolen", target.local_addr().unwrap());
+            let worker = thread::spawn(move || {
+                let mut socket = listener.accept().unwrap().0;
+                read_request(&mut socket);
+                write!(socket, "HTTP/1.1 302 Found\r\nLocation: {location}\r\nContent-Length: 0\r\nConnection: close\r\n\r\n").unwrap();
+            });
+            let load = requests(
+                &c,
+                Arc::new(AtomicU64::new(1)),
+                1,
+                std::time::Instant::now(),
+                Duration::from_secs(3),
+            )
+            .unwrap();
+            let result = if health_only {
+                health(&c, &load)
+            } else {
+                search_with_requests(&c, "Original", &load).map(|_| ())
+            };
+            assert!(result.unwrap_err().contains("302"));
+            worker.join().unwrap();
+            assert_eq!(
+                target.accept().unwrap_err().kind(),
+                std::io::ErrorKind::WouldBlock
+            );
+            for content in [
+                vec![b' '; MAX_JSON as usize + 1],
+                b"synthetic-private-document".to_vec(),
+            ] {
+                let (base, _, worker) = server(vec![(200, "application/json", content)]);
+                let c = config(kind, &base);
+                let load = requests(
+                    &c,
+                    Arc::new(AtomicU64::new(1)),
+                    1,
+                    std::time::Instant::now(),
+                    Duration::from_secs(3),
+                )
+                .unwrap();
+                let result = if health_only {
+                    health(&c, &load)
+                } else {
+                    search_with_requests(&c, "Original", &load).map(|_| ())
+                };
+                let error = result.unwrap_err();
+                assert!(!error.contains("synthetic"));
+                worker.join().unwrap();
+            }
+        }
     }
 }

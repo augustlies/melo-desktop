@@ -126,3 +126,10 @@ Run `pnpm build && pnpm test:e2e` to refresh browser evidence and `pnpm test:des
 
 - `v2-engine-loading.json`: original synthetic blocked jobs, private-loopback HTTP and cached-read cancellation. Records the two pre-fix failures, one-active/one-pending foreground/speculation lanes, capture cleanup, panic recovery, 32 connection closures, paused same-ID fallback and stale commands/completions. An additional 16 stalled-load shutdowns assert socket EOF and generation/output owner release without waiting for the network timeout. No owner credentials, live-provider or physical-audio claims.
 - `v2-engine-loading-native.png`: inspected local lyrics/paused playback regression from this round's isolated real Linux Tauri/WebKitGTK acceptance. The HTTP/worker behavior is established by the Rust tests, not this local UI screenshot. Windows installation/listening remains pending.
+
+
+### v0.1.27 Self-hosted account cancellation
+
+- `v2-selfhost-cancel.png` / `v2-selfhost-cancel-light-en.png`: Chromium with explicitly simulated IPC, Chinese dark glass / English light and reduced motion. Cancellation remains beside the initiating action, blocks retry until worker completion and preserves the same transport. Only original synthetic search metadata is shown; inputs contain no credential payloads.
+- `v2-selfhost-cancel.json`: separately executed private-loopback Rust assertions: 16 stalled header/body cases across both protocols and health/import, TCP EOF, scoped request cancellation, no cancelled import writes, retry and owner release. These are automated fixture results, not live-server/Windows hardware acceptance. Native desktop regression results are recorded in PROGRESS.md.
+- `v2-selfhost-cancel-native.png`: inspected original local lyrics and paused transport from this round's real Tauri/WebKitGTK regression on private Xvfb/D-Bus/PulseAudio. It records local UI/playback compatibility; HTTP cancellation is established by the separate loopback tests. Windows hardware/live-server checks remain pending.

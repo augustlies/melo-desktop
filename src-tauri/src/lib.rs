@@ -588,6 +588,7 @@ pub fn run() {
             commands::accounts::spotify_sync,
             commands::selfhost::selfhost_configure,
             commands::selfhost::selfhost_check,
+            commands::selfhost::selfhost_cancel,
             commands::selfhost::selfhost_import
         ])
         .build(tauri::generate_context!())

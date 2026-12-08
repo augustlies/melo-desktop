@@ -2,7 +2,7 @@ import { useLanguage } from '../lib/useLanguage'
 import { useEffect, useRef, useState } from 'react'
 import { Check, Link2, LogOut, RefreshCw } from 'lucide-react'
 import { GlassAction } from '../components/glass/GlassSurface'
-import { beginYtmLogin, cancelAccount, getCredentialStatus, isDesktop, loginSpotify, onAccountLogin, removeCredential, storeCredential, syncSpotify, type CredentialId } from '../lib/ipc'
+import { beginYtmLogin, cancelAccount, cancelSelfhost, getCredentialStatus, isDesktop, loginSpotify, onAccountLogin, removeCredential, storeCredential, syncSpotify, type CredentialId } from '../lib/ipc'
 import './AccountsPage.css'
 import { SelfHostedSources } from '../components/SelfHostedSources'
 
@@ -10,6 +10,7 @@ export function AccountsPage({ solid }: { solid: boolean }) {
   const { t } = useLanguage()
   const [configured, setConfigured] = useState<CredentialId[]>([])
   const [busy, setBusy] = useState<string | null>('status')
+  const [cancelling, setCancelling] = useState(false)
   const [message, setMessage] = useState('')
   const [error, setError] = useState('')
   const [clientId, setClientId] = useState('')
@@ -20,6 +21,7 @@ export function AccountsPage({ solid }: { solid: boolean }) {
   const sequence = useRef(0)
   const pendingYtm = useRef<number | null>(null)
   const running = useRef<string | null>(null)
+  const selfhostRequest = useRef<number | null>(null)
   const desktop = isDesktop()
 
   useEffect(() => {
@@ -48,12 +50,18 @@ export function AccountsPage({ solid }: { solid: boolean }) {
       if (running.current === 'ytm' || running.current === 'spotify' || running.current === 'sync') {
         void cancelAccount(running.current === 'ytm' ? 'ytm' : 'spotify').catch(() => {})
       }
+      if (selfhostRequest.current !== null) {
+        void cancelSelfhost(selfhostRequest.current).catch(() => {})
+      }
       pendingYtm.current = null
     }
   }, [])
 
   async function run(name: string, action: () => Promise<string>) {
+    if (running.current) return
     const operation = ++sequence.current
+    selfhostRequest.current = null
+    setCancelling(false)
     setBusy(name); running.current = name; setError(''); setMessage('')
     try {
       const message = await action()
@@ -62,7 +70,16 @@ export function AccountsPage({ solid }: { solid: boolean }) {
       const status = await getCredentialStatus()
       if (operation === sequence.current) setConfigured(status?.configured ?? [])
     } catch (cause) { if (operation === sequence.current) setError(String(cause)) }
-    finally { if (operation === sequence.current) { setBusy(null); running.current = null } }
+    finally { if (operation === sequence.current) { setBusy(null); running.current = null; selfhostRequest.current = null } }
+  }
+  async function cancelSelfhostOperation() {
+    if (cancelling || selfhostRequest.current === null) return
+    const operation = sequence.current
+    setCancelling(true)
+    try { await cancelSelfhost(selfhostRequest.current) }
+    catch (cause) {
+      if (operation === sequence.current && running.current) { setError(String(cause)); setCancelling(false) }
+    }
   }
   async function startYtm() {
     setBusy('ytm'); running.current = 'ytm'; setError(''); setMessage('请在独立窗口登录。完成后窗口会自动关闭。')
@@ -114,6 +131,6 @@ export function AccountsPage({ solid }: { solid: boolean }) {
         <div className="account-actions"><GlassAction solid={solid} type="submit" disabled={disabled}>{t("加密保存")} {name}</GlassAction><GlassAction solid={solid} type="button" disabled={disabled || !configured.includes(id)} onClick={() => void run('remove', async () => { await removeCredential(id); return t(`${name} 凭据已移除。`, `${name} credentials removed.`) })} icon={<LogOut />}>{t("移除")} {name}</GlassAction></div>
       </form>
     </article>)}
-    <SelfHostedSources solid={solid} configured={configured} disabled={disabled} run={run} />
+    <SelfHostedSources registerRequest={id => { selfhostRequest.current = id }} busy={busy} cancelling={cancelling} cancel={() => void cancelSelfhostOperation()} solid={solid} configured={configured} disabled={disabled} run={run} />
   </section>
 }

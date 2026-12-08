@@ -289,3 +289,8 @@ See [docs/UPDATES.md](docs/UPDATES.md) for release/key rotation and verification
 0.1.26 将 OpenSubsonic/HTTP 自建音源的播放解析与音频读取迁入可取消的有界临时流，不再先整包复制压缩音频。元数据、音频响应头/正文与 Range 请求共用加载代次和 30 秒总时限；鉴权只发往已配置同源，拒绝重定向，签名/鉴权查询不进入流日志。两种协议的合成 WebM 测试只读取 135,411 字节便跳过 8 MiB 空洞，12,000 帧 PCM 与原始夹具相同。仍先完成 PCM 解码再播放；系统密钥环调用、真实服务器和 Windows 听感不属于这些测试的覆盖范围。
 
 0.1.26 moves OpenSubsonic/HTTP playback resolution and audio reads into cancellable bounded temporary streams, removing the full compressed-audio copy. Metadata, media headers/bodies and Range requests share the initiating generation and a 30-second total deadline. Authentication stays on the configured origin, redirects are rejected, and stream diagnostics redact signed/authentication queries. Synthetic WebM tests for both protocols skip an 8 MiB hole with 135,411 transferred bytes and reproduce all 12,000 PCM frames. Playback still waits for PCM decoding; OS keyring calls, live servers and Windows physical listening remain outside this fixture coverage.
+
+
+0.1.27 为账号页的自建音源检查/搜索导入增加取消；离开账号页也会取消。响应头、正文和入库前检查共用操作代次及30秒总时限，后台结束后才能重试；已提交的导入仍报告成功。同源鉴权、禁重定向与2 MiB JSON上限保留。系统密钥环调用仍不可抢占；真实服务器与Windows实机验证待主人完成。
+
+0.1.27 adds cancellation to self-hosted connection checks and search imports on the accounts page, including cancellation when leaving that page. HTTP headers, bodies and precommit checks share the operation generation and 30-second total deadline; retry waits for worker completion, and committed imports still report success. Same-origin authentication, disabled redirects and the 2 MiB JSON limit remain enforced. OS keyring calls remain uninterruptible; live-server and Windows hardware verification are pending.

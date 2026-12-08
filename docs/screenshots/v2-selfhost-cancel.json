@@ -1,0 +1,63 @@
+{
+  "version": "0.1.27",
+  "scope": "Original synthetic fixtures on private loopback; UI uses explicitly simulated IPC",
+  "rustTests": [
+    "account_search_and_health_cancel_stalled_headers_bodies_release_slot_and_retry",
+    "account_deadline_and_cancel_before_http_do_not_connect",
+    "account_search_and_health_reject_redirect_targets_and_oversized_json"
+  ],
+  "protocols": [
+    "OpenSubsonic",
+    "HTTP"
+  ],
+  "operations": [
+    "health check",
+    "search import"
+  ],
+  "stalledStages": [
+    "response headers",
+    "partial JSON body"
+  ],
+  "terminalConditions": [
+    "initiating request-ID cancellation",
+    "shared total deadline"
+  ],
+  "stalledCases": 16,
+  "assertedCompletionBoundMs": 2000,
+  "assertions": [
+    "real TCP EOF/reset after cancellation or deadline",
+    "slot rejects overlapping operations",
+    "new request on same slot succeeds",
+    "delayed cancellation for the old request cannot cancel retry",
+    "cancelled imports add no tracks/playlists/track_sources/entity_affinity",
+    "successful import remains committed after late cancellation",
+    "generation weak owner released",
+    "cancelled/expired context does not connect",
+    "redirect target is never contacted",
+    "2 MiB JSON limit and malformed documents rejected without echo"
+  ],
+  "frontendTests": 5,
+  "pending": [
+    "OS/keyring preemption",
+    "provider matcher cancellation lifecycle",
+    "live server acceptance",
+    "Windows hardware/installation/physical listening"
+  ],
+  "nativeRegression": {
+    "driver": "pnpm test:desktop",
+    "returnCode": 0,
+    "isolation": [
+      "private Xvfb/Openbox",
+      "private D-Bus",
+      "private PulseAudio"
+    ],
+    "manualSkipMs": 3082,
+    "naturalCompletedMs": 46430,
+    "sleepTimerSeconds": 60.12,
+    "restoredQueueTracks": 30,
+    "restoredPausedPositionMs": 12000,
+    "freshListeningAfterRestartMs": 4415,
+    "restoredMetadataTables": 11,
+    "scope": "Local synthetic playback/window/library regression; account HTTP cancellation is proven separately by loopback tests"
+  }
+}

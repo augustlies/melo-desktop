@@ -7,14 +7,10 @@ use super::{
 };
 use crate::auth::vault::{SecretId, Vault};
 use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine as _};
-use reqwest::{
-    blocking::{Client, Response},
-    header::{HeaderMap, HeaderName, HeaderValue},
-};
+use reqwest::header::{HeaderMap, HeaderName, HeaderValue};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::{
-    io::Read,
     path::{Path, PathBuf},
     sync::{
         atomic::{AtomicU64, Ordering},
@@ -249,32 +245,22 @@ pub fn save(app_data: &Path, mut config: Config) -> Result<(), String> {
         .set(config.kind.secret(), json)
         .map_err(|e| e.to_string())
 }
-pub fn client() -> Result<Client, String> {
-    Client::builder()
-        .redirect(reqwest::redirect::Policy::none())
-        .connect_timeout(Duration::from_secs(5))
-        .timeout(Duration::from_secs(30))
-        .user_agent("Melo/0.1")
-        .build()
-        .map_err(|_| "Unable to initialize source HTTP client".into())
-}
-pub fn json(response: Response) -> Result<serde_json::Value, String> {
-    let mut bytes = Vec::new();
-    let status = response.status();
-    if !status.is_success() {
-        return Err(format!("Source HTTP {}", status.as_u16()));
-    }
-    if response.content_length().is_some_and(|n| n > MAX_JSON) {
-        return Err("Source JSON exceeds 2 MiB".into());
-    }
-    response
-        .take(MAX_JSON + 1)
-        .read_to_end(&mut bytes)
-        .map_err(|_| "Unable to read source JSON")?;
-    if bytes.len() as u64 > MAX_JSON {
-        return Err("Source JSON exceeds 2 MiB".into());
-    }
-    serde_json::from_slice(&bytes).map_err(|_| "Invalid source JSON".into())
+/// A single backend-only generation/deadline covers search or health headers/body.
+pub(crate) fn requests(
+    config: &Config,
+    generation: Arc<AtomicU64>,
+    expected: u64,
+    started: std::time::Instant,
+    timeout: Duration,
+) -> Result<crate::audio::stream::PrivateLoad, String> {
+    crate::audio::stream::PrivateLoad::new(
+        Url::parse(&config.base_url).unwrap().origin(),
+        config.headers()?,
+        generation,
+        expected,
+        started,
+        timeout,
+    )
 }
 pub fn query(value: &str) -> Result<&str, String> {
     let value = value.trim();
@@ -284,15 +270,30 @@ pub fn query(value: &str) -> Result<&str, String> {
     Ok(value)
 }
 pub fn search(config: &Config, query_text: &str) -> Result<Vec<ImportTrack>, String> {
+    let load = requests(
+        config,
+        Arc::new(AtomicU64::new(0)),
+        0,
+        std::time::Instant::now(),
+        Duration::from_secs(30),
+    )?;
+    search_with_requests(config, query_text, &load)
+}
+pub(crate) fn search_with_requests(
+    config: &Config,
+    query_text: &str,
+    load: &crate::audio::stream::PrivateLoad,
+) -> Result<Vec<ImportTrack>, String> {
+    load.check()?;
     let query_text = query(query_text)?;
-    let client = client()?;
     let tracks = match config.kind {
-        Kind::Opensubsonic => super::subsonic::search(&client, config, query_text)?,
-        Kind::Http => super::http::search(&client, config, query_text)?,
+        Kind::Opensubsonic => super::subsonic::search(load, config, query_text)?,
+        Kind::Http => super::http::search(load, config, query_text)?,
     };
     let mut seen = std::collections::HashSet::new();
     let mut out = Vec::new();
     for mut track in tracks {
+        load.check()?;
         super::import::validate_track(&mut track)?;
         if let Some(source) = &track.source {
             if seen.insert(source.source_id.clone()) {
@@ -302,14 +303,16 @@ pub fn search(config: &Config, query_text: &str) -> Result<Vec<ImportTrack>, Str
     }
     Ok(out)
 }
-pub fn health(config: &Config) -> Result<(), String> {
-    let client = client()?;
+pub(crate) fn health(
+    config: &Config,
+    load: &crate::audio::stream::PrivateLoad,
+) -> Result<(), String> {
     match config.kind {
         Kind::Opensubsonic => {
-            super::subsonic::request(&client, config, "ping.view", &[])?;
+            super::subsonic::request(load, config, "ping.view", &[])?;
         }
         Kind::Http => {
-            search(config, "Melo")?;
+            search_with_requests(config, "Melo", load)?;
         }
     }
     Ok(())

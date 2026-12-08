@@ -3,9 +3,9 @@ use super::{
     import::{ImportTrack, Source},
     selfhost::{self, Config, LIMIT},
 };
+use crate::audio::stream::PrivateLoad;
 use aes_gcm::aead::{rand_core::RngCore, OsRng};
 use md5::{Digest, Md5};
-use reqwest::blocking::Client;
 use serde_json::Value;
 use url::Url;
 use zeroize::Zeroizing;
@@ -32,17 +32,13 @@ fn endpoint(config: &Config, method: &str, params: &[(&str, &str)]) -> Result<Ur
         .extend_pairs(params.iter().copied());
     Ok(url)
 }
-pub fn request(
-    client: &Client,
+pub(crate) fn request(
+    load: &PrivateLoad,
     config: &Config,
     method: &str,
     params: &[(&str, &str)],
 ) -> Result<Value, String> {
-    let response = client
-        .get(endpoint(config, method, params)?)
-        .send()
-        .map_err(|_| "Subsonic request failed")?;
-    response_data(selfhost::json(response)?)
+    response_data(load.json(endpoint(config, method, params)?, selfhost::MAX_JSON)?)
 }
 fn response_data(json: Value) -> Result<Value, String> {
     let data = json
@@ -58,9 +54,13 @@ fn response_data(json: Value) -> Result<Value, String> {
     }
     Ok(data.clone())
 }
-pub fn search(client: &Client, config: &Config, query: &str) -> Result<Vec<ImportTrack>, String> {
+pub(crate) fn search(
+    load: &PrivateLoad,
+    config: &Config,
+    query: &str,
+) -> Result<Vec<ImportTrack>, String> {
     let data = request(
-        client,
+        load,
         config,
         "search3.view",
         &[

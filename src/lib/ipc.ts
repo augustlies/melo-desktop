@@ -381,11 +381,16 @@ export interface SelfhostConfig { kind: SelfhostKind; baseUrl: string; username:
 export function configureSelfhost(config: SelfhostConfig): Promise<CredentialAck> {
   return invoke('selfhost_configure', { requestId: ++requestSequence, config })
 }
-export function checkSelfhost(kind: SelfhostKind): Promise<CredentialAck> {
-  return invoke('selfhost_check', { requestId: ++requestSequence, kind })
+export function checkSelfhost(kind: SelfhostKind) {
+  const requestId = ++requestSequence
+  return { requestId, result: invoke<CredentialAck>('selfhost_check', { requestId, kind }) }
 }
-export function importSelfhost(kind: SelfhostKind, query: string): Promise<LibraryResponse<ImportSummary>> {
-  return invoke('selfhost_import', { requestId: ++requestSequence, kind, query })
+export function importSelfhost(kind: SelfhostKind, query: string) {
+  const requestId = ++requestSequence
+  return { requestId, result: invoke<LibraryResponse<ImportSummary>>('selfhost_import', { requestId, kind, query }) }
+}
+export function cancelSelfhost(requestId: number): Promise<void> {
+  return invoke('selfhost_cancel', { requestId })
 }
 
 export interface UpdateStatus { requestId: number; enabled: boolean; readyVersion: string | null }

@@ -1,10 +1,11 @@
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { AccountsPage } from './AccountsPage'
 import * as ipc from '../lib/ipc'
 vi.mock('../lib/ipc', () => ({
   isDesktop: vi.fn(() => true), getCredentialStatus: vi.fn(), onAccountLogin: vi.fn(),
   beginYtmLogin: vi.fn(), cancelAccount: vi.fn(async () => {}), loginSpotify: vi.fn(),
+  cancelSelfhost: vi.fn(async () => {}), configureSelfhost: vi.fn(), checkSelfhost: vi.fn(), importSelfhost: vi.fn(),
   removeCredential: vi.fn(), storeCredential: vi.fn(), syncSpotify: vi.fn(),
 }))
 let loginEvent: (event: ipc.AccountLoginEvent) => void
@@ -88,4 +89,69 @@ it('immediately clears a ListenBrainz token and only sends it into the encrypted
   expect(token).toHaveValue('')
   expect(ipc.storeCredential).toHaveBeenCalledWith('listenbrainz_token', 'synthetic-only-token')
   await waitFor(() => expect(save).toBeEnabled())
+})
+
+it.each(['opensubsonic', 'http'] as const)('cancels %s imports, waits for worker completion, then permits retry', async kind => {
+  vi.mocked(ipc.getCredentialStatus).mockResolvedValue({ requestId: 1, configured: ['subsonic_config', 'http_source_config'] })
+  let rejectImport: (error: Error) => void = () => {}
+  vi.mocked(ipc.importSelfhost).mockReturnValueOnce({ requestId: 20, result: new Promise((_, reject) => { rejectImport = reject }) })
+  render(<AccountsPage solid />)
+  const card = within(screen.getByRole('article', { name: kind === 'http' ? 'HTTP 自建音源' : 'OpenSubsonic / Navidrome' }))
+  const submit = card.getByRole('button', { name: '搜索并导入' })
+  await waitFor(() => expect(submit).toBeEnabled())
+  fireEvent.change(card.getByLabelText('搜索服务器并导入前 50 首'), { target: { value: 'Original' } })
+  fireEvent.click(submit)
+  expect(ipc.importSelfhost).toHaveBeenCalledWith(kind, 'Original')
+  const cancel = card.getByRole('button', { name: '取消操作' })
+  fireEvent.click(cancel)
+  expect(ipc.cancelSelfhost).toHaveBeenCalledWith(20)
+  expect(submit).toBeDisabled()
+  expect(card.getByRole('button', { name: '正在取消，请稍候…' })).toBeDisabled()
+  await act(async () => rejectImport(new Error('source request superseded')))
+  await waitFor(() => expect(submit).toBeEnabled())
+  expect(screen.getByRole('alert')).toHaveTextContent('source request superseded')
+  vi.mocked(ipc.importSelfhost).mockReturnValueOnce({ requestId: 22, result: Promise.resolve({ requestId: 22, data: { playlistId: 'fixture', tracks: 1 } }) })
+  fireEvent.click(submit)
+  await waitFor(() => expect(screen.getByRole('status')).toHaveTextContent('已导入 1 首'))
+})
+
+it.each(['opensubsonic', 'http'] as const)('cancels %s health checks on unmount and ignores delayed completion', async kind => {
+  vi.mocked(ipc.getCredentialStatus).mockResolvedValue({ requestId: 1, configured: ['subsonic_config', 'http_source_config'] })
+  let complete: (ack: ipc.CredentialAck) => void = () => {}
+  vi.mocked(ipc.checkSelfhost).mockReturnValueOnce({ requestId: 21, result: new Promise(resolve => { complete = resolve }) })
+  const view = render(<AccountsPage solid />)
+  const card = within(screen.getByRole('article', { name: kind === 'http' ? 'HTTP 自建音源' : 'OpenSubsonic / Navidrome' }))
+  const check = card.getByRole('button', { name: '检查连接' })
+  await waitFor(() => expect(check).toBeEnabled())
+  fireEvent.click(check)
+  expect(card.getByRole('button', { name: '取消操作' })).toBeEnabled()
+  view.unmount()
+  expect(ipc.cancelSelfhost).toHaveBeenCalledWith(21)
+  const reads = vi.mocked(ipc.getCredentialStatus).mock.calls.length
+  await act(async () => complete({ requestId: 2 }))
+  expect(ipc.getCredentialStatus).toHaveBeenCalledTimes(reads)
+})
+
+it('preserves committed import success when cancellation finishes late', async () => {
+  vi.mocked(ipc.getCredentialStatus).mockResolvedValue({ requestId: 1, configured: ['http_source_config'] })
+  let complete: (ack: ipc.LibraryResponse<ipc.ImportSummary>) => void = () => {}
+  let rejectCancel: (error: Error) => void = () => {}
+  vi.mocked(ipc.importSelfhost).mockReturnValueOnce({ requestId: 20, result: new Promise(resolve => { complete = resolve }) })
+  vi.mocked(ipc.cancelSelfhost).mockImplementationOnce(() => new Promise((_, reject) => { rejectCancel = reject }))
+  render(<AccountsPage solid />)
+  const card = within(screen.getByRole('article', { name: 'HTTP 自建音源' }))
+  const submit = card.getByRole('button', { name: '搜索并导入' })
+  await waitFor(() => expect(submit).toBeEnabled())
+  fireEvent.change(card.getByLabelText('搜索服务器并导入前 50 首'), { target: { value: 'Original' } })
+  fireEvent.click(submit)
+  fireEvent.click(card.getByRole('button', { name: '取消操作' }))
+  await act(async () => complete({ requestId: 2, data: { playlistId: 'fixture', tracks: 1 } }))
+  await waitFor(() => expect(submit).toBeEnabled())
+  // Start a newer action before the old cancellation error arrives.
+  vi.mocked(ipc.checkSelfhost).mockReturnValueOnce({ requestId: 23, result: Promise.resolve({ requestId: 23 }) })
+  fireEvent.click(card.getByRole('button', { name: '检查连接' }))
+  await waitFor(() => expect(screen.getByRole('status')).toHaveTextContent('音源连接检查通过'))
+  await act(async () => rejectCancel(new Error('old cancellation failure')))
+  expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+  expect(screen.getByRole('status')).toHaveTextContent('音源连接检查通过')
 })

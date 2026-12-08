@@ -56,3 +56,72 @@ test('prepared update notice, saved opt-out and private source forms with simula
   expect(commands).not.toContain('updater_install')
   expect(commands).not.toContain('plugin:process|restart')
 })
+
+test('self-hosted search cancellation waits for completion and navigation cancels checks with simulated IPC', async ({ page }) => {
+  await page.addInitScript(() => {
+    let fail: ((reason: string) => void) | null = null
+    let cancelled = false
+    let imported = false
+    const calls: string[] = []
+    Object.defineProperty(globalThis, '__selfhostCancelFixture', { value: {
+      calls, complete: () => { fail?.('Source request superseded'); fail = null },
+    } })
+    Object.defineProperty(globalThis, '__TAURI_INTERNALS__', { value: {
+      metadata: { currentWindow: { label: 'main' } }, transformCallback: () => 1,
+      invoke: async (command: string, args: Record<string, unknown>) => {
+        calls.push(command)
+        if (command === 'plugin:event|listen') return 1
+        if (command === 'library_playlists') return { requestId: args.requestId, data: [] }
+        if (command === 'updater_preferences') return { requestId: args.requestId, enabled: false, readyVersion: null }
+        if (command === 'credential_status') return { requestId: args.requestId, configured: ['http_source_config'] }
+        if (command === 'selfhost_import') {
+          if (cancelled) { imported = true; return { requestId: args.requestId, data: { playlistId: 'fixture', tracks: 1 } } }
+          return new Promise((_, reject) => { fail = reject })
+        }
+        if (command === 'selfhost_check') return new Promise((_, reject) => { fail = reject })
+        if (command === 'selfhost_cancel') {
+          if (typeof args.requestId !== 'number') throw new Error('Missing cancellation request ID')
+          cancelled = true
+          if (imported) { fail?.('Source request superseded'); fail = null }
+          return null
+        }
+        return null
+      },
+    } })
+    Object.defineProperty(globalThis, '__TAURI_EVENT_PLUGIN_INTERNALS__', { value: { unregisterListener: () => {} } })
+  })
+  await page.goto('/')
+  await page.getByRole('button', { name: '账号', exact: true }).click()
+  const server = page.getByRole('article', { name: 'HTTP 自建音源' })
+  await server.getByLabel('搜索服务器并导入前 50 首').fill('Original Fixture')
+  const submit = server.getByRole('button', { name: '搜索并导入' })
+  await submit.click()
+  await expect(server.getByRole('status')).toContainText('正在访问自建音源')
+  await server.getByRole('button', { name: '取消操作' }).click()
+  await expect(server.getByRole('button', { name: '正在取消，请稍候…' })).toBeDisabled()
+  await expect(submit).toBeDisabled()
+  await page.screenshot({ animations: 'disabled', path: 'docs/screenshots/v2-selfhost-cancel.png' })
+  await page.getByRole('button', { name: '外观设置' }).click()
+  await page.getByRole('button', { name: '浅色', exact: true }).click()
+  await page.getByRole('button', { name: '就这样听' }).click()
+  await expect(page.getByRole('dialog')).not.toBeVisible()
+  await page.getByRole('button', { name: 'Language / 语言' }).click()
+  await page.emulateMedia({ reducedMotion: 'reduce' })
+  const englishServer = page.getByRole('article', { name: 'Self-hosted HTTP source' })
+  await expect(englishServer.getByRole('status')).toContainText('Contacting your music server')
+  await expect(englishServer.getByRole('button', { name: 'Cancelling, please wait…' })).toBeDisabled()
+  await expect(page.locator('html')).toHaveAttribute('data-perf', 'low')
+  await page.screenshot({ animations: 'disabled', path: 'docs/screenshots/v2-selfhost-cancel-light-en.png' })
+  await page.getByRole('button', { name: 'Language / 语言' }).click()
+  await page.evaluate(() => (globalThis as unknown as { __selfhostCancelFixture: { complete: () => void } }).__selfhostCancelFixture.complete())
+  await expect(submit).toBeEnabled()
+  await expect(page.getByRole('alert')).toContainText('Source request superseded')
+  await submit.click()
+  await expect(page.getByRole('status')).toContainText('已导入 1 首')
+  await expect(submit).toBeEnabled()
+  await server.getByRole('button', { name: '检查连接' }).click()
+  await page.getByRole('button', { name: '首页', exact: true }).click()
+  const calls = await page.evaluate(() => (globalThis as unknown as { __selfhostCancelFixture: { calls: string[] } }).__selfhostCancelFixture.calls)
+  expect(calls.filter(command => command === 'selfhost_cancel')).toHaveLength(2)
+  expect(calls.filter(command => /^(player_(load|play|pause|stop|seek|queue_next)$|library_resolve$)/.test(command))).toHaveLength(0)
+})

@@ -3,7 +3,7 @@ use super::{
     import::{ImportTrack, Source},
     selfhost::{self, Config, LIMIT},
 };
-use reqwest::blocking::Client;
+use crate::audio::stream::PrivateLoad;
 use serde::Deserialize;
 use url::Url;
 #[derive(Deserialize)]
@@ -26,25 +26,25 @@ struct Media {
     id: String,
     url: String,
 }
-pub fn search(client: &Client, config: &Config, query: &str) -> Result<Vec<ImportTrack>, String> {
-    let response = client
-        .get(config.endpoint("search"))
-        .headers(config.headers()?)
-        .query(&[
-            ("q", query),
-            (
-                "isrc",
-                if query.len() == 12 && query.bytes().all(|b| b.is_ascii_alphanumeric()) {
-                    query
-                } else {
-                    ""
-                },
-            ),
-            ("limit", "50"),
-        ])
-        .send()
-        .map_err(|_| "HTTP source search failed")?;
-    let data: Search = serde_json::from_value(selfhost::json(response)?)
+pub(crate) fn search(
+    load: &PrivateLoad,
+    config: &Config,
+    query: &str,
+) -> Result<Vec<ImportTrack>, String> {
+    let mut url = config.endpoint("search");
+    url.query_pairs_mut().extend_pairs([
+        ("q", query),
+        (
+            "isrc",
+            if query.len() == 12 && query.bytes().all(|b| b.is_ascii_alphanumeric()) {
+                query
+            } else {
+                ""
+            },
+        ),
+        ("limit", "50"),
+    ]);
+    let data: Search = serde_json::from_value(load.json(url, selfhost::MAX_JSON)?)
         .map_err(|_| "Invalid HTTP source search response")?;
     if data.tracks.len() > LIMIT {
         return Err("HTTP source search exceeded result limit".into());

@@ -247,6 +247,7 @@ export const translations: Record<string, string> = {
   "使用你自己的开发者应用连接收藏": "Connect your collection with your own developer app",
   "Spotify Developer Dashboard 中的 Client ID": "Client ID from Spotify Developer Dashboard",
   "端口": "port",
+  "正在访问自建音源，请稍候…": "Contacting your music server, please wait…",
   "正在同步，请稍候…": "Syncing, please wait…",
   "等待登录，最长 5 分钟…": "Waiting for sign in, up to 5 minutes…",
   "正在取消，请稍候…": "Cancelling, please wait…",
