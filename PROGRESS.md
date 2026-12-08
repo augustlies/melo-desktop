@@ -12,7 +12,9 @@ Status: IN PROGRESS — 按TASK第二阶段持续打磨至2026-12-20，不写DON
 
 - **最终本地全通过**：103 Vitest / **45 Chromium全量（退出0，2.2分钟）** / 2 Node / 156 Rust，fmt/Clippy -D warnings、依赖边界均通过。最终 `pnpm tauri build`退出0，deb **97,106,560 bytes** / rpm **97,108,979 bytes**（各92.61MiB），dpkg版本0.1.15；未新增Rust依赖。
 - **最终完整 `pnpm test:desktop`退出0**：专用Xvfb/Openbox/D-Bus/PulseAudio，真实Q/Tab/Alt+Down将30首队列第1/2首恰好交换一次，Alt+Up逐项恢复原顺序并持久化；MPRIS metadata/暂停 **22,852,000µs**完全一致、历史会话保持9条。已目视 `v2-queue-editor-native.png` 与核对JSON，按钮/当前行/排序焦点完整。整套同时通过 **3,108ms manual_skip / 45,731ms自然completed**、实际PNG/MPRIS/歌词/mini、删除SQLite后schema4的11表逐字段恢复、30首/12秒恢复、真实一分钟timer **60.205秒 / 22,722,000µs**、2,000首滚动与真实GTK目录/拖放。没有把首次失败当完成；只保留本轮新增v2-queue截图/JSON，旧验收归档已还原。
-- 本轮产品/验收/文档准备提交推送；Windows CI、不可移动v0.1.15签名tag、实际公开安装包下载/生产验签将在后续补录。Windows实际安装/重启、物理听感/SMTC/Snap/混合DPI和live账号仍待主人验证。
+- 功能提交 **a9c77c45031a68be81e242fa5f501250eef6f07d** 已推送main，API核对不可移动 **v0.1.15** tag精确绑定该提交。[Windows签名发行47927156476](https://github.com/augustlies/melo-desktop/actions/runs/47927156476)已success；Linux真实匿名 **0.1.1→0.1.15** 发现/下载/生产签名版本绑定通过，篡改/版本伪造拒绝，独立sig与manifest一致，SHA-256匹配GitHub asset digest：**61,254,109 bytes / `08497ef14ff7c4c4abbc297da5725fb8ab8002bdaf265ee770a586947f78b20f`**。未执行安装器，证据 `docs/releases/v0.1.15-verification.json`。最终CI47927156580结果待下方补录；Windows实际安装/重启、物理听感/SMTC/Snap/混合DPI和live账号仍待主人验证。
+
+- 远端Frontend已全绿（103 Vitest/45 Chromium），Windows NSIS/Windows **150 Rust**与真实Credential Manager **10,522-byte Cookie / 32-byte key**跨进程测试也success；公开签名发行及Linux匿名生产验签均success。CI首次Linux长期停在apt，本轮查看取消后的实际日志确认 **azure.archive.ubuntu.com下载极慢（fonts-noto-cjk 61.2 MB仍未完成）**，尚未进入应用编译/测试；与上轮相同步骤79秒相比已超过11分钟。已保留成功jobs，仅重跑Linux到attempt2（同一a9c77c4）；不把主动取消计为应用失败，也不以仓库内既有截图充当该次native证据。最终结果待下方补录。
 
 ## 本轮完成（2026-12-07：第二阶段 0.1.14 迷你播放器与置顶小窗）
 - 开工先读 TASK / PROGRESS / AGENTS / RESEARCH 5.1–5.4。HEAD **8cb7bd4** 是0.1.13收尾自动保存；0.1.13 CI **47880001901** / Windows签名Release **47880001611**均成功。本轮实际匿名下载0.1.13公开61271345字节安装包，生产验证 **0.1.1→0.1.13**、篡改/版本伪造拒绝通过，SHA256 `8a2417f4de2ba633ae41bf5aaefd255855f5d3b510c902a4161bf1f222763b4a`；未执行安装，不移动旧tag。

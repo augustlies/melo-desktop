@@ -1,0 +1,27 @@
+{
+  "source": "Real public GitHub Release; anonymous HTTPS download and production Rust updater helper",
+  "verifiedAtUtc": "2026-12-07T21:55:59Z",
+  "fromVersion": "0.1.1",
+  "version": "0.1.15",
+  "installerBytes": 61254109,
+  "sha256": "08497ef14ff7c4c4abbc297da5725fb8ab8002bdaf265ee770a586947f78b20f",
+  "githubAssetDigest": "sha256:08497ef14ff7c4c4abbc297da5725fb8ab8002bdaf265ee770a586947f78b20f",
+  "anonymous": true,
+  "installed": false,
+  "tagCommit": "a9c77c45031a68be81e242fa5f501250eef6f07d",
+  "releaseWorkflow": "https://github.com/augustlies/melo-desktop/actions/runs/47927156476",
+  "ciWorkflow": "https://github.com/augustlies/melo-desktop/actions/runs/47927156580",
+  "releaseWorkflowResult": "success",
+  "ciWorkflowResult": "pending",
+  "checksPassed": [
+    "manifest and both platform aliases match immutable tag",
+    "standalone sig matches manifest",
+    "production signature and signed version verified",
+    "installer tamper and version forgery rejected",
+    "SHA-256 matches GitHub asset digest"
+  ],
+  "pendingOwnerVerification": [
+    "Windows 10/11 installation/restart, Explorer drag/drop, mixed DPI and physical audio",
+    "Live provider/account coverage"
+  ]
+}
