@@ -34,5 +34,14 @@
     "PCM still decoded before playback",
     "WebM metadata can scan to container end",
     "live providers and Windows physical listening pending owner verification"
-  ]
+  ],
+  "nativeLinux": {
+    "command": "pnpm test:desktop",
+    "returncode": 0,
+    "outerProcessInSeparateSession": true,
+    "naturalCompletedMs": 45308,
+    "sleepTimerSeconds": 60.14,
+    "allElevenMetadataTablesRestored": true,
+    "folderChooserAndNativeDrop": true
+  }
 }
