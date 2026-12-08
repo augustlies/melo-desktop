@@ -1,0 +1,12 @@
+.playback-mode-picker {border:0;padding:0;margin:18px 0;color:var(--text);min-width:0}
+.playback-mode-picker legend {padding:0;margin-bottom:10px;font-size:12px;font-weight:600}
+.playback-mode-options {display:flex;gap:7px}
+.playback-mode-options label {position:relative;flex:1;min-width:0;cursor:pointer}
+.playback-mode-options input {position:absolute;opacity:0;width:1px;height:1px}
+.playback-mode-options span {display:flex;align-items:center;justify-content:center;gap:7px;padding:10px 5px;border:1px solid var(--line);border-radius:12px;font-size:12px;white-space:nowrap}
+.playback-mode-options input:checked+span {border-color:var(--accent);color:var(--accent);background:var(--hover)}
+.playback-mode-options input:focus-visible+span {outline:2px solid var(--accent);outline-offset:3px}
+.playback-mode-picker p {font-size:11px;line-height:1.6;margin:9px 0 0;color:var(--muted)}
+.queue-button[data-playback-mode="repeat-one"]::after {content:'1';position:absolute;right:1px;top:0;font-size:9px;color:var(--accent)}
+.queue-button[data-playback-mode="repeat-all"]::after {content:'';position:absolute;right:2px;top:2px;width:4px;height:4px;border-radius:50%;background:var(--accent)}
+.queue-button {position:relative}

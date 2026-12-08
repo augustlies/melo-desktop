@@ -32,6 +32,7 @@ export function usePlayer(initial: PlaybackMemory | null = null) {
   const autoPlay = useRef(true)
   const ready = useRef(false)
   const stopped = useRef(false)
+  const finished = useRef(false)
   const eventsReady = useRef<Promise<unknown>>(Promise.resolve())
   const onFinished = useRef<() => void>(() => {})
   const onSkip = useRef<(direction: number) => void>(() => {})
@@ -119,6 +120,7 @@ export function usePlayer(initial: PlaybackMemory | null = null) {
         transitionCommit.current = next.id
         queued.current = null; excluded.current = []; sourceId.current = null
         ready.current = true; autoPlay.current = true
+        finished.current = false
         clock.current = { positionMs: 0, at: performance.now(), playing: true, durationMs: next.track.durationMs || 0 }
         setCurrent(adopted); setPlaying(true); setLoading(false); setError(null)
         return
@@ -157,6 +159,8 @@ export function usePlayer(initial: PlaybackMemory | null = null) {
         anchor(position(), event.payload); setPlaying(event.payload)
         if (!event.payload) onCheckpoint.current()
       } else if (event.type === 'finished') {
+        if (finished.current) return
+        finished.current = true
         anchor(clock.current.durationMs, false); setPlaying(false); onFinished.current()
       } else if (event.type === 'error') {
         if (!ready.current && activeTrack.current?.libraryId && sourceId.current !== null && excluded.current.length < 12) {
@@ -178,6 +182,7 @@ export function usePlayer(initial: PlaybackMemory | null = null) {
 
   async function select(track: PlayableTrack, fallback = false, startMs = 0) {
     stopped.current = false
+    finished.current = false
     pendingMedia.current = []; transitionCommit.current = 0
     queued.current = null
     activeTrack.current = track
@@ -236,14 +241,23 @@ export function usePlayer(initial: PlaybackMemory | null = null) {
   }
   retry.current = () => { if (activeTrack.current) void select(activeTrack.current, true) }
   function queueNext(track: PlayableTrack | null) {
-    if (!ipc.isDesktop() || !ready.current || !loadId.current || stopped.current) return
+    if (!ipc.isDesktop()) return
+    if (!track) {
+      const afterId = loadId.current
+      queued.current = null
+      pendingMedia.current = []
+      trace('queue')
+      if (ready.current && afterId) void ipc.clearQueueNext(afterId).catch(() => {})
+      return
+    }
+    if (!ready.current || !loadId.current || stopped.current || finished.current) return
     const afterId = loadId.current
     // Clearing before a replacement also fences off a slow SQLite reply for the old candidate.
     queued.current = null
     pendingMedia.current = []
     trace('queue')
     void ipc.clearQueueNext(afterId).catch(() => {})
-    if (!track || (!track.path && !track.libraryId)) return
+    if (!track.path && !track.libraryId) return
     const request = ipc.beginQueueNext(afterId, track)
     queued.current = { id: request.requestId, afterId, track }
     trace('queue')
@@ -256,6 +270,7 @@ export function usePlayer(initial: PlaybackMemory | null = null) {
     if (!current) return
     setError(null)
     if (loading) { autoPlay.current = !autoPlay.current; return }
+    if (finished.current) { void select(current); return }
     if (!ready.current) { void select(current, false, position()); return }
     void command(playing ? ipc.pause : ipc.play)
   }
@@ -267,6 +282,7 @@ export function usePlayer(initial: PlaybackMemory | null = null) {
     trace('seek')
     anchor(positionMs)
     resumePosition.current = positionMs
+    finished.current = false
     if (ipc.isDesktop() && ready.current) void command(() => ipc.seek(positionMs))
     onCheckpoint.current()
   }
@@ -295,6 +311,7 @@ export function usePlayer(initial: PlaybackMemory | null = null) {
     const desired = event.action === 'toggle' ? (loading ? !autoPlay.current : !clock.current.playing) : event.action === 'play'
     autoPlay.current = desired
     if (loading) return
+    if (finished.current) { if (desired) void select(activeTrack.current); return }
     if (!ready.current) { if (desired) void select(activeTrack.current, false, position()); return }
     if (desired !== clock.current.playing) void command(desired ? ipc.play : ipc.pause)
   }

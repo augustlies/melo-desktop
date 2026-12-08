@@ -29,6 +29,35 @@ beforeEach(() => {
 })
 
 describe('native playback session', () => {
+  it.each(['button', 'OS'] as const)('restarts a completed selection with a new load via %s Play, ignoring duplicate completion', async control => {
+    const { result } = renderHook(usePlayer)
+    await act(async () => result.current.select(track))
+    act(() => listener({ requestId: 20, type: 'ready', payload: { durationMs: 10000 } }))
+    await waitFor(() => expect(ipc.play).toHaveBeenCalledOnce())
+    act(() => listener({ requestId: 20, type: 'playing', payload: true }))
+    const complete = vi.fn()
+    result.current.onFinished.current = complete
+    act(() => {
+      listener({ requestId: 20, type: 'finished' })
+      listener({ requestId: 20, type: 'finished' })
+    })
+    expect(complete).toHaveBeenCalledOnce()
+    expect(result.current.playing).toBe(false)
+    expect(result.current.clock.current.positionMs).toBe(10000)
+    vi.mocked(ipc.beginLoad).mockReturnValue({ requestId: 30, result: Promise.resolve(ack) })
+    act(() => {
+      if (control === 'button') result.current.toggle()
+      else mediaListener({ loadId: 20, action: 'play', positionMs: null })
+    })
+    await waitFor(() => expect(ipc.beginLoad).toHaveBeenCalledTimes(2))
+    expect(result.current.clock.current.positionMs).toBe(0)
+    expect(ipc.play).toHaveBeenCalledOnce()
+    act(() => listener({ requestId: 20, type: 'finished' }))
+    expect(complete).toHaveBeenCalledOnce()
+    act(() => listener({ requestId: 30, type: 'ready', payload: { durationMs: 10000 } }))
+    await waitFor(() => expect(ipc.play).toHaveBeenCalledTimes(2))
+  })
+
   it('waits for Ready and native Playing before showing playback; controls and clock belong to the load ID', async () => {
     const { result } = renderHook(usePlayer)
     await act(async () => result.current.select(track))

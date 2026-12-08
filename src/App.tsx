@@ -19,6 +19,8 @@ import { SpeedDial } from './components/SpeedDial'
 import { GlassAction, GlassModal, GlassNavItem, GlassSurface } from './components/glass/GlassSurface'
 import { TrackList } from './components/TrackList'
 import { QueueEditor } from './components/QueueEditor'
+import { PlaybackModePicker } from './components/PlaybackModePicker'
+import { nextInQueue, readPlaybackMode, savePlaybackMode, type PlaybackMode } from './lib/playbackOrder'
 import { LyricsPage } from './components/lyrics/LyricsPage'
 import { PlaybackTimeline } from './components/PlaybackTimeline'
 import { useAppUpdates, UpdateNotice, UpdateSettings } from './components/AppUpdates'
@@ -49,6 +51,8 @@ export default function App() {
   const updates = useAppUpdates()
   const [remembered] = useState(readPlaybackMemory)
   const player = usePlayer(remembered)
+  const [playbackMode, setPlaybackMode] = useState(readPlaybackMode)
+  const playbackModeRef = useRef(playbackMode); playbackModeRef.current = playbackMode
   const volume = useVolume()
   const mini = useMiniPlayer()
   const miniEntry = useRef<HTMLButtonElement>(null)
@@ -78,11 +82,16 @@ export default function App() {
   function skip(direction: number, automatic = false) {
     const queue = queueRef.current
     const active = currentRef.current
-    if (!queue.length) return;
-    const index = queue.findIndex(track => track.key === active.key)
-    const next = index + direction
-    if (automatic && next >= queue.length && active.origin?.startsWith('rec_')) return
-    void player.select(queue[(next + queue.length) % queue.length])
+    const next = nextInQueue(queue, active, playbackModeRef.current, direction, automatic)
+    if (next) void player.select(next)
+  }
+  function changePlaybackMode(mode: PlaybackMode) {
+    if (mode === playbackModeRef.current) return
+    // Fence old speculative PCM and deferred OS controls before React commits.
+    player.queueNext(null)
+    playbackModeRef.current = mode
+    setPlaybackMode(mode)
+    savePlaybackMode(mode)
   }
   function editQueue(queue: PlayableTrack[]) {
     // Fence a pending transition before React commits the new visible order.
@@ -103,13 +112,11 @@ export default function App() {
   player.onSkip.current = direction => skip(direction)
   useEffect(() => {
     if (!player.current || player.loading) return
-    const index = tracks.findIndex(track => track.key === player.current!.key)
-    const next = index < 0 || (index + 1 >= tracks.length && player.current.origin?.startsWith('rec_'))
-      ? null : tracks[(index + 1) % tracks.length]
+    const next = nextInQueue(tracks, player.current, playbackMode)
     player.queueNext(next)
     // Queue preparation is tied to identities/readiness, never the playback clock.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [tracks, player.current, player.loading])
+  }, [tracks, player.current, player.loading, playbackMode])
   useEffect(() => () => { importOperation.current++ }, [])
 
   async function importLocal() {
@@ -273,7 +280,7 @@ export default function App() {
       <div className="player-wrap"><GlassSurface solid={solid} className="player-bar">
         <div className="now-playing"><button ref={expandButton} className={`cover now-cover expand-player ${current.art}`} aria-label={t(mini.mini ? "返回完整窗口" : immersive ? "收起封面" : "展开正在播放")} aria-expanded={immersive && !mini.mini} onClick={mini.mini ? () => void exitMini() : immersive ? closeNowPlaying : openNowPlaying}><ChevronUp size={20} aria-hidden="true" /></button><div className="now-copy"><strong>{current.title}</strong><small>{player.loading ? t('正在准备音乐…') : player.restored ? t('已恢复，点击播放继续') : current.artist}</small></div><button className={`like-button ${liked ? 'liked' : ''}`} aria-label={t("喜欢当前歌曲")} onClick={() => void likeCurrent()}><Heart size={16} fill={liked ? 'currentColor' : 'none'} /></button></div>
         <div className="player-center"><div className="transport"><button aria-label={t("上一首")} onClick={() => skip(-1)}><SkipBack size={16} fill="currentColor" /></button><GlassPlayButton solid={solid} loading={player.loading} disabled={isDesktop() && !player.current} label={t(playing ? '暂停' : '播放')} onClick={player.toggle}>{playing ? <Pause fill="currentColor" /> : <Play fill="currentColor" />}</GlassPlayButton><button aria-label={t("下一首")} onClick={() => skip(1)}><SkipForward size={16} fill="currentColor" /></button></div><PlaybackTimeline clock={player.clock} onSeek={player.seek} disabled={player.loading || (isDesktop() && !player.current)} /></div>
-        <div className="player-right"><button className="icon-button" aria-label={t("歌词")} aria-pressed={active === '歌词'} onClick={() => fullWindowAction(() => setActive(active === '歌词' ? '首页' : '歌词'))}><Mic2 size={17} /></button><button className="icon-button queue-button" aria-label={t("播放队列")} onClick={() => fullWindowAction(() => setQueueOpen(true))}><ListMusic size={17} /></button><VolumeControls volume={volume} solid={solid} /><button className={`icon-button ${player.sleepTimer?.remainingMs != null ? 'sleep-timer-active' : ''}`} aria-label={t("音频设置")} onClick={() => fullWindowAction(() => setAudioOpen(true))}><SlidersHorizontal size={17} /></button></div>
+        <div className="player-right"><button className="icon-button" aria-label={t("歌词")} aria-pressed={active === '歌词'} onClick={() => fullWindowAction(() => setActive(active === '歌词' ? '首页' : '歌词'))}><Mic2 size={17} /></button><button className="icon-button queue-button" data-playback-mode={playbackMode} aria-label={t("播放队列")} onClick={() => fullWindowAction(() => setQueueOpen(true))}><ListMusic size={17} /></button><VolumeControls volume={volume} solid={solid} /><button className={`icon-button ${player.sleepTimer?.remainingMs != null ? 'sleep-timer-active' : ''}`} aria-label={t("音频设置")} onClick={() => fullWindowAction(() => setAudioOpen(true))}><SlidersHorizontal size={17} /></button></div>
       </GlassSurface></div>
       {player.error && <div role="alert" className="player-error"><span>{t("播放失败：")}{player.error}</span><button onClick={player.retrySelection}>{t("重试")}</button></div>}
       {mini.error && <div role="alert" className="mini-window-error">{t("窗口操作失败，请重试")}<small>{mini.error}</small><button onClick={() => void exitMini()}>{t("返回完整窗口")}</button></div>}
@@ -282,6 +289,7 @@ export default function App() {
       <AudioSettings solid={solid} open={audioOpen} onOpenChange={setAudioOpen} volume={volume} sleepTimer={player.sleepTimer} />
       <GlassModal solid={solid} open={queueOpen} onOpenChange={setQueueOpen} title={t("接下来播放")}>
         <p className="modal-intro">{t("让喜欢的旋律，陪你多停留一会儿。")}</p>
+        <PlaybackModePicker value={playbackMode} onChange={changePlaybackMode} />
         <label className="playback-memory-setting"><input type="checkbox" checked={memory.enabled} onChange={event => memory.change(event.target.checked)} /><span>{t('记住播放进度与队列')}<small>{t('重开后暂停等你，点击播放接着听。')}</small></span></label>
         {queueOpen && <QueueEditor tracks={tracks} currentKey={current.key} onChange={editQueue} onSelect={track => { if (track.key !== player.current?.key) void player.select(track); setQueueOpen(false) }} />}
       </GlassModal>

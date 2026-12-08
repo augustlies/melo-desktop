@@ -54,6 +54,13 @@ test('OS Pause overtaking a gapless event is applied to the adopted track (simul
   expect(await transport?.evaluate(element => element.isConnected)).toBe(true)
   const calls = await page.evaluate(() => (globalThis as unknown as Fixture).__transitionFixture.calls)
   for (const command of ['player_load', 'player_play', 'player_stop', 'player_pause']) expect(calls.filter(c => c === command)).toHaveLength(1)
+  await page.getByRole('button', { name: '播放队列', exact: true }).click()
+  const dialog = page.getByRole('dialog', { name: '接下来播放' })
+  await dialog.getByLabel('单曲循环').click()
+  await expect.poll(() => page.evaluate(() => (globalThis as unknown as Fixture).__transitionFixture.staged()?.trackId)).toBe('track-1')
+  await expect(page.locator('.now-copy strong')).toHaveText('下一首也陪着我')
+  await dialog.getByLabel('顺序播放').click()
+  await expect(dialog.getByLabel('顺序播放')).toBeChecked()
   await page.screenshot({ path: 'docs/screenshots/v2-transition.png', animations: 'disabled' })
 })
 

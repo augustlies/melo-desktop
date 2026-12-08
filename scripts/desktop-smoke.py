@@ -235,9 +235,21 @@ def queue_editor_acceptance(database, window, scratch):
     box = geometry(window)
     command('xdotool', 'mousemove', str(box['X'] + 650), str(box['Y'] + 80), 'click', '1', 'key', 'q')
     time.sleep(0.8)
-    # Glisse focuses Close on open; tab through memory, clear and scroller
+    # Glisse focuses Close on open; tab through mode, memory, clear and scroller
     # to the first Play row. Submit exactly ONE move, then wait for WebKit's
     # delayed disk flush rather than repeating a command against stale storage.
+    command('xdotool', 'key', 'Tab', 'Right', 'Right')
+    eventually(lambda: saved_preference(scratch, 'melo-playback-mode', False) == 'repeat-one',
+               'Native keyboard did not select repeat-one')
+    assert mpris_property('Metadata') == metadata and mpris_property('Position') == position
+    assert 'Paused' in mpris_property('PlaybackStatus')
+    command('scrot', '--overwrite', '--focused', 'docs/screenshots/v2-playback-mode-native.png')
+    command('xdotool', 'key', 'Left')
+    eventually(lambda: saved_preference(scratch, 'melo-playback-mode', False) == 'repeat-all',
+               'Native keyboard did not select repeat-all')
+    command('xdotool', 'key', 'Left')
+    eventually(lambda: saved_preference(scratch, 'melo-playback-mode', False) == 'sequence',
+               'Native keyboard did not restore sequential mode')
     command('xdotool', 'key', 'Tab', 'Tab', 'Tab', 'Tab', 'alt+Down')
     def reordered():
         snapshot = saved_preference(scratch, 'melo-playback-memory')
