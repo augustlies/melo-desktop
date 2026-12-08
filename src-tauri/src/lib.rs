@@ -4,6 +4,7 @@ mod commands;
 mod db;
 mod lyrics;
 mod media;
+mod playback_trace;
 mod recs;
 mod sources;
 mod updates;
@@ -566,6 +567,7 @@ pub fn run() {
             app_status,
             window_decoration_ready,
             player_load,
+            playback_trace::player_observe,
             player_queue_next,
             player_clear_next,
             player_normalization,

@@ -97,6 +97,18 @@ export interface YtDlpStreamResponse {
 
 export interface SleepTimerStatus { revision: number; remainingMs: number | null; expired: boolean }
 
+export interface PlaybackObservation {
+  sequence: number
+  stage: 'select' | 'load' | 'queue' | 'queueRejected' | 'transition' | 'transitionRejected' | 'ready' | 'playing' | 'finished' | 'error' | 'seek' | 'media' | 'mediaDeferred' | 'commit'
+  loadId: number; queueId: number | null; afterId: number | null; eventId: number | null; fromId: number | null
+  intent: number; ready: boolean; stopped: boolean; playing: boolean
+}
+/** Opt-in native development diagnostics. Never send music metadata or a clock. */
+export async function observePlayback(observation: PlaybackObservation | null = null): Promise<boolean> {
+  if (!import.meta.env.DEV || !isDesktop()) return false
+  return (await invoke<boolean>('player_observe', { observation })) === true
+}
+
 export type PlayerEvent =
   | { type: 'sleepTimer'; payload: SleepTimerStatus }
   | { type: 'ready'; payload: { durationMs: number } }

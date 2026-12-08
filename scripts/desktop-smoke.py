@@ -47,7 +47,12 @@ def mpris_property(name):
     return mpris_call('org.freedesktop.DBus.Properties.Get', 'org.mpris.MediaPlayer2.Player', name)
 
 
-def media_acceptance(database, window):
+def playback_trace(log_path):
+    return [json.loads(line.split('MELO_PLAYBACK_TRACE ', 1)[1])
+            for line in log_path.read_text(errors='replace').splitlines() if line.startswith('MELO_PLAYBACK_TRACE ')]
+
+
+def media_acceptance(database, window, scratch, log_path):
     def position():
         return int(re.search(r'int64 (\d+)', mpris_property('Position')).group(1))
     def key(action, *args):
@@ -109,10 +114,45 @@ def media_acceptance(database, window):
         value = mpris_property('Metadata')
         return value if 'Native Radio' in value and title not in value and status('Playing') else None
     after = eventually(automatically_advanced, 'Predecoded local queue did not advance naturally', seconds=55)
+    new_title = re.search(r"xesam:title.*?<'([^']+)'", after).group(1)
+    # MPRIS is published by another worker and can advance while React still
+    # shows an old selection. Require the real frontend checkpoint to agree.
+    def frontend_agrees():
+        snapshot = saved_preference(scratch, 'melo-playback-memory')
+        return snapshot if snapshot and snapshot['current']['title'] == new_title else None
+    snapshot = eventually(frontend_agrees, 'Natural transition left frontend selection behind MPRIS')
+    def transition_committed():
+        rows = playback_trace(log_path)
+        transitions = [row for row in rows if row['stage'] == 'transition']
+        if not transitions:
+            return None
+        transition = transitions[-1]
+        commits = [row for row in rows if row['stage'] == 'commit' and row['sequence'] > transition['sequence']
+                   and row['loadId'] == transition['eventId'] and row['playing']]
+        return transition if commits else None
+    transition = eventually(transition_committed, 'Natural transition did not commit its staged load ID in the frontend')
     with sqlite3.connect(database) as connection:
         completed = connection.execute("SELECT t.title,e.played_ms,e.duration_ms,e.end_reason FROM play_events e JOIN tracks t ON t.id=e.track_id WHERE t.title=? AND e.end_reason='completed' ORDER BY e.id DESC LIMIT 1", (title,)).fetchone()
         assert completed and 44000 <= completed[1] <= 48000 and completed[2] == 45000, completed
     eventually(lambda: position() >= 500000, 'New gapless MPRIS identity did not advance')
+    key('Pause')
+    eventually(lambda: status('Paused'), 'OS Pause after natural transition was rejected')
+    time.sleep(0.4)
+    new_paused = position()
+    time.sleep(0.4)
+    assert position() == new_paused and new_title in mpris_property('Metadata')
+    with sqlite3.connect(database) as connection:
+        current_history = connection.execute('SELECT track_id FROM play_events ORDER BY id DESC LIMIT 1').fetchone()
+    assert current_history[0] == snapshot['current']['libraryId']
+    command('scrot', '--overwrite', '--focused', 'docs/screenshots/v2-transition-native.png')
+    Path('docs/screenshots/v2-transition-native.json').write_text(json.dumps({
+        'host': 'isolated Xvfb/Openbox/WebKitGTK/private PulseAudio and D-Bus',
+        'oldTitle': title, 'newTitle': new_title, 'frontendLibraryId': snapshot['current']['libraryId'],
+        'historyLibraryId': current_history[0], 'transition': transition,
+        'pausedPositionUs': new_paused, 'trace': playback_trace(log_path),
+    }, indent=2) + '\n')
+    key('Play')
+    eventually(lambda: status('Playing'), 'OS Play after natural transition did not resume')
     Path('docs/screenshots/p2-gapless-native.json').write_text(json.dumps({
         'source': 'real Linux Tauri / isolated CPAL, MPRIS and SQLite',
         'oldTitle': title, 'oldPlayedMs': completed[1], 'oldReason': completed[3],
@@ -576,6 +616,7 @@ def main():
     children = []
     with tempfile.TemporaryDirectory(prefix='melo-desktop-smoke-') as scratch:
         env = os.environ.copy()
+        env['MELO_TRACE_PLAYBACK'] = '1'
         for name in ('XDG_DATA_HOME', 'XDG_CONFIG_HOME'):
             env[name] = str(Path(scratch) / name.lower())
             Path(env[name]).mkdir()
@@ -813,7 +854,7 @@ def main():
                         return connection.execute("SELECT COUNT(*) FROM play_events WHERE end_reason='playing' AND played_ms>=500").fetchone()[0] >= 1
                 eventually(next_track_is_playing, 'Next local recommendation did not publish a durable playing checkpoint')
                 command('scrot', '--overwrite', '--focused', 'docs/screenshots/p1-recommendations-playing-native.png')
-                media_acceptance(database, window)
+                media_acceptance(database, window, scratch, log_path)
                 # Full metadata portability through actual GTK save/open and restart.
                 # Keep the recorder paused so the exported checkpoint is a stable fixture.
                 command('xdotool', 'mousemove', str(box['X'] + 795), str(box['Y'] + box['HEIGHT'] - 75), 'click', '1')
@@ -1143,6 +1184,7 @@ def main():
             except Exception:
                 pass
             subprocess.run(['scrot', '--overwrite', 'test-results/native-failure.png'], check=False)
+            Path('test-results/native-playback-trace.json').write_text(json.dumps(playback_trace(log_path), indent=2) + '\n')
             print(log_path.read_text()[-12000:], flush=True)
             raise
         finally:

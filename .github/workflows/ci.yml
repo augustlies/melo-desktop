@@ -105,6 +105,7 @@ jobs:
             docs/screenshots/v2-*.json
             docs/screenshots/clean-*-native.png
             test-results/native-failure.png
+            test-results/native-playback-trace.json
           retention-days: 7
       - name: Ensure OpenSSL is not in the dependency graph
         run: |

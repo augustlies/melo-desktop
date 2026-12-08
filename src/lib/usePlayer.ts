@@ -45,6 +45,25 @@ export function usePlayer(initial: PlaybackMemory | null = null) {
   const sourceId = useRef<number | null>(null)
   const queued = useRef<{ id: number; afterId: number; track: PlayableTrack } | null>(null)
   const retry = useRef<() => void>(() => {})
+  const pendingMedia = useRef<ipc.MediaControl[]>([])
+  const transitionCommit = useRef(0)
+  const tracing = useRef(false)
+  const traceSequence = useRef(0)
+  function trace(stage: ipc.PlaybackObservation['stage'], eventId: number | null = null, fromId: number | null = null) {
+    if (!tracing.current || traceSequence.current >= 512) return
+    void ipc.observePlayback({ sequence: ++traceSequence.current, stage, loadId: loadId.current,
+      queueId: queued.current?.id ?? null, afterId: queued.current?.afterId ?? null, eventId, fromId,
+      intent: intent.current, ready: ready.current, stopped: stopped.current, playing: clock.current.playing }).catch(() => {})
+  }
+  useEffect(() => {
+    trace('commit')
+    if (!transitionCommit.current || transitionCommit.current !== loadId.current) return
+    transitionCommit.current = 0
+    const controls = pendingMedia.current
+    pendingMedia.current = []
+    // App's current/queue callback refs now belong to the adopted track.
+    for (const control of controls) mediaControl.current(control)
+  }, [current, playing, loading])
 
   function anchor(positionMs: number, isPlaying = clock.current.playing) {
     clock.current = { ...clock.current, positionMs, at: performance.now(), playing: isPlaying }
@@ -71,6 +90,7 @@ export function usePlayer(initial: PlaybackMemory | null = null) {
     let disposed = false
     let unlisten: (() => void) | null = null
     let unlistenMedia: (() => void) | null = null
+    void ipc.observePlayback().then(enabled => { if (!disposed) tracing.current = enabled }).catch(() => {})
     const mediaReady = ipc.onMediaControl(event => { if (!disposed) mediaControl.current(event) })
       .then(dispose => { if (disposed) dispose?.(); else unlistenMedia = dispose })
     const playerReady = ipc.onPlayerEvent(event => {
@@ -80,6 +100,7 @@ export function usePlayer(initial: PlaybackMemory | null = null) {
         timerRevision.current = event.payload.revision
         setSleepStatus({ ...event.payload, at: performance.now() })
         if (event.payload.expired) {
+          pendingMedia.current = []
           autoPlay.current = false
           anchor(position(), false); setPlaying(false)
           onCheckpoint.current()
@@ -89,9 +110,13 @@ export function usePlayer(initial: PlaybackMemory | null = null) {
       if (stopped.current) return
       if (event.type === 'transition') {
         const next = queued.current
-        if (!next || event.requestId !== next.id || event.payload.fromRequestId !== loadId.current) return
+        if (!next || event.requestId !== next.id || event.payload.fromRequestId !== loadId.current) {
+          trace('transitionRejected', event.requestId, event.payload.fromRequestId); return
+        }
+        trace('transition', event.requestId, event.payload.fromRequestId)
         const adopted = { ...next.track }
         intent.current++; loadId.current = next.id; activeTrack.current = adopted
+        transitionCommit.current = next.id
         queued.current = null; excluded.current = []; sourceId.current = null
         ready.current = true; autoPlay.current = true
         clock.current = { positionMs: 0, at: performance.now(), playing: true, durationMs: next.track.durationMs || 0 }
@@ -99,6 +124,7 @@ export function usePlayer(initial: PlaybackMemory | null = null) {
         return
       }
       if (event.requestId !== loadId.current) return
+      if (event.type === 'ready' || event.type === 'playing' || event.type === 'finished' || event.type === 'error') trace(event.type, event.requestId)
       if (event.type === 'ready') {
         const transitioning = ready.current && clock.current.playing
         ready.current = true
@@ -152,6 +178,7 @@ export function usePlayer(initial: PlaybackMemory | null = null) {
 
   async function select(track: PlayableTrack, fallback = false, startMs = 0) {
     stopped.current = false
+    pendingMedia.current = []; transitionCommit.current = 0
     queued.current = null
     activeTrack.current = track
     if (!fallback) excluded.current = []
@@ -159,6 +186,7 @@ export function usePlayer(initial: PlaybackMemory | null = null) {
     const operation = ++intent.current
     if (!fallback) { autoPlay.current = true; resumePosition.current = startMs }
     ready.current = false; loadId.current = 0
+    trace('select')
     setCurrent(track); setRestored(false); setError(null); setLoading(ipc.isDesktop()); setPlaying(false)
     clock.current = { positionMs: resumePosition.current, at: performance.now(), durationMs: track.durationMs || 0, playing: false }
     if (!ipc.isDesktop()) { setPlaying(true); anchor(resumePosition.current, true); return }
@@ -199,6 +227,7 @@ export function usePlayer(initial: PlaybackMemory | null = null) {
       }
       const request = context ? ipc.beginLoad(source, context) : ipc.beginLoad(source)
       loadId.current = request.requestId
+      trace('load')
       const ack = await request.result
       if (!ack.accepted) throw new Error(ack.error || '音频加载失败')
     } catch (cause) {
@@ -211,13 +240,16 @@ export function usePlayer(initial: PlaybackMemory | null = null) {
     const afterId = loadId.current
     // Clearing before a replacement also fences off a slow SQLite reply for the old candidate.
     queued.current = null
+    pendingMedia.current = []
+    trace('queue')
     void ipc.clearQueueNext(afterId).catch(() => {})
     if (!track || (!track.path && !track.libraryId)) return
     const request = ipc.beginQueueNext(afterId, track)
     queued.current = { id: request.requestId, afterId, track }
+    trace('queue')
     void request.result.then(ack => {
-      if (!ack.accepted && queued.current?.id === request.requestId) queued.current = null
-    }).catch(() => { if (queued.current?.id === request.requestId) queued.current = null })
+      if (!ack.accepted && queued.current?.id === request.requestId) { trace('queueRejected', request.requestId); queued.current = null }
+    }).catch(() => { if (queued.current?.id === request.requestId) { trace('queueRejected', request.requestId); queued.current = null } })
   }
   function toggle() {
     if (!ipc.isDesktop()) { anchor(position(), !playing); setPlaying(!playing); return }
@@ -231,24 +263,38 @@ export function usePlayer(initial: PlaybackMemory | null = null) {
     if (!Number.isFinite(positionMs)) return
     positionMs = Math.round(Math.max(0, Math.min(clock.current.durationMs, positionMs)))
     queued.current = null
+    pendingMedia.current = []
+    trace('seek')
     anchor(positionMs)
     resumePosition.current = positionMs
     if (ipc.isDesktop() && ready.current) void command(() => ipc.seek(positionMs))
     onCheckpoint.current()
   }
   mediaControl.current = event => {
+    trace('media', event.loadId)
+    const next = queued.current
+    // The media worker can publish Begin and receive OS input before the
+    // separate player:event channel delivers Transition to the WebView.
+    if ((next && event.loadId === next.id && next.afterId === loadId.current)
+      || (transitionCommit.current !== 0 && event.loadId === transitionCommit.current)) {
+      if (pendingMedia.current.length < 8) pendingMedia.current.push(event)
+      trace('mediaDeferred', event.loadId)
+      return
+    }
     if (event.loadId !== loadId.current || !activeTrack.current) return
     if (event.action === 'next' || event.action === 'previous') { onSkip.current(event.action === 'next' ? 1 : -1); return }
     if (event.action === 'seek') { if (ready.current && event.positionMs !== null) seek(event.positionMs); return }
     if (event.action === 'stop') {
       queued.current = null
+      pendingMedia.current = []; transitionCommit.current = 0
       stopped.current = true
       autoPlay.current = false; ready.current = false
       anchor(0, false); setPlaying(false); setLoading(false)
       void command(ipc.stop); return
     }
     const desired = event.action === 'toggle' ? (loading ? !autoPlay.current : !clock.current.playing) : event.action === 'play'
-    if (loading) { autoPlay.current = desired; return }
+    autoPlay.current = desired
+    if (loading) return
     if (!ready.current) { if (desired) void select(activeTrack.current, false, position()); return }
     if (desired !== clock.current.playing) void command(desired ? ipc.play : ipc.pause)
   }

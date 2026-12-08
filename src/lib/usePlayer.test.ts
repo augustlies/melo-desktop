@@ -7,7 +7,7 @@ import { usePlaybackMemory } from './usePlaybackMemory'
 import { playbackMemoryKey } from './playbackMemory'
 
 vi.mock('./ipc', () => ({
-  isDesktop: () => true, setSleepTimer: vi.fn(),
+  isDesktop: () => true, setSleepTimer: vi.fn(), observePlayback: vi.fn(),
   clearQueueNext: vi.fn(), beginQueueNext: vi.fn(), onPlayerEvent: vi.fn(), onMediaControl: vi.fn(), beginLoad: vi.fn(), stop: vi.fn(), play: vi.fn(), pause: vi.fn(), seek: vi.fn(),
   searchYtDlp: vi.fn(), resolveYtDlpAudio: vi.fn(), registerPlaybackTrack: vi.fn(), resolveLibraryTrack: vi.fn(),
 }))
@@ -19,6 +19,7 @@ const stream = { url: 'https://cdn.example/audio', headers: { Referer: 'https://
 
 beforeEach(() => {
   vi.resetAllMocks()
+  vi.mocked(ipc.observePlayback).mockResolvedValue(false)
   vi.mocked(ipc.setSleepTimer).mockResolvedValue(ack)
   vi.mocked(ipc.onMediaControl).mockImplementation(async callback => { mediaListener = callback; return vi.fn<() => void>() })
   vi.mocked(ipc.onPlayerEvent).mockImplementation(async callback => { listener = callback; return vi.fn<() => void>() })
@@ -194,6 +195,116 @@ it('cleared queue and a newer selection reject delayed automatic transitions', a
   act(() => result.current.queueNext(null))
   act(() => listener({ requestId: 25, type: 'transition', payload: { fromRequestId: 20, trackId: null, origin: 'playlist', path: '/music/two.flac' } }))
   expect(result.current.current?.key).toBe('one')
+})
+
+it('retains a new-session OS Pause that arrives before its gapless transition, without replaying audio', async () => {
+  vi.mocked(ipc.beginQueueNext).mockReturnValue({ requestId: 25, result: Promise.resolve(ack) })
+  const { result } = renderHook(usePlayer)
+  await act(async () => result.current.select(track))
+  await act(async () => listener({ requestId: 20, type: 'ready', payload: { durationMs: 10000 } }))
+  act(() => listener({ requestId: 20, type: 'playing', payload: true }))
+  const next = { ...track, key: 'two', path: '/music/two.flac' }
+  act(() => result.current.queueNext(next))
+  act(() => mediaListener({ loadId: 25, action: 'pause', positionMs: null }))
+  expect(ipc.pause).not.toHaveBeenCalled() // No command may affect the old session.
+  await act(async () => listener({ requestId: 25, type: 'transition', payload: { fromRequestId: 20, trackId: null, origin: 'playlist', path: next.path } }))
+  expect(ipc.pause).toHaveBeenCalledOnce()
+  act(() => listener({ requestId: 25, type: 'ready', payload: { durationMs: 10000 } }))
+  act(() => listener({ requestId: 25, type: 'playing', payload: false }))
+  expect(result.current.current?.key).toBe('two')
+  expect(result.current.playing).toBe(false)
+  expect(ipc.stop).toHaveBeenCalledOnce()
+  expect(ipc.beginLoad).toHaveBeenCalledOnce()
+  expect(ipc.play).toHaveBeenCalledOnce()
+})
+
+it('replays early OS queue controls only after the new selection has committed', async () => {
+  vi.mocked(ipc.beginQueueNext).mockReturnValue({ requestId: 25, result: Promise.resolve(ack) })
+  const selected: string[] = []
+  const { result } = renderHook(() => {
+    const player = usePlayer()
+    player.onSkip.current = () => { selected.push(player.current!.key) }
+    return player
+  })
+  await act(async () => result.current.select(track))
+  await act(async () => listener({ requestId: 20, type: 'ready', payload: { durationMs: 10000 } }))
+  act(() => result.current.queueNext({ ...track, key: 'two' }))
+  act(() => mediaListener({ loadId: 25, action: 'next', positionMs: null }))
+  expect(selected).toEqual([])
+  act(() => listener({ requestId: 25, type: 'transition', payload: { fromRequestId: 20, trackId: null, origin: 'playlist', path: track.path! } }))
+  expect(selected).toEqual(['two'])
+})
+
+it('fences deferred controls on queue edits, seek, replacement and stale session identities', async () => {
+  let queueId = 24
+  vi.mocked(ipc.beginQueueNext).mockImplementation(() => ({ requestId: ++queueId, result: Promise.resolve(ack) }))
+  const { result } = renderHook(usePlayer)
+  await act(async () => result.current.select(track))
+  await act(async () => listener({ requestId: 20, type: 'ready', payload: { durationMs: 10000 } }))
+  for (const invalidate of [() => result.current.queueNext(null), () => result.current.seek(1000), () => result.current.queueNext({ ...track, key: 'replacement' })]) {
+    act(() => result.current.queueNext({ ...track, key: 'removed' }))
+    const oldId = queueId
+    act(() => mediaListener({ loadId: oldId, action: 'pause', positionMs: null }))
+    act(invalidate)
+    act(() => listener({ requestId: oldId, type: 'transition', payload: { fromRequestId: 20, trackId: null, origin: 'playlist', path: track.path! } }))
+    expect(result.current.current?.key).toBe('one')
+  }
+  act(() => mediaListener({ loadId: 999, action: 'pause', positionMs: null }))
+  expect(ipc.pause).not.toHaveBeenCalled()
+  await act(async () => result.current.select({ ...track, key: 'explicit' }))
+  act(() => listener({ requestId: queueId, type: 'transition', payload: { fromRequestId: 20, trackId: null, origin: 'playlist', path: track.path! } }))
+  expect(result.current.current?.key).toBe('explicit')
+  expect(ipc.pause).not.toHaveBeenCalled()
+})
+
+it('bounds deferred OS input and waits for React commit even when input follows Transition in the same batch', async () => {
+  vi.mocked(ipc.beginQueueNext).mockReturnValue({ requestId: 25, result: Promise.resolve(ack) })
+  const { result } = renderHook(usePlayer)
+  await act(async () => result.current.select(track))
+  await act(async () => listener({ requestId: 20, type: 'ready', payload: { durationMs: 10000 } }))
+  act(() => result.current.queueNext({ ...track, key: 'two' }))
+  act(() => {
+    listener({ requestId: 25, type: 'transition', payload: { fromRequestId: 20, trackId: null, origin: 'playlist', path: track.path! } })
+    for (let i = 0; i < 20; i++) mediaListener({ loadId: 25, action: 'pause', positionMs: null })
+    expect(ipc.pause).not.toHaveBeenCalled()
+  })
+  expect(ipc.pause).toHaveBeenCalledTimes(8)
+})
+
+it('expiry cancels a deferred Play and a pause acknowledgement before Ready cannot restart the adopted track', async () => {
+  vi.mocked(ipc.beginQueueNext).mockReturnValue({ requestId: 25, result: Promise.resolve(ack) })
+  const { result } = renderHook(usePlayer)
+  await act(async () => result.current.select(track))
+  await act(async () => listener({ requestId: 20, type: 'ready', payload: { durationMs: 10000 } }))
+  act(() => result.current.queueNext({ ...track, key: 'two' }))
+  act(() => mediaListener({ loadId: 25, action: 'play', positionMs: null }))
+  act(() => listener({ requestId: 99, type: 'sleepTimer', payload: { revision: 1, remainingMs: null, expired: true } }))
+  act(() => listener({ requestId: 25, type: 'transition', payload: { fromRequestId: 20, trackId: null, origin: 'playlist', path: track.path! } }))
+  expect(ipc.play).toHaveBeenCalledOnce()
+  act(() => mediaListener({ loadId: 25, action: 'pause', positionMs: null }))
+  act(() => listener({ requestId: 25, type: 'playing', payload: false }))
+  await act(async () => listener({ requestId: 25, type: 'ready', payload: { durationMs: 10000 } }))
+  expect(ipc.play).toHaveBeenCalledOnce()
+  expect(result.current.playing).toBe(false)
+})
+
+it('keeps opt-in identity diagnostics bounded and omits positions and music metadata', async () => {
+  vi.mocked(ipc.observePlayback).mockResolvedValue(true)
+  const { result, unmount } = renderHook(usePlayer)
+  await act(async () => result.current.select(track))
+  await act(async () => listener({ requestId: 20, type: 'ready', payload: { durationMs: 10000 } }))
+  const count = vi.mocked(ipc.observePlayback).mock.calls.length
+  for (let i = 0; i < 100; i++) act(() => listener({ requestId: 20, type: 'positionMs', payload: i }))
+  expect(ipc.observePlayback).toHaveBeenCalledTimes(count)
+  for (let i = 0; i < 600; i++) act(() => mediaListener({ loadId: 999, action: 'pause', positionMs: null }))
+  const observations = vi.mocked(ipc.observePlayback).mock.calls.flatMap(([value]) => value ? [value] : [])
+  expect(observations).toHaveLength(512)
+  expect(observations.at(-1)?.sequence).toBe(512)
+  const encoded = JSON.stringify(observations)
+  expect(encoded).not.toContain(track.path)
+  expect(encoded).not.toContain(track.title)
+  expect(encoded).not.toContain('positionMs')
+  unmount()
 })
 
 it('editing the queue fences delayed preparation and transitions without replacing paused playback', async () => {
