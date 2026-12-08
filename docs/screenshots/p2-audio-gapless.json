@@ -6,7 +6,7 @@
     "-0.3 DC / 48000 frames"
   ],
   "boundarySilentFrames": 0,
-  "activeSamples": 271396,
-  "activeRms": 0.227078,
+  "activeSamples": 269576,
+  "activeRms": 0.227582,
   "physicalAudioAndWindows": "pending owner verification"
 }

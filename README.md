@@ -279,3 +279,9 @@ See [docs/UPDATES.md](docs/UPDATES.md) for release/key rotation and verification
 0.1.24 将远程加载的取消监视器移到共享异步运行时，切歌时无需等待专用监视线程退出。256 次合成 HTTP 加载回归验证连接关闭、临时缓存删除和任务所有者释放；Linux 的 64 路并发监视器不再增加 64 个系统线程。真实上游与 Windows 物理听感仍待验证。
 
 0.1.24 moves remote-load cancellation monitors onto the shared async runtime, avoiding per-source watcher threads and blocking joins when switching tracks. A 256-load synthetic HTTP regression verifies socket closure, temporary-cache removal and owner release; 64 concurrent monitors no longer add 64 Linux OS threads. Live providers and Windows physical listening remain pending.
+
+0.1.25 限制快速切歌时的后台解码并发：前台加载与本地下一首预解码各用一个工作线程，只保留最新待处理任务。Stop、Seek 和退出清除相应待处理任务；过期 Load/Stop 及失败回退的旧结果按 generation 丢弃，解码 panic 可恢复为错误。32 次合成 HTTP 回归覆盖停住的响应头/正文、Stop、保留原始加载 ID 的暂停回退及 404 后重试；这些不是线上或物理听感验收。
+
+0.1.25 bounds blocking decode concurrency during rapid track changes: foreground loading and local next-track speculation each use one worker with only the latest pending job. Stop, Seek and shutdown clear the relevant pending jobs; generations reject stale Load/Stop commands and old same-ID fallback results, and decoder panics become recoverable errors. A 32-load synthetic HTTP regression covers stalled headers/bodies, Stop, paused same-ID fallback and recovery after HTTP 404; live and physical listening remain pending.
+
+另修复永久取消被 `read_exact` 当作可重试中断、使旧解码循环不退出的问题；取消现在在媒体读取边界立即终止。Also fixes cancelled decoding that could retry forever: permanent cancellation is terminal at the media-reader boundary.

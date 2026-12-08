@@ -1,11 +1,11 @@
 {
   "source": "real Tauri/WebKitGTK, private Xvfb/D-Bus/PulseAudio, synthetic local tracks",
   "timerMinutes": 1,
-  "elapsedSeconds": 60.127,
+  "elapsedSeconds": 60.221,
   "pausedForFirstSeconds": 35,
   "minimizedAtExpiry": true,
-  "pausedPositionUs": 22730000,
-  "historyPlayedMs": 25405,
+  "pausedPositionUs": 22776000,
+  "historyPlayedMs": 25353,
   "historyEndReason": "playing",
   "trackAndPositionRetained": true,
   "explicitMediaPlayResumed": true

@@ -444,7 +444,8 @@ mod tests {
             [id("Hidden")],
         )
         .unwrap();
-        let before = super::super::portability::snapshot(&path).unwrap();
+        let before: serde_json::Value =
+            serde_json::from_slice(&super::super::portability::snapshot(&path).unwrap()).unwrap();
         let recent = read(&path, Some("recent")).unwrap();
         assert_eq!(
             recent
@@ -470,7 +471,11 @@ mod tests {
                 ["Tied", "First", "Second"]
             );
         }
-        assert_eq!(super::super::portability::snapshot(&path).unwrap(), before);
+        let after: serde_json::Value =
+            serde_json::from_slice(&super::super::portability::snapshot(&path).unwrap()).unwrap();
+        // Snapshot creation time can cross a second while exporting. Compare
+        // every metadata table; that timestamp does not describe a DB write.
+        assert_eq!(after["tables"], before["tables"]);
     }
     #[test]
     fn recent_history_bounds_distinct_tracks_after_ordering() {

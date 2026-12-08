@@ -219,7 +219,16 @@ struct ProgressiveSource {
 
 impl ProgressiveSource {
     fn check(&self) -> std::io::Result<()> {
-        self.requests.check()?;
+        self.requests.check().map_err(|error| {
+            // Interrupted is retryable to Read::read_exact/read_to_end and
+            // decoder probes. A superseded/closed source never becomes usable
+            // again: retrying it can spin forever and occupy the loading lane.
+            if error.kind() == std::io::ErrorKind::Interrupted {
+                std::io::Error::new(std::io::ErrorKind::ConnectionAborted, error)
+            } else {
+                error
+            }
+        })?;
         if self.too_large.load(Ordering::Acquire) {
             return Err(size_limit_error());
         }
@@ -938,11 +947,11 @@ mod tests {
                 for source in &mut sources {
                     assert_eq!(
                         source.read(&mut [0; 1]).unwrap_err().kind(),
-                        std::io::ErrorKind::Interrupted
+                        std::io::ErrorKind::ConnectionAborted
                     );
                     assert_eq!(
                         source.seek(SeekFrom::Start(0)).unwrap_err().kind(),
-                        std::io::ErrorKind::Interrupted
+                        std::io::ErrorKind::ConnectionAborted
                     );
                 }
                 // Supersession must close stalled bodies even while the old
@@ -969,6 +978,51 @@ mod tests {
         );
     }
 
+    #[test]
+    fn cancelled_cached_read_exact_is_terminal_instead_of_retrying_forever() {
+        let url = serve("200 OK", 4, vec![1, 2, 3, 4], Duration::ZERO);
+        let generation = Arc::new(AtomicU64::new(1));
+        let mut source = tauri::async_runtime::block_on(open_progressive(
+            MAX_AUDIO_BYTES,
+            Url::parse(&url).unwrap(),
+            generation.clone(),
+            1,
+            Duration::from_secs(1),
+            Duration::from_secs(3),
+            Default::default(),
+        ))
+        .unwrap();
+        source.read_to_end(&mut Vec::new()).unwrap();
+        let deadline = std::time::Instant::now() + Duration::from_secs(1);
+        while !source.watcher.is_finished() {
+            assert!(std::time::Instant::now() < deadline);
+            thread::sleep(Duration::from_millis(2));
+        }
+        source.seek(SeekFrom::Start(0)).unwrap();
+        generation.store(2, Ordering::Release);
+        let (done, completed) = mpsc::channel();
+        let worker = thread::spawn(move || {
+            done.send(source.read_exact(&mut [0; 1])).unwrap();
+        });
+        let early = completed.recv_timeout(Duration::from_millis(100));
+        // Release an old Interrupted retry loop so the failing regression also
+        // joins cleanly. Production generations never revert.
+        generation.store(1, Ordering::Release);
+        if early.is_err() {
+            completed
+                .recv_timeout(Duration::from_secs(1))
+                .unwrap()
+                .unwrap();
+        }
+        worker.join().unwrap();
+        assert_eq!(
+            early
+                .expect("read_exact retried cancellation forever")
+                .unwrap_err()
+                .kind(),
+            std::io::ErrorKind::ConnectionAborted
+        );
+    }
     #[test]
     fn completed_download_releases_monitor_but_keeps_cached_reads_fenced() {
         let url = serve("200 OK", 4, vec![1, 2, 3, 4], Duration::ZERO);
@@ -999,11 +1053,11 @@ mod tests {
         generation.store(2, Ordering::Release);
         assert_eq!(
             source.seek(SeekFrom::Start(0)).unwrap_err().kind(),
-            std::io::ErrorKind::Interrupted
+            std::io::ErrorKind::ConnectionAborted
         );
         assert_eq!(
             source.read(&mut [0; 1]).unwrap_err().kind(),
-            std::io::ErrorKind::Interrupted
+            std::io::ErrorKind::ConnectionAborted
         );
     }
 
@@ -1146,7 +1200,7 @@ mod tests {
                         .unwrap();
                 });
                 let expected = if action == "cancel" {
-                    std::io::ErrorKind::Interrupted
+                    std::io::ErrorKind::ConnectionAborted
                 } else {
                     std::io::ErrorKind::TimedOut
                 };
@@ -1753,7 +1807,7 @@ mod tests {
             assert_eq!(
                 result.unwrap().unwrap_err(),
                 if cancel {
-                    std::io::ErrorKind::Interrupted
+                    std::io::ErrorKind::ConnectionAborted
                 } else {
                     std::io::ErrorKind::TimedOut
                 }

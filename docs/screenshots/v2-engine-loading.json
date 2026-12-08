@@ -1,0 +1,57 @@
+{
+  "version": "0.1.25",
+  "host": "Linux; loopback fixtures and injected output, no owner credentials",
+  "negative_regressions": {
+    "unbounded_load_burst": "failed before worker: parallel decode started: Some(2)",
+    "cancelled_cached_read_exact": "failed before terminal error: read_exact retried cancellation forever (100ms timeout; test-only generation release joins old loop)"
+  },
+  "final_regressions": {
+    "loading_burst": {
+      "submitted": 65,
+      "executed": [
+        1,
+        65
+      ],
+      "max_active_per_lane": 1,
+      "max_pending_per_lane": 1
+    },
+    "pending_capture_replacements": 256,
+    "cleared_and_shutdown_captures_released": true,
+    "shutdown_does_not_join_active_io": true,
+    "panic_lane_recovery": true,
+    "engine_http": {
+      "loads": 32,
+      "stops": 16,
+      "paused_same_id_fallbacks": 16,
+      "stalled_headers": 16,
+      "stalled_bodies": 16,
+      "observed_connection_closures": 32,
+      "http_404_same_id_recovery": true,
+      "stale_loaded_stop_load_rejected": true
+    },
+    "cached_read_exact_cancellation": "ConnectionAborted; upper decoder layer maps generation to Cancelled"
+  },
+  "checks": {
+    "rust": {
+      "passed": 185,
+      "ignored_lib": 2,
+      "extra_full_lib_repeats": 3
+    },
+    "vitest": 111,
+    "chromium": 50,
+    "node": 2,
+    "windows_msvc_all_targets": "passed; existing decoration deprecation warnings only",
+    "linux_bundles": {
+      "deb_bytes": 97169406,
+      "rpm_bytes": 97173616
+    },
+    "isolated_audio": {
+      "gapless_silent_frames": 0,
+      "non_silent_samples": 269576,
+      "active_rms": 0.2276,
+      "muted_frames": 60963,
+      "max_volume_step": 0.00064087
+    }
+  },
+  "limits": "Not Windows installation/audio, live-provider readiness, or physical listening acceptance. Uninterruptible OS/keyring or legacy self-hosted blocking requests can delay the newest foreground task."
+}

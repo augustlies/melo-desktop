@@ -1,6 +1,7 @@
 use super::{
     decoder::{self, DecodedAudio},
     dsp::{self, GainRamp, Normalization, PcmStream, Volume},
+    loading::LoadingWorker,
     output::{AudioOutput, OutputError},
 };
 use std::{
@@ -128,6 +129,8 @@ impl PlayerHandle {
             .name("melo-audio-engine".into())
             .spawn(move || {
                 let mut engine = Engine::new(factory, event_tx);
+                let loader = LoadingWorker::new("melo-audio-load");
+                let preloader = LoadingWorker::new("melo-audio-next");
                 loop {
                     match command_rx.recv_timeout(Duration::from_millis(10)) {
                         Ok(Message {
@@ -137,10 +140,18 @@ impl PlayerHandle {
                             preload_token,
                         }) => match command {
                             Work::Command(PlayerCommand::Shutdown) => break,
+                            Work::Command(
+                                PlayerCommand::Load(_)
+                                | PlayerCommand::LoadUrl(..)
+                                | PlayerCommand::LoadPrivate { .. }
+                                | PlayerCommand::Stop,
+                            ) if expected != worker_generation.load(Ordering::Acquire) => {}
                             Work::Command(PlayerCommand::Load(path)) => {
                                 engine.reset(request_id);
+                                preloader.clear();
                                 let decode_generation = worker_generation.clone();
                                 spawn_loader(
+                                    &loader,
                                     request_id,
                                     expected,
                                     worker_generation.clone(),
@@ -160,8 +171,10 @@ impl PlayerHandle {
                                 | PlayerCommand::LoadPrivate { .. }),
                             ) => {
                                 engine.reset(request_id);
+                                preloader.clear();
                                 let loading_generation = worker_generation.clone();
                                 spawn_loader(
+                                    &loader,
                                     request_id,
                                     expected,
                                     worker_generation.clone(),
@@ -209,13 +222,18 @@ impl PlayerHandle {
                                     let token = preload_token;
                                     let cancellation = worker_preload.clone();
                                     let tx = completion.clone();
-                                    thread::spawn(move || {
-                                        let result = load_local(
-                                            &next.path,
-                                            cancellation.clone(),
-                                            token,
-                                            128 * 1024 * 1024,
-                                        );
+                                    preloader.submit(move || {
+                                        if cancellation.load(Ordering::Acquire) != token {
+                                            return;
+                                        }
+                                        let result = guarded_load(|| {
+                                            load_local(
+                                                &next.path,
+                                                cancellation.clone(),
+                                                token,
+                                                128 * 1024 * 1024,
+                                            )
+                                        });
                                         if cancellation.load(Ordering::Acquire) == token {
                                             let _ = tx.send(Message {
                                                 request_id: next.request_id,
@@ -235,6 +253,7 @@ impl PlayerHandle {
                                 if after_id == engine.request_id
                                     && preload_token == worker_preload.load(Ordering::Acquire)
                                 {
+                                    preloader.clear();
                                     engine.cancel_next();
                                 }
                             }
@@ -290,7 +309,16 @@ impl PlayerHandle {
                                     engine.control(PlayerCommand::SleepTimer(duration));
                                 }
                             }
-                            Work::Command(command) => engine.control(command),
+                            Work::Command(command) => {
+                                if matches!(command, PlayerCommand::Stop) {
+                                    loader.clear();
+                                }
+                                if matches!(command, PlayerCommand::Stop | PlayerCommand::SeekMs(_))
+                                {
+                                    preloader.clear();
+                                }
+                                engine.control(command);
+                            }
                         },
                         Err(mpsc::RecvTimeoutError::Disconnected) => break,
                         Err(mpsc::RecvTimeoutError::Timeout) => {}
@@ -406,17 +434,18 @@ struct QueuedAudio {
 }
 
 fn spawn_loader(
+    worker: &LoadingWorker,
     request_id: u64,
     expected: u64,
     generation: Arc<AtomicU64>,
     completion: Sender<Message>,
     load: impl FnOnce() -> Result<DecodedAudio, String> + Send + 'static,
 ) {
-    thread::spawn(move || {
+    worker.submit(move || {
         if expected != generation.load(Ordering::Acquire) {
             return;
         }
-        let result = load();
+        let result = guarded_load(load);
         if expected == generation.load(Ordering::Acquire) {
             let _ = completion.send(Message {
                 request_id,
@@ -426,6 +455,14 @@ fn spawn_loader(
             });
         }
     });
+}
+
+fn guarded_load(
+    load: impl FnOnce() -> Result<DecodedAudio, String>,
+) -> Result<DecodedAudio, String> {
+    // A third-party decoder panic must not permanently kill a reusable lane.
+    std::panic::catch_unwind(std::panic::AssertUnwindSafe(load))
+        .unwrap_or_else(|_| Err("audio loading worker panicked".into()))
 }
 
 /// Injectable output contract: tests consume the same queued PCM explicitly,
@@ -1115,6 +1152,223 @@ mod tests {
         assert_eq!(receiver.recv().unwrap().event, PlayerEvent::PositionMs(100));
     }
     #[test]
+    fn loading_lane_recovers_after_decoder_panic() {
+        let worker = LoadingWorker::new("melo-loading-panic-test");
+        let generation = Arc::new(AtomicU64::new(1));
+        let (completion, messages) = mpsc::channel();
+        spawn_loader(
+            &worker,
+            10,
+            1,
+            generation.clone(),
+            completion.clone(),
+            || panic!("synthetic decoder panic"),
+        );
+        assert!(
+            matches!(messages.recv_timeout(Duration::from_secs(3)).unwrap().command,
+            Work::Loaded(Err(error)) if error == "audio loading worker panicked")
+        );
+        spawn_loader(&worker, 11, 1, generation, completion, || {
+            Ok(dc(0.25, 10, 48_000))
+        });
+        let recovered = messages.recv_timeout(Duration::from_secs(3)).unwrap();
+        assert_eq!(recovered.request_id, 11);
+        assert!(matches!(recovered.command, Work::Loaded(Ok(_))));
+    }
+    #[test]
+    fn loading_burst_keeps_one_active_decode_and_only_the_latest_pending() {
+        let worker = LoadingWorker::new("melo-loading-burst-test");
+        let generation = Arc::new(AtomicU64::new(1));
+        let (completion, messages) = mpsc::channel();
+        let (started, starts) = mpsc::channel();
+        let gate = Arc::new((Mutex::new(false), std::sync::Condvar::new()));
+        for id in 1..=65 {
+            let gate = gate.clone();
+            let started = started.clone();
+            spawn_loader(
+                &worker,
+                id,
+                1,
+                generation.clone(),
+                completion.clone(),
+                move || {
+                    started.send(id).unwrap();
+                    let (lock, ready) = &*gate;
+                    let released = lock.lock().unwrap();
+                    let (released, _) = ready
+                        .wait_timeout_while(released, Duration::from_secs(3), |open| !*open)
+                        .unwrap();
+                    assert!(*released, "test did not release loading gate");
+                    Ok(dc(0.25, 10, 48_000))
+                },
+            );
+            if id == 1 {
+                assert_eq!(starts.recv_timeout(Duration::from_secs(3)).unwrap(), 1);
+            }
+        }
+        let parallel = starts.recv_timeout(Duration::from_millis(100)).ok();
+        *gate.0.lock().unwrap() = true;
+        gate.1.notify_all();
+        assert!(parallel.is_none(), "parallel decode started: {parallel:?}");
+        assert_eq!(starts.recv_timeout(Duration::from_secs(3)).unwrap(), 65);
+        let ids: Vec<_> = (0..2)
+            .map(|_| {
+                messages
+                    .recv_timeout(Duration::from_secs(3))
+                    .unwrap()
+                    .request_id
+            })
+            .collect();
+        assert_eq!(ids, [1, 65]);
+        assert!(messages.recv_timeout(Duration::from_millis(50)).is_err());
+    }
+    #[test]
+    fn remote_load_stop_and_same_id_fallback_reject_late_completions() {
+        use std::io::{Read, Write};
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let address = listener.local_addr().unwrap();
+        let (accepted, requests) = mpsc::channel();
+        let (closed, closes) = mpsc::channel();
+        const ROUNDS: u64 = 32;
+        let server = thread::spawn(move || {
+            // Sequential fixture: the next load cannot reach the server until
+            // the previous real TCP connection has closed.
+            for round in 0..=ROUNDS {
+                let (mut socket, _) = listener.accept().unwrap();
+                socket.set_nonblocking(false).unwrap();
+                socket
+                    .set_read_timeout(Some(Duration::from_secs(3)))
+                    .unwrap();
+                let mut request = Vec::new();
+                while !request.ends_with(b"\r\n\r\n") {
+                    // Read one bounded header byte at a time, without consuming
+                    // any later client bytes used to observe connection EOF.
+                    let mut byte = [0];
+                    socket.read_exact(&mut byte).unwrap();
+                    request.push(byte[0]);
+                    assert!(request.len() < 8192);
+                }
+                assert!(String::from_utf8_lossy(&request).starts_with(&format!("GET /{round} ")));
+                if round == ROUNDS {
+                    socket.write_all(b"HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n").unwrap();
+                    return;
+                }
+                if round % 4 >= 2 {
+                    socket.write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 1048576\r\nConnection: close\r\n\r\nRIFF").unwrap();
+                }
+                accepted.send(round).unwrap();
+                match socket.read(&mut [0; 1]) {
+                    Ok(0) => {}
+                    Err(error)
+                        if matches!(
+                            error.kind(),
+                            std::io::ErrorKind::ConnectionReset
+                                | std::io::ErrorKind::ConnectionAborted
+                        ) => {}
+                    other => panic!("cancelled load retained TCP connection: {other:?}"),
+                }
+                closed.send(round).unwrap();
+            }
+        });
+        let output = TestOutput(Arc::default());
+        let sink = output.clone();
+        let player = PlayerHandle::with_output(move || Ok(output.clone()));
+        let path = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/tone.webm");
+        for round in 0..ROUNDS {
+            let id = 1000 + round;
+            player
+                .send(
+                    id,
+                    PlayerCommand::LoadUrl(format!("http://{address}/{round}"), Default::default()),
+                )
+                .unwrap();
+            assert_eq!(
+                requests.recv_timeout(Duration::from_secs(3)).unwrap(),
+                round
+            );
+            player.send(id + 100, PlayerCommand::Pause).unwrap();
+            if round % 2 == 0 {
+                player.send(id + 101, PlayerCommand::Stop).unwrap();
+            } else {
+                // Source fallback retains the initiating load ID. A paused
+                // fallback must become Ready without opening the output.
+                player.send(id, PlayerCommand::Load(path.clone())).unwrap();
+            }
+            assert_eq!(closes.recv_timeout(Duration::from_secs(3)).unwrap(), round);
+            let end = Instant::now() + Duration::from_secs(3);
+            let mut stopped_position = false;
+            let mut observed = Vec::new();
+            loop {
+                let n = player
+                    .events
+                    .recv_timeout(end.saturating_duration_since(Instant::now()))
+                    .unwrap_or_else(|error| {
+                        panic!("round {round}: {error:?}, events {observed:?}")
+                    });
+                observed.push(n.clone());
+                assert_eq!(n.request_id, id);
+                assert!(
+                    !matches!(n.event, PlayerEvent::Error(_) | PlayerEvent::Playing(true)),
+                    "{n:?}"
+                );
+                stopped_position |= n.event == PlayerEvent::PositionMs(0);
+                if round % 2 == 0 && stopped_position && n.event == PlayerEvent::Playing(false)
+                    || round % 2 == 1 && matches!(n.event, PlayerEvent::Ready { duration_ms: 250 })
+                {
+                    break;
+                }
+            }
+            assert!(sink.0.lock().unwrap().queue.is_empty());
+        }
+        let id = 9000;
+        player
+            .send(
+                id,
+                PlayerCommand::LoadUrl(format!("http://{address}/{ROUNDS}"), Default::default()),
+            )
+            .unwrap();
+        let error = player.events.recv_timeout(Duration::from_secs(3)).unwrap();
+        assert_eq!(error.request_id, id);
+        assert!(matches!(error.event, PlayerEvent::Error(_)), "{error:?}");
+        let old_generation = player.generation.load(Ordering::Acquire);
+        player.send(id, PlayerCommand::Load(path)).unwrap();
+        let ready = player.events.recv_timeout(Duration::from_secs(3)).unwrap();
+        assert_eq!(ready.request_id, id);
+        assert_eq!(ready.event, PlayerEvent::Ready { duration_ms: 250 });
+        // Delayed completion and even a delayed Stop from the failed source
+        // share the same request ID: only the generation distinguishes them.
+        for command in [
+            Work::Loaded(Err("late failed source".into())),
+            Work::Command(PlayerCommand::Stop),
+            Work::Command(PlayerCommand::Load(PathBuf::from("missing-stale-fixture"))),
+        ] {
+            player
+                .commands
+                .send(Message {
+                    request_id: id,
+                    generation: old_generation,
+                    command,
+                    preload_token: 0,
+                })
+                .unwrap();
+        }
+        player.send(id + 1, PlayerCommand::Play).unwrap();
+        let playing = player.events.recv_timeout(Duration::from_secs(3)).unwrap();
+        assert_eq!(playing.request_id, id);
+        assert_eq!(playing.event, PlayerEvent::Playing(true));
+        player.send(id + 2, PlayerCommand::Pause).unwrap();
+        loop {
+            let n = player.events.recv_timeout(Duration::from_secs(3)).unwrap();
+            assert_eq!(n.request_id, id);
+            assert!(!matches!(n.event, PlayerEvent::Error(_)), "{n:?}");
+            if n.event == PlayerEvent::Playing(false) {
+                break;
+            }
+        }
+        server.join().unwrap();
+        println!("Engine cancellation: {ROUNDS} stalled HTTP loads, 16 Stops / 16 paused same-ID fallbacks across headers/body, 32 socket EOFs, 404 recovery, stale completion/Stop/Load rejected");
+    }
+    #[test]
     fn superseded_load_completion_is_discarded_and_transport_does_not_cancel() {
         let output = TestOutput(Arc::default());
         let player = PlayerHandle::with_output(move || Ok(output.clone()));
@@ -1155,6 +1409,7 @@ mod tests {
                     }
                     Err(error) => panic!("accept stream fixture request: {error}"),
                 };
+                socket.set_nonblocking(false).unwrap();
                 requests += 1;
                 last_request = Instant::now();
                 socket
