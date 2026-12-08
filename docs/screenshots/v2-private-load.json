@@ -40,7 +40,6 @@
     "nativeDesktop": "passed; exit 0"
   },
   "pending": [
-    "Windows CI execution of new integration test",
     "Windows owner installation and physical listening",
     "live servers/accounts",
     "frontend automatic fallback end-to-end",
@@ -54,5 +53,28 @@
     "freshResumeListeningMs": 4217,
     "metadataTablesRestoredExactly": 11,
     "uiScreenshotsInspected": true
+  },
+  "remoteCi": {
+    "run": 48061746247,
+    "commit": "b34eec20df0ca274ad0314af479eef802adb30e6",
+    "url": "https://github.com/augustlies/melo-desktop/actions/runs/48061746247",
+    "conclusion": "success",
+    "frontend": "success",
+    "linux": "success",
+    "windows": "success",
+    "linuxRustLibPassed": 199,
+    "windowsRustLibPassed": 193,
+    "vitestPassed": 122,
+    "chromiumPassed": 53,
+    "nodePassed": 2,
+    "privateEngineTestActuallyExecutedOnBothPlatforms": true,
+    "windowsPrivateEngineSeconds": 2.56,
+    "linuxGaplessBoundarySilentFrames": 0,
+    "linuxNaturalGaplessCompletedMs": 46451,
+    "linuxSleepTimerSeconds": 60.165,
+    "linuxMetadataTablesRestoredExactly": 11,
+    "nsisArtifactBytes": 61306500,
+    "newPublicRelease": false,
+    "existingReleaseTagCommit": "588928abdd643f312f5fc289c7c9870d145fdec6"
   }
 }
