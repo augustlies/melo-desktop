@@ -56,5 +56,18 @@
     "path": "docs/screenshots/v2-http-resource-native.png",
     "inspected": true,
     "scope": "local native UI regression, not HTTP timing evidence"
+  },
+  "remote": {
+    "ciRun": 48018652893,
+    "conclusion": "success",
+    "linuxLoads": 256,
+    "windowsLoads": 256,
+    "linuxExtraOsThreads": 0,
+    "windowsThreadCountMeasured": false,
+    "zeroResidualSocketsCacheOwnersEachRound": true,
+    "windowsNonblockingFixtureFixes": [
+      "c3dd6df",
+      "3615dbf"
+    ]
   }
 }

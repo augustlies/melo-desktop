@@ -1,0 +1,69 @@
+{
+  "version": "0.1.24",
+  "commit": "39113686e1b159fa4270c168ddaf89c4dcdd815b",
+  "release": {
+    "run": 48015028114,
+    "conclusion": "success",
+    "url": "https://github.com/augustlies/melo-desktop/releases/tag/v0.1.24"
+  },
+  "verification": {
+    "fromVersion": "0.1.1",
+    "anonymous": true,
+    "installerBytes": 61300497,
+    "sha256": "d26283068a154ef4900f18144312b47f77413eb80fbc78734fb0a12a7a4b354d",
+    "matchesGitHubAssetDigest": true,
+    "productionSignatureAndVersionBinding": true,
+    "tamperAndVersionForgeryRejected": true,
+    "localAndWindowsReleaseRunner": true,
+    "installed": false
+  },
+  "firstCi": {
+    "run": 48015028001,
+    "conclusion": "failure",
+    "frontend": "success",
+    "linux": "success",
+    "windows": "failure",
+    "failure": "test HTTP server accepted socket inherited Windows nonblocking mode; WSAEWOULDBLOCK 10035 reading request",
+    "fixCommit": "c3dd6df",
+    "productionCodeChangedByFix": false
+  },
+  "ci": {
+    "run": 48018652893,
+    "commit": "3615dbf8bf4e3ea94b29672a1a06a0c835698ea0",
+    "conclusion": "success",
+    "frontend": "success",
+    "linux": "success",
+    "windows": "success",
+    "linuxRustPassed": 180,
+    "windowsRustPassed": 174,
+    "vitestPassed": 111,
+    "chromiumPassed": 50,
+    "nativeDesktop": "success",
+    "nativeAudio": "success",
+    "resourceStressLoadsPerPlatform": 256,
+    "resourceStressFinalSocketsCacheOwners": 0,
+    "linuxResourceStressThreadGrowth": 0,
+    "windowsThreadCountMeasured": false,
+    "gaplessSilentFrames": 0,
+    "volumeMaxFrameStep": 0.00064087,
+    "linuxNaturalCompletedMs": 46355,
+    "linuxSleepTimerSeconds": 60.14,
+    "vaultSyntheticCookieBytes": 10522
+  },
+  "pending": [
+    "Windows installation/restart",
+    "physical audio listening",
+    "live YTM/Bilibili accounts"
+  ],
+  "secondCi": {
+    "run": 48016953491,
+    "conclusion": "failure",
+    "frontend": "success",
+    "linux": "success",
+    "windows": "failure",
+    "resourceStress": "passed (256 loads, zero sockets/cache/owners after each round)",
+    "failure": "older Range-header fixture used same nonblocking request helper; WSAEWOULDBLOCK 10035",
+    "fixCommit": "3615dbf8bf4e3ea94b29672a1a06a0c835698ea0",
+    "productionCodeChangedByFix": false
+  }
+}
