@@ -260,7 +260,7 @@ def recent_listening_acceptance(database, window, scratch):
         'orderedDistinctTitles': exported, 'historyRowsUnchanged': len(history),
         'pausedMprisIdentityAndPositionUnchanged': True, 'liveCredentialsUsed': False,
     }, ensure_ascii=False, indent=2) + '\n')
-    print(f'PASS: native Recently played exports {len(exported)} distinct real listening tracks in latest-first order without changing playback/history', flush=True)
+    print(f'PASS: native Recently played navigation preserves playback/history; SQLite has {len(exported)} distinct real listening tracks (export verified separately)', flush=True)
 
 
 def mini_player_acceptance(database, window, scratch):

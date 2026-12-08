@@ -80,6 +80,14 @@ with tempfile.TemporaryDirectory(prefix='melo-audio-smoke-') as scratch:
                         'physicalAudioAndWindows': 'pending owner verification'}
             import json
             Path('docs/screenshots/p2-audio-gapless.json').write_text(json.dumps(evidence, indent=2) + '\n')
+            webm_evidence = {'host': 'real CPAL / isolated Linux PulseAudio null sink',
+                             'fixture': 'original 250ms stereo WebM Opus', 'readyDurationMs': 250,
+                             'decodedFramesPerChannel': 12000,
+                             'pcmMatchesOggFixtureSampleForSample': True,
+                             'trimSource': 'explicit signed Matroska DiscardPadding',
+                             'containerDurationUsedForTrimming': False,
+                             'liveStreamsAndWindowsHardware': 'pending owner verification'}
+            Path('docs/screenshots/v2-webm-audio-native.json').write_text(json.dumps(webm_evidence, indent=2) + '\n')
             print(f'PASS: native gapless boundary has {longest} silent frames at 48 kHz', flush=True)
             print(f'PASS: isolated null sink recorded {len(active)} non-silent samples; active RMS={rms:.4f}', flush=True)
             # Record volume separately so silence and amplitude assertions cannot

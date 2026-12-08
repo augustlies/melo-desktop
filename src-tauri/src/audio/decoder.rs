@@ -77,13 +77,20 @@ fn decode_with_limit<R: MediaSource + 'static>(
 }
 
 fn decode_with_cancel<R: MediaSource + 'static>(
-    reader: R,
+    mut reader: R,
     max_pcm_bytes: usize,
     cancelled: &dyn Fn() -> bool,
 ) -> Result<DecodedAudio, DecodeError> {
     if cancelled() {
         return Err(DecodeError::Cancelled);
     }
+    let padding = super::webm::inspect(&mut reader, cancelled).map_err(|error| {
+        if cancelled() {
+            DecodeError::Cancelled
+        } else {
+            DecodeError::Symphonia(error.into())
+        }
+    })?;
     let source = MediaSourceStream::new(Box::new(reader), MediaSourceStreamOptions::default());
     let probed = get_probe().probe(
         &Hint::new(),
@@ -105,6 +112,7 @@ fn decode_with_cancel<R: MediaSource + 'static>(
     registry.register_audio_decoder::<super::opus::OpusAdapter>();
     let mut decoder = registry.make_audio_decoder(params, &AudioDecoderOptions::default())?;
     let params = decoder.codec_params();
+    let is_opus = params.codec == symphonia::core::codecs::audio::well_known::CODEC_ID_OPUS;
     let mut output = DecodedAudio {
         sample_rate: params.sample_rate.ok_or(DecodeError::InvalidFormat)?,
         channels: params
@@ -116,6 +124,7 @@ fn decode_with_cancel<R: MediaSource + 'static>(
         loudness: super::dsp::Loudness::default(),
     };
 
+    let mut packet_index = 0;
     while let Some(packet) = format.next_packet()? {
         if cancelled() {
             return Err(DecodeError::Cancelled);
@@ -124,10 +133,26 @@ fn decode_with_cancel<R: MediaSource + 'static>(
             continue;
         }
         let decoded = decoder.decode(&packet)?;
+        let (trim_start, trim_end) = if is_opus {
+            let (start, end) = padding.frames(track_id, packet_index);
+            (
+                start.saturating_sub(packet.trim_start.get() as usize),
+                end.saturating_sub(packet.trim_end.get() as usize),
+            )
+        } else {
+            (0, 0)
+        };
+        packet_index += 1;
+        let frames = decoded.frames();
+        if trim_start.saturating_add(trim_end) > frames {
+            return Err(DecodeError::Symphonia(SymphoniaError::DecodeError(
+                "WebM padding exceeds decoded packet",
+            )));
+        }
         let new_sample_count = output
             .samples
             .len()
-            .checked_add(decoded.frames().saturating_mul(output.channels as usize))
+            .checked_add((frames - trim_start - trim_end).saturating_mul(output.channels as usize))
             .ok_or(DecodeError::PcmLimitExceeded {
                 limit_bytes: max_pcm_bytes,
             })?;
@@ -143,7 +168,10 @@ fn decode_with_cancel<R: MediaSource + 'static>(
         // Symphonia replaces the destination Vec; append each packet explicitly.
         let mut packet_samples = Vec::new();
         decoded.copy_to_vec_interleaved::<f32>(&mut packet_samples);
-        output.samples.extend_from_slice(&packet_samples);
+        let channels = output.channels as usize;
+        output.samples.extend_from_slice(
+            &packet_samples[trim_start * channels..(frames - trim_end) * channels],
+        );
     }
 
     Ok(output)
@@ -230,6 +258,42 @@ mod fixture_tests {
     use std::io::Cursor;
 
     #[test]
+    fn webm_discard_padding_matches_ogg_exactly_without_removing_real_pcm() {
+        let ogg = decode(Cursor::new(
+            include_bytes!("../../tests/fixtures/tone.opus").as_slice(),
+        ))
+        .unwrap();
+        let webm = include_bytes!("../../tests/fixtures/tone.webm");
+        let trimmed = decode(Cursor::new(webm.as_slice())).unwrap();
+        assert_eq!(trimmed.samples.len(), 12_000 * 2);
+        assert_eq!(trimmed.samples, ogg.samples);
+        // Replacing the metadata element with Void must preserve all PCM.
+        let mut unpadded = webm.to_vec();
+        let index = unpadded
+            .windows(2)
+            .position(|pair| pair == [0x75, 0xa2])
+            .unwrap();
+        unpadded[index + 1] = 0xa3; // same-length unknown element ID
+                                    // Container Duration is deliberately wrong; explicit padding alone
+                                    // determines PCM length, even for sub-millisecond metadata rounding.
+        let duration = unpadded
+            .windows(2)
+            .position(|pair| pair == [0x44, 0x89])
+            .unwrap();
+        let width = usize::from(unpadded[duration + 2] & 0x7f);
+        unpadded[duration + 3..duration + 3 + width].fill(0);
+        let raw = decode(Cursor::new(unpadded)).unwrap();
+        assert_eq!(raw.samples.len(), (12_000 + 168) * 2);
+        assert_eq!(
+            &raw.samples[..trimmed.samples.len()],
+            trimmed.samples.as_slice()
+        );
+        assert!(raw.samples[trimmed.samples.len()..]
+            .iter()
+            .any(|sample| *sample != 0.0));
+    }
+
+    #[test]
     fn decodes_original_flac_mp3_ogg_opus_and_webm_opus() {
         for (name, bytes) in [
             (
@@ -255,9 +319,7 @@ mod fixture_tests {
             assert_eq!(audio.channels, 2, "{name}");
             let frames = audio.samples.len() / 2;
             assert!(
-                // Symphonia MKV 0.6.1 does not expose DiscardPadding; WebM
-                // may retain <20ms of final packet padding (P2 gapless work).
-                (12_000..=if name == "webm opus" { 12_959 } else { 12_050 }).contains(&frames),
+                (12_000..=12_050).contains(&frames),
                 "{name}: {frames} frames"
             );
             assert!(

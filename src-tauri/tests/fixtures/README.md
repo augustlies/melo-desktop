@@ -5,9 +5,12 @@ The script uses flac, lame, opusenc and mkvmerge as development tools. Neither
 FFmpeg nor those encoders are linked into or shipped with Melo.
 
 Tests check sample rate, channel separation, signal energy, decoding bounds,
-and FLAC/MP3/Ogg Opus/WebM Opus durations. Symphonia MKV 0.6.1 does not propagate
-DiscardPadding into its packets, so WebM currently retains up to one packet
-of trailing padding; precise WebM gapless trimming remains P2 work.
+and FLAC/MP3/Ogg Opus/WebM Opus durations. Melo's bounded EBML metadata pass
+compensates for Symphonia MKV 0.6.1 not propagating DiscardPadding: the WebM
+fixture discards exactly 168 trailing frames and yields the same 12,000 stereo
+frames, sample for sample, as the Ogg Opus fixture. Container Duration is never
+used to guess trimming. This is fixture coverage, not all live WebM files or
+Windows physical listening acceptance.
 
 `media-cover.webp` is an original 128×128 geometric blue/orange/teal illustration,
 created with Pillow's raster drawing primitives and lossless WebP encoder. No

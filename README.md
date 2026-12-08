@@ -128,7 +128,7 @@ Linux 自动化测试不会连接现有桌面 keyring；Windows 测试只使用�
 
 `pnpm test:audio` starts a private PulseAudio server and records the null sink monitor while the production CPAL engine plays original FLAC, MP3, Ogg Opus and WebM Opus fixtures. It checks play/pause/seek/switch/finish and validates non-silent PCM energy. It never connects to an existing desktop audio server. Physical PipeWire/WASAPI listening is separate owner verification.
 
-`pnpm test:audio` 使用独立 PulseAudio socket 与空设备，录音确认生产 CPAL 管线确实输出 PCM，不会接触正在运行的桌面声音服务。音源和 PCM 暂为各 512 MiB 上限的整轨加载，尚非渐进播放；rubato sinc 重采样和本地预解码无缝衔接已实现，下一首 PCM 上限为 128 MiB；超限/未准备好时正常按需加载。Symphonia MKV 0.6.1 未透传 WebM DiscardPadding，WebM 末包可能仍留少于 20ms padding，不宣称所有容器均达到采样级无缝。仅为 opus-decoder 0.1.1 关闭开发/测试构建的整数溢出检查，使其依赖的移位运算与 release 一致，应用代码仍保留检查和解码 panic 边界。
+`pnpm test:audio` 使用独立 PulseAudio socket 与空设备，录音确认生产 CPAL 管线确实输出 PCM，不会接触正在运行的桌面声音服务。音源和 PCM 暂为各 512 MiB 上限的整轨加载，尚非渐进播放；rubato sinc 重采样和本地预解码无缝衔接已实现，下一首 PCM 上限为 128 MiB；超限/未准备好时正常按需加载。0.1.18 的原创有界 EBML pass 补读 Symphonia MKV 0.6.1 未透传的 DiscardPadding，按明确元数据修整 Opus 末包；不宣称所有在线容器均已实测。仅为 opus-decoder 0.1.1 关闭开发/测试构建的整数溢出检查，使其依赖的移位运算与 release 一致，应用代码仍保留检查和解码 panic 边界。
 
 
 账号连接 / Account connections（P1.2）:
@@ -233,7 +233,7 @@ The playback bar's **Audio settings** toggles per-track normalization, enabled b
 
 rubato 的有界 sinc 重采样代替最近邻取样，扣除滤波延迟、冲洗内部尾部、按有理帧数输出；支持单/双声道 8–384 kHz 输入，本轮不新增环绕声 downmix。当前本地队列预解码一首（128 MiB 上限），接在同一 CPAL 输出流尾部，准备好才无缝衔接；换队列、暂停、Seek、停止与陈旧回包有独立保护。在线源保持按需加载，不在后台读 Cookie/匹配/下载。自动衔接先完成旧 history session，再登记新 load ID 与 MPRIS/SMTC 元数据；高频播放钟仍不进 React。
 
-Bounded rubato sinc resampling replaces nearest-frame sampling, compensates filter delay, flushes internal padding and preserves the exact rational output length. Mono/stereo input at 8–384 kHz is supported. One upcoming local queue item is predecoded, capped at 128 MiB PCM, and appended to the same CPAL stream when ready. Remote sources stay lazy. Queue changes and seeks cancel stale speculation; automatic transitions retain separate load IDs, history sessions and media metadata without a frontend reload. WebM trailing DiscardPadding remains a documented container limitation. `pnpm test:audio` records a real +0.2 → −0.3 synthetic probe through its isolated null sink and checks for inserted silent frames; `pnpm test:desktop` validates natural local auto-advance and durable completed history. Windows hardware listening remains pending.
+Bounded rubato sinc resampling replaces nearest-frame sampling, compensates filter delay, flushes internal padding and preserves the exact rational output length. Mono/stereo input at 8–384 kHz is supported. One upcoming local queue item is predecoded, capped at 128 MiB PCM, and appended to the same CPAL stream when ready. Remote sources stay lazy. Queue changes and seeks cancel stale speculation; automatic transitions retain separate load IDs, history sessions and media metadata without a frontend reload. Since 0.1.18, an original bounded EBML pass reads explicit WebM DiscardPadding and trims the associated Opus packet; live-container coverage remains pending. `pnpm test:audio` records a real +0.2 → −0.3 synthetic probe through its isolated null sink and checks for inserted silent frames; `pnpm test:desktop` validates natural local auto-advance and durable completed history. Windows hardware listening remains pending.
 
 YTM 搜索与音源解析现优先使用原创 Rust Innertube 路径，动态读取客户端版本；需要签名/`n` 处理或登录时回退到 yt-dlp + 独立 Deno。匿名搜索不读取凭据；音频直链仍不落盘。实现、验证与限制见 [YouTube adapter](docs/YOUTUBE_ADAPTER.md)。独立 BotGuard/PO-token 生成器、可选 JS plugin 与私有 GitHub/WebDAV 元数据同步仍待做，整项 P2.4 未标完成。
 
@@ -257,3 +257,7 @@ after installation. Version changes on main publish signed releases with latest.
 The public GitHub Release endpoint is readable anonymously; no GitHub account or PAT
 is required. Native Windows installation/restart still needs hardware verification.
 See [docs/UPDATES.md](docs/UPDATES.md) for release/key rotation and verification notes.
+
+0.1.18 improves WebM Opus endings using explicit DiscardPadding metadata. The original 250ms WebM fixture now decodes to exactly the same PCM as its Ogg Opus counterpart; native playback tests also require a 250ms duration. Live streams and Windows physical listening remain pending verification.
+
+0.1.18 按 WebM 明确的 DiscardPadding 修整 Opus 尾部。原创 250ms WebM 与 Ogg Opus 夹具逐采样一致，原生播放也断言 250ms 时长；真实在线流和 Windows 物理听感仍待验证。

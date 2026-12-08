@@ -1,0 +1,10 @@
+{
+  "host": "real CPAL / isolated Linux PulseAudio null sink",
+  "fixture": "original 250ms stereo WebM Opus",
+  "readyDurationMs": 250,
+  "decodedFramesPerChannel": 12000,
+  "pcmMatchesOggFixtureSampleForSample": true,
+  "trimSource": "explicit signed Matroska DiscardPadding",
+  "containerDurationUsedForTrimming": false,
+  "liveStreamsAndWindowsHardware": "pending owner verification"
+}

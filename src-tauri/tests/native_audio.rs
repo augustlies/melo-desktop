@@ -50,9 +50,13 @@ fn native_cpal_flac_mp3_ogg_webm_play_pause_seek_switch_and_finish() {
             .join("tests/fixtures")
             .join(name);
         player.send(load_id, PlayerCommand::Load(path)).unwrap();
-        wait(&player, load_id, |event| {
+        let ready = wait(&player, load_id, |event| {
             matches!(event, PlayerEvent::Ready { .. })
         });
+        assert!(
+            matches!(ready, PlayerEvent::Ready { duration_ms: 250 }),
+            "{name}: {ready:?}"
+        );
         player.send(100, PlayerCommand::Play).unwrap();
         wait(&player, load_id, |event| {
             *event == PlayerEvent::Playing(true)
