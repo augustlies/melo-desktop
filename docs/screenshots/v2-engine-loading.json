@@ -29,11 +29,19 @@
       "http_404_same_id_recovery": true,
       "stale_loaded_stop_load_rejected": true
     },
-    "cached_read_exact_cancellation": "ConnectionAborted; upper decoder layer maps generation to Cancelled"
+    "cached_read_exact_cancellation": "ConnectionAborted; upper decoder layer maps generation to Cancelled",
+    "engine_shutdown": {
+      "loads": 16,
+      "stalled_headers": 8,
+      "stalled_bodies": 8,
+      "observed_connection_closures": 16,
+      "drop_before_request_timeout": true,
+      "generation_and_output_owners_released": true
+    }
   },
   "checks": {
     "rust": {
-      "passed": 185,
+      "passed": 186,
       "ignored_lib": 2,
       "extra_full_lib_repeats": 3
     },
@@ -51,6 +59,15 @@
       "active_rms": 0.2276,
       "muted_frames": 60963,
       "max_volume_step": 0.00064087
+    },
+    "native_desktop": {
+      "exit_code": 0,
+      "natural_completed_ms": 46465,
+      "manual_skip_ms": 3123,
+      "sleep_timer_seconds": 60.143,
+      "sqlite_tables_restored": 11,
+      "screenshot": "v2-engine-loading-native.png",
+      "scope": "local UI regression; HTTP/worker behavior asserted separately by Rust fixtures"
     }
   },
   "limits": "Not Windows installation/audio, live-provider readiness, or physical listening acceptance. Uninterruptible OS/keyring or legacy self-hosted blocking requests can delay the newest foreground task."

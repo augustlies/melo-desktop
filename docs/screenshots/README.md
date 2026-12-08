@@ -124,5 +124,5 @@ Run `pnpm build && pnpm test:e2e` to refresh browser evidence and `pnpm test:des
 
 ### v0.1.25 Bounded engine loading
 
-- `v2-engine-loading.json`: original synthetic blocked jobs, private-loopback HTTP and cached-read cancellation. Records the two pre-fix failures, one-active/one-pending foreground/speculation lanes, capture cleanup, panic recovery, 32 connection closures, paused same-ID fallback and stale commands/completions. No owner credentials, live-provider or physical-audio claims.
+- `v2-engine-loading.json`: original synthetic blocked jobs, private-loopback HTTP and cached-read cancellation. Records the two pre-fix failures, one-active/one-pending foreground/speculation lanes, capture cleanup, panic recovery, 32 connection closures, paused same-ID fallback and stale commands/completions. An additional 16 stalled-load shutdowns assert socket EOF and generation/output owner release without waiting for the network timeout. No owner credentials, live-provider or physical-audio claims.
 - `v2-engine-loading-native.png`: inspected local lyrics/paused playback regression from this round's isolated real Linux Tauri/WebKitGTK acceptance. The HTTP/worker behavior is established by the Rust tests, not this local UI screenshot. Windows installation/listening remains pending.

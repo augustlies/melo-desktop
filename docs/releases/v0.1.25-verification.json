@@ -1,0 +1,44 @@
+{
+  "version": "0.1.25",
+  "commit": "4d74a457c5189d9225b7fd4554e3bcb1fa930673",
+  "release": {
+    "run": 48034812790,
+    "conclusion": "success",
+    "url": "https://github.com/augustlies/melo-desktop/releases/tag/v0.1.25"
+  },
+  "verification": {
+    "fromVersion": "0.1.1",
+    "anonymous": true,
+    "installerBytes": 61286348,
+    "sha256": "db82106bbe7e9867ad93badf64d41bd60760901606c3197893d6d2e690bf8134",
+    "matchesGitHubAssetDigest": true,
+    "productionSignatureAndVersionBinding": true,
+    "tamperAndVersionForgeryRejected": true,
+    "localAndWindowsReleaseRunner": true,
+    "installed": false
+  },
+  "pending": [
+    "Windows installation/restart",
+    "physical audio listening",
+    "live YTM/Bilibili accounts"
+  ],
+  "ci": {
+    "run": 48034812710,
+    "commit": "4d74a457c5189d9225b7fd4554e3bcb1fa930673",
+    "conclusion": "success",
+    "frontend": "success",
+    "linux": "success",
+    "windows": "success",
+    "linuxRustPassed": 185,
+    "windowsRustPassed": 179,
+    "vitestPassed": 111,
+    "chromiumPassed": 50,
+    "nativeDesktop": "success",
+    "nativeAudio": "success",
+    "gaplessSilentFrames": 0,
+    "volumeMaxFrameStep": 0.00064087,
+    "linuxNaturalCompletedMs": 46648,
+    "linuxSleepTimerSeconds": 60.207,
+    "vaultSyntheticCookieBytes": 10522
+  }
+}

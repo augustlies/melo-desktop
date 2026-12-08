@@ -1223,6 +1223,106 @@ mod tests {
         assert!(messages.recv_timeout(Duration::from_millis(50)).is_err());
     }
     #[test]
+    fn shutdown_releases_stalled_http_loads_and_engine_owners() {
+        use std::io::{Read, Write};
+        const ROUNDS: u64 = 16;
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        listener.set_nonblocking(true).unwrap();
+        let address = listener.local_addr().unwrap();
+        let (accepted, requests) = mpsc::channel();
+        let (closed, closes) = mpsc::channel();
+        let server = thread::spawn(move || {
+            for round in 0..ROUNDS {
+                let deadline = Instant::now() + Duration::from_secs(3);
+                let mut socket = loop {
+                    match listener.accept() {
+                        Ok((socket, _)) => break socket,
+                        Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {
+                            assert!(
+                                Instant::now() < deadline,
+                                "shutdown fixture accept timed out"
+                            );
+                            thread::sleep(Duration::from_millis(2));
+                        }
+                        Err(error) => panic!("shutdown fixture accept: {error}"),
+                    }
+                };
+                // Windows inherits the listener's nonblocking flag.
+                socket.set_nonblocking(false).unwrap();
+                socket
+                    .set_read_timeout(Some(Duration::from_secs(3)))
+                    .unwrap();
+                socket
+                    .set_write_timeout(Some(Duration::from_secs(3)))
+                    .unwrap();
+                let mut request = Vec::new();
+                while !request.ends_with(b"\r\n\r\n") {
+                    let mut byte = [0];
+                    socket.read_exact(&mut byte).unwrap();
+                    request.push(byte[0]);
+                    assert!(request.len() < 8192);
+                }
+                assert!(String::from_utf8_lossy(&request).starts_with(&format!("GET /{round} ")));
+                if round % 2 == 1 {
+                    socket.write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 1048576\r\nConnection: close\r\n\r\nRIFF").unwrap();
+                }
+                accepted.send(round).unwrap();
+                match socket.read(&mut [0; 1]) {
+                    Ok(0) => {}
+                    Err(error)
+                        if matches!(
+                            error.kind(),
+                            std::io::ErrorKind::ConnectionReset
+                                | std::io::ErrorKind::ConnectionAborted
+                        ) => {}
+                    other => panic!("shutdown retained HTTP connection: {other:?}"),
+                }
+                closed.send(round).unwrap();
+            }
+        });
+        for round in 0..ROUNDS {
+            let output = TestOutput(Arc::default());
+            let weak_output = Arc::downgrade(&output.0);
+            let player = PlayerHandle::with_output(move || Ok(output.clone()));
+            let weak_load = Arc::downgrade(&player.generation);
+            let weak_next = Arc::downgrade(&player.preload_generation);
+            player
+                .send(
+                    round + 1,
+                    PlayerCommand::LoadUrl(format!("http://{address}/{round}"), Default::default()),
+                )
+                .unwrap();
+            assert_eq!(
+                requests.recv_timeout(Duration::from_secs(3)).unwrap(),
+                round
+            );
+            let (finished, shutdown) = mpsc::channel();
+            let dropper = thread::spawn(move || {
+                drop(player);
+                finished.send(()).unwrap();
+            });
+            // The request timeout is 30 seconds. Shutdown must not join that I/O.
+            shutdown
+                .recv_timeout(Duration::from_secs(3))
+                .expect("shutdown waited on HTTP I/O");
+            dropper.join().unwrap();
+            assert_eq!(closes.recv_timeout(Duration::from_secs(3)).unwrap(), round);
+            let deadline = Instant::now() + Duration::from_secs(3);
+            while weak_load.upgrade().is_some()
+                || weak_next.upgrade().is_some()
+                || weak_output.upgrade().is_some()
+            {
+                assert!(
+                    Instant::now() < deadline,
+                    "shutdown retained engine/load owners"
+                );
+                thread::sleep(Duration::from_millis(2));
+            }
+        }
+        server.join().unwrap();
+        println!("Engine shutdown: {ROUNDS} stalled HTTP loads, 8 headers / 8 partial bodies, all socket EOFs and engine/load owners released");
+    }
+    #[test]
     fn remote_load_stop_and_same_id_fallback_reject_late_completions() {
         use std::io::{Read, Write};
         let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
