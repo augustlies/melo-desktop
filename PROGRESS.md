@@ -11,6 +11,9 @@ Status: IN PROGRESS — 按TASK第二阶段持续打磨至2026-12-20，不写DON
 - **Linux打包和隔离音频退出0**：pnpm tauri build产生0.1.24 deb **97,141,258 bytes** /rpm **97,145,442 bytes**（dpkg确认版本）；其他Cargo构建完成后串行pnpm test:audio，四格式CPAL、WebM Ready250ms、gapless **0静音帧 /269,809 active samples /RMS0.2275**、音量 **61,987静音帧 /最大步进0.00064087**通过。完整原生desktop结果见下一条。
 
 - **完整原生退出0**：外层Python记录pnpm test:desktop实际returncode **0**，独立process session/private Xvfb/Openbox/D-Bus/PulseAudio。自然gapless **45,907ms /completed**、manual_skip **3,179ms**、MPRIS/PNG/Seek/Pause/Stop→Play、歌词/Now Playing/mini、重启30首/12秒（显式Play12,546,000µs、502ms新Playing历史）、真实最小化timer **60.221秒 /22,742,000µs**、队列/最近播放/2,000首虚拟列表、GTK目录/Unicode混合drop、批量喜欢和删除SQLite后11表逐字段恢复均通过。已目视 `docs/screenshots/v2-http-resource-native.png`：近黑纯净底、鲜艳原创花朵封面、四行高对比歌词和同一暂停胶囊；这是本地UI回归，HTTP资源由loopback/socket/cache/owner断言证明。自动刷新的旧基线截图已恢复，只保留本轮PNG/JSON。
+- **功能已提交推送**：`39113686e1b159fa4270c168ddaf89c4dcdd815b` → origin/main；GitHub API核对 `v0.1.24` tag精确绑定该提交。CI **48015028001** 与签名发行 **48015028114** 已触发，最终结果及匿名公开包验签继续补录；不移动既有tag。
+- **Windows CI实测后修正fixture**：首轮Windows job **147301888653** 的新压力fixture在读请求时返回WSAEWOULDBLOCK **10035**，其173项其他Rust测试通过；Windows accepted socket继承非阻塞listener状态，而Linux未继承。fixture现在在读取完整请求前显式设blocking，再切回非阻塞检测EOF；没有改生产监视器、线程/连接/cache断言或扩大超时。测试修复保持0.1.24/原签名tag，最终CI结果另记。
+- **签名公开发行success**：Windows Release **48015028114**已绿；本机实际匿名0.1.1→0.1.24下载 **61,300,497 bytes**，生产验签/版本绑定与篡改/版本伪造拒绝通过，未运行安装器；SHA-256 `d26283068a154ef4900f18144312b47f77413eb80fbc78734fb0a12a7a4b354d`，GitHub asset digest已核对完全一致；测试fixture修正后fmt/Clippy/180 Rust/Windows MSVC all-targets重跑通过，远端CI最终结果待补录。
 - 下一步：核对本轮CI/签名公开发行与匿名实际包验签；后续在engine loading-worker层补交错Load/Stop/错误回退的取消压力回归，保留原load ID与暂停意图。BotGuard/PO-token、可选插件/轻量同步及Windows/live/硬件仍pending，不写DONE。
 
 ## 本轮完成（2026-12-08：第二阶段 0.1.23 远程缺口按需回填）

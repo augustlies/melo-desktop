@@ -843,6 +843,9 @@ mod tests {
             while !stopped.load(Ordering::Acquire) {
                 match listener.accept() {
                     Ok((mut socket, _)) => {
+                        // Windows accepts inherit the listener's nonblocking
+                        // mode. Read the complete request before polling EOF.
+                        socket.set_nonblocking(false).unwrap();
                         request(&mut socket);
                         write!(socket, "HTTP/1.1 200 OK\r\nContent-Length: 1048576\r\nAccept-Ranges: bytes\r\nConnection: close\r\n\r\nx").unwrap();
                         socket.set_nonblocking(true).unwrap();
