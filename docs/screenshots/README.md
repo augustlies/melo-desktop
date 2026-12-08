@@ -106,3 +106,8 @@ Run `pnpm build && pnpm test:e2e` to refresh browser evidence and `pnpm test:des
 - `v2-recent-listening-light-solid.png`: English 900×600 light/solid/reduced-motion browser view, with contained scrolling and no horizontal overflow.
 - `v2-recent-listening-native.png` / `.json`: real Linux Tauri/WebKitGTK over isolated synthetic play history and private Xvfb/D-Bus/PulseAudio. The native driver checks the actual history view and unchanged paused MPRIS/history; Rust and Chromium separately verify ordered CSV/M3U8 export scope. No account or owner music data is used.
 - `v2-recent-listening-export-native.png`: real GTK export chooser opened from the currently selected recent-history view.
+
+### v0.1.20 HTTP loading cancellation
+
+- `v2-http-load-cancellation.json`: private-loopback Rust behavior evidence for stalled initial/Range headers, shared cancellation/deadline, small available reads and local cursor queries. No public provider, credentials or physical audio.
+- `v2-http-load-native.png`: inspected Linux Tauri/WebKitGTK baseline regression from this round's isolated Xvfb/D-Bus/PulseAudio run, showing original local ELRC and a paused native session. This is local playback UI evidence; HTTP cancellation is established by the loopback tests above. Windows appearance/listening remains pending.

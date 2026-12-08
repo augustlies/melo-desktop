@@ -1,0 +1,28 @@
+{
+  "version": "0.1.19",
+  "commit": "9d50cbf5d9a645c77052feae061793a7dfe359b7",
+  "ci": {
+    "run": 47995788675,
+    "conclusion": "success"
+  },
+  "release": {
+    "run": 47995788543,
+    "conclusion": "success",
+    "url": "https://github.com/augustlies/melo-desktop/releases/tag/v0.1.19"
+  },
+  "verification": {
+    "fromVersion": "0.1.1",
+    "anonymous": true,
+    "installerBytes": 61294025,
+    "sha256": "f055a6c7569a61da2058c715ae71ff2953062a5d90f5555090cce5268b03417c",
+    "matchesGitHubAssetDigest": true,
+    "productionSignatureAndVersionBinding": true,
+    "tamperAndVersionForgeryRejected": true,
+    "installed": false
+  },
+  "pending": [
+    "Windows installation/restart",
+    "physical audio listening",
+    "live YTM/Bilibili accounts"
+  ]
+}

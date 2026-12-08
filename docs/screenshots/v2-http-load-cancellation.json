@@ -1,0 +1,38 @@
+{
+  "version": "0.1.20",
+  "host": "Rust unit tests / private loopback HTTP, no public provider",
+  "command": "cargo test --manifest-path src-tauri/Cargo.toml --lib audio::stream::tests::progressive_ -- --nocapture",
+  "initialHeaders": {
+    "serverReturnsHeaders": false,
+    "generationChangeReturnsCancelledWithinMs": 1000,
+    "httpTimeoutMs": 2000
+  },
+  "smallReadAndRange": {
+    "bodyBytesAvailable": 16,
+    "readBytes": 1,
+    "rangeStart": 1048576,
+    "cursorQueriesDoNotStartRequests": true,
+    "negativeSeekRejectedWithoutChangingCursor": true,
+    "cancelledSeekFailsWithinMs": 1000,
+    "loadDeadlineMs": 400,
+    "deadlineStopsPendingRangeWithinMs": 1000
+  },
+  "compressedLimit": {
+    "advertisedBytes": 536870913,
+    "rejectedBeforeBody": true
+  },
+  "fullValidation": {
+    "rustPassed": 166,
+    "rustLibIgnored": 2,
+    "vitestPassed": 111,
+    "chromiumPassed": 50,
+    "nodePassed": 2,
+    "clippyWarningsDenied": true,
+    "windowsMsvcCrossCheck": true
+  },
+  "limits": [
+    "PCM still decoded before playback",
+    "WebM metadata can scan to container end",
+    "live providers and Windows physical listening pending owner verification"
+  ]
+}

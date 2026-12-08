@@ -703,8 +703,21 @@ def main():
                 command('xdotool', 'mousemove', str(box['X'] + 85), str(box['Y'] + 258), 'click', '1')
                 time.sleep(1)
                 command('scrot', '--overwrite', '--focused', 'docs/screenshots/p1-library-empty-native.png')
-                command('xdotool', 'mousemove', str(box['X'] + 1000), str(box['Y'] + 212), 'click', '1')
-                chooser = eventually(lambda: command('xdotool', 'search', '--onlyvisible', '--name', '导入歌单').splitlines()[0], 'Native playlist file chooser did not appear')
+                last_chooser_click = 0
+                def open_playlist_chooser():
+                    nonlocal last_chooser_click
+                    found = subprocess.run(['xdotool', 'search', '--onlyvisible', '--name', '导入歌单'], capture_output=True, text=True)
+                    if found.returncode == 0 and found.stdout.strip():
+                        return found.stdout.splitlines()[0]
+                    # WebKit can lose an immediate click after pointer entry.
+                    # Retry real pointer input only while no GTK chooser exists.
+                    if time.monotonic() - last_chooser_click >= 2:
+                        command('xdotool', 'mousemove', str(box['X'] + 1000), str(box['Y'] + 212))
+                        time.sleep(0.2)
+                        command('xdotool', 'click', '1')
+                        last_chooser_click = time.monotonic()
+                    return None
+                chooser = eventually(open_playlist_chooser, 'Native playlist file chooser did not appear')
                 command('xdotool', 'windowactivate', '--sync', chooser, 'key', 'ctrl+l')
                 time.sleep(0.3)
                 command('xdotool', 'type', '--clearmodifiers', '--delay', '3', str(fixture))

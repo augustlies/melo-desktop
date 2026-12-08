@@ -128,7 +128,7 @@ Linux 自动化测试不会连接现有桌面 keyring；Windows 测试只使用�
 
 `pnpm test:audio` starts a private PulseAudio server and records the null sink monitor while the production CPAL engine plays original FLAC, MP3, Ogg Opus and WebM Opus fixtures. It checks play/pause/seek/switch/finish and validates non-silent PCM energy. It never connects to an existing desktop audio server. Physical PipeWire/WASAPI listening is separate owner verification.
 
-`pnpm test:audio` 使用独立 PulseAudio socket 与空设备，录音确认生产 CPAL 管线确实输出 PCM，不会接触正在运行的桌面声音服务。音源和 PCM 暂为各 512 MiB 上限的整轨加载，尚非渐进播放；rubato sinc 重采样和本地预解码无缝衔接已实现，下一首 PCM 上限为 128 MiB；超限/未准备好时正常按需加载。0.1.18 的原创有界 EBML pass 补读 Symphonia MKV 0.6.1 未透传的 DiscardPadding，按明确元数据修整 Opus 末包；不宣称所有在线容器均已实测。仅为 opus-decoder 0.1.1 关闭开发/测试构建的整数溢出检查，使其依赖的移位运算与 release 一致，应用代码仍保留检查和解码 panic 边界。
+`pnpm test:audio` 使用独立 PulseAudio socket 与空设备，录音确认生产 CPAL 管线确实输出 PCM，不会接触正在运行的桌面声音服务。远程音源使用有界临时流按需读取，压缩音频和解码 PCM 各限 512 MiB；PCM 仍整轨解码后播放。0.1.20 让初始/Range/重连响应头共享加载取消与总时限，并移除渐进读取的预取门槛；rubato sinc 重采样和本地预解码无缝衔接已实现，下一首 PCM 上限为 128 MiB；超限/未准备好时正常按需加载。0.1.18 的原创有界 EBML pass 补读 Symphonia MKV 0.6.1 未透传的 DiscardPadding，按明确元数据修整 Opus 末包；不宣称所有在线容器均已实测。仅为 opus-decoder 0.1.1 关闭开发/测试构建的整数溢出检查，使其依赖的移位运算与 release 一致，应用代码仍保留检查和解码 panic 边界。
 
 
 账号连接 / Account connections（P1.2）:
@@ -261,3 +261,5 @@ See [docs/UPDATES.md](docs/UPDATES.md) for release/key rotation and verification
 0.1.18 improves WebM Opus endings using explicit DiscardPadding metadata. The original 250ms WebM fixture now decodes to exactly the same PCM as its Ogg Opus counterpart; native playback tests also require a 250ms duration. Live streams and Windows physical listening remain pending verification.
 
 0.1.18 按 WebM 明确的 DiscardPadding 修整 Opus 尾部。原创 250ms WebM 与 Ogg Opus 夹具逐采样一致，原生播放也断言 250ms 时长；真实在线流和 Windows 物理听感仍待验证。
+
+0.1.20 makes slow HTTP loads cancellable while waiting for initial, Range and reconnect headers. All requests share the original load deadline, position queries stay local, and the decoder can read small available ranges without a 512 KiB prefetch barrier. PCM is still decoded before playback; live providers and Windows physical listening remain pending.

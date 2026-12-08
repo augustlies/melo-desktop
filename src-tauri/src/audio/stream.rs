@@ -24,6 +24,101 @@ const CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(30);
 const RETRY_TIMEOUT: Duration = Duration::from_secs(5);
 
+/// stream-download awaits Range/reconnect headers inside its download loop,
+/// outside that loop's cancellation select. Fence the HTTP requests themselves,
+/// including the initial headers, with the same generation and total deadline.
+#[derive(Clone)]
+struct LoadClient {
+    inner: Client,
+    generation: Arc<AtomicU64>,
+    expected: u64,
+    started: std::time::Instant,
+    timeout: Duration,
+    timed_out: Arc<AtomicBool>,
+    cancellation: CancellationToken,
+}
+
+impl LoadClient {
+    fn check(&self) -> std::io::Result<()> {
+        if self.generation.load(Ordering::Acquire) != self.expected {
+            return Err(std::io::Error::new(
+                std::io::ErrorKind::Interrupted,
+                "audio stream load was superseded",
+            ));
+        }
+        if self.started.elapsed() >= self.timeout {
+            self.timed_out.store(true, Ordering::Release);
+            return Err(std::io::Error::new(
+                std::io::ErrorKind::TimedOut,
+                "audio stream request timed out",
+            ));
+        }
+        if self.cancellation.is_cancelled() {
+            return Err(std::io::Error::new(
+                std::io::ErrorKind::Interrupted,
+                "audio stream was closed",
+            ));
+        }
+        Ok(())
+    }
+
+    async fn send(
+        &self,
+        request: stream_download::http::reqwest::RequestBuilder,
+    ) -> std::io::Result<stream_download::http::reqwest::Response> {
+        self.check()?;
+        let response = request.send();
+        tokio::pin!(response);
+        loop {
+            tokio::select! {
+                result = &mut response => {
+                    self.check()?;
+                    return result.map_err(std::io::Error::other);
+                }
+                () = tokio::time::sleep(Duration::from_millis(5)) => self.check()?,
+                () = self.cancellation.cancelled() => self.check()?,
+            }
+        }
+    }
+}
+
+impl stream_download::http::Client for LoadClient {
+    type Url = Url;
+    type Headers = stream_download::http::reqwest::header::HeaderMap;
+    type Response = stream_download::http::reqwest::Response;
+    type Error = std::io::Error;
+
+    fn create() -> Self {
+        Self {
+            inner: Client::new(),
+            generation: Arc::new(AtomicU64::new(0)),
+            expected: 0,
+            started: std::time::Instant::now(),
+            timeout: REQUEST_TIMEOUT,
+            timed_out: Arc::new(AtomicBool::new(false)),
+            cancellation: CancellationToken::new(),
+        }
+    }
+
+    async fn get(&self, url: &Url) -> Result<Self::Response, Self::Error> {
+        self.send(self.inner.get(url.clone())).await
+    }
+
+    async fn get_range(
+        &self,
+        url: &Url,
+        start: u64,
+        end: Option<u64>,
+    ) -> Result<Self::Response, Self::Error> {
+        let range = match end {
+            Some(end) => format!("bytes={start}-{end}"),
+            None => format!("bytes={start}-"),
+        };
+        self.send(self.inner.get(url.clone()).header("range", range))
+            .await
+    }
+}
+
 #[derive(Debug, thiserror::Error)]
 pub enum StreamError {
     #[error("audio URL must be a credential-free HTTP(S) URL")]
@@ -54,6 +149,8 @@ struct ProgressiveSource {
     too_large: Arc<AtomicBool>,
     watcher_done: Arc<AtomicBool>,
     watcher: Option<thread::JoinHandle<()>>,
+    requests: LoadClient,
+    position: u64,
 }
 
 impl Read for ProgressiveSource {
@@ -61,11 +158,12 @@ impl Read for ProgressiveSource {
         if buffer.is_empty() {
             return Ok(0);
         }
+        self.requests.check()?;
         let mut reader = self
             .reader
             .lock()
             .map_err(|_| std::io::Error::other("stream reader lock poisoned"))?;
-        let position = reader.stream_position()?;
+        let position = self.position;
         if position >= MAX_AUDIO_BYTES {
             self.too_large.store(true, Ordering::Release);
             return Err(std::io::Error::other(
@@ -73,23 +171,40 @@ impl Read for ProgressiveSource {
             ));
         }
         let length = buffer.len().min((MAX_AUDIO_BYTES - position) as usize);
-        reader.read(&mut buffer[..length])
+        let result = reader.read(&mut buffer[..length]);
+        self.requests.check()?;
+        let read = result?;
+        self.position += read as u64;
+        Ok(read)
     }
 }
 
 impl Seek for ProgressiveSource {
     fn seek(&mut self, position: SeekFrom) -> std::io::Result<u64> {
+        self.requests.check()?;
+        // Querying a cursor is local. The underlying stream's Seek(Current(0))
+        // can otherwise start a Range request before any data is cached.
+        if matches!(position, SeekFrom::Current(0)) {
+            return Ok(self.position);
+        }
         let mut reader = self
             .reader
             .lock()
             .map_err(|_| std::io::Error::other("stream reader lock poisoned"))?;
         let target = match position {
             SeekFrom::Start(position) => position,
-            SeekFrom::Current(delta) => reader.stream_position()?.saturating_add_signed(delta),
+            SeekFrom::Current(delta) => {
+                self.position.checked_add_signed(delta).ok_or_else(|| {
+                    std::io::Error::new(std::io::ErrorKind::InvalidInput, "invalid stream seek")
+                })?
+            }
             SeekFrom::End(delta) => reader
                 .content_length()
                 .ok_or_else(|| std::io::Error::other("stream length is unknown"))?
-                .saturating_add_signed(delta),
+                .checked_add_signed(delta)
+                .ok_or_else(|| {
+                    std::io::Error::new(std::io::ErrorKind::InvalidInput, "invalid stream seek")
+                })?,
         };
         if target > MAX_AUDIO_BYTES {
             self.too_large.store(true, Ordering::Release);
@@ -97,7 +212,13 @@ impl Seek for ProgressiveSource {
                 "audio stream exceeds configured limit",
             ));
         }
-        reader.seek(SeekFrom::Start(target))
+        if target == self.position {
+            return Ok(target);
+        }
+        let result = reader.seek(SeekFrom::Start(target));
+        self.requests.check()?;
+        self.position = result?;
+        Ok(self.position)
     }
 }
 
@@ -113,6 +234,7 @@ impl MediaSource for ProgressiveSource {
 
 impl Drop for ProgressiveSource {
     fn drop(&mut self) {
+        self.requests.cancellation.cancel();
         self.cancellation.cancel();
         self.watcher_done.store(true, Ordering::Release);
         if let Some(watcher) = self.watcher.take() {
@@ -227,6 +349,10 @@ async fn open_progressive(
     request_timeout: Duration,
     headers: std::collections::BTreeMap<String, String>,
 ) -> Result<ProgressiveSource, StreamError> {
+    let started = std::time::Instant::now();
+    if generation.load(Ordering::Acquire) != expected_generation {
+        return Err(StreamError::Cancelled);
+    }
     let mut media_headers = stream_download::http::reqwest::header::HeaderMap::new();
     for (key, value) in headers {
         if ![
@@ -252,9 +378,27 @@ async fn open_progressive(
         .timeout(request_timeout)
         .build()
         .map_err(|error| StreamError::Initialize(error.to_string()))?;
-    let stream = HttpStream::new(client, url)
+    let timed_out = Arc::new(AtomicBool::new(false));
+    let requests = LoadClient {
+        inner: client,
+        generation: Arc::clone(&generation),
+        expected: expected_generation,
+        started,
+        timeout: request_timeout,
+        timed_out: Arc::clone(&timed_out),
+        cancellation: CancellationToken::new(),
+    };
+    let stream = HttpStream::new(requests.clone(), url)
         .await
-        .map_err(|error| StreamError::Initialize(error.to_string()))?;
+        .map_err(|error| {
+            if generation.load(Ordering::Acquire) != expected_generation {
+                StreamError::Cancelled
+            } else if timed_out.load(Ordering::Acquire) {
+                StreamError::Timeout
+            } else {
+                StreamError::Initialize(error.to_string())
+            }
+        })?;
     if stream
         .content_length()
         .is_some_and(|length| length > MAX_AUDIO_BYTES)
@@ -267,7 +411,9 @@ async fn open_progressive(
         stream,
         TempStorageProvider::new(),
         Settings::default()
-            .prefetch_bytes(PREFETCH_BYTES)
+            // The decoder already requests its own probe/packet ranges. Avoid
+            // withholding small reads behind a half-megabyte prefetch barrier.
+            .prefetch_bytes(0)
             .retry_timeout(RETRY_TIMEOUT)
             .on_progress(move |_, state, cancellation| {
                 if state.current_chunk.end > MAX_AUDIO_BYTES {
@@ -283,17 +429,18 @@ async fn open_progressive(
     let watcher_finished = Arc::clone(&watcher_done);
     let watcher_generation = Arc::clone(&generation);
     let watcher_cancel = cancellation.clone();
-    let timed_out = Arc::new(AtomicBool::new(false));
     let watcher_timed_out = Arc::clone(&timed_out);
-    let started = std::time::Instant::now();
+    let watcher_requests = requests.cancellation.clone();
     let watcher = thread::spawn(move || {
         while !watcher_finished.load(Ordering::Acquire) {
             if watcher_generation.load(Ordering::Acquire) != expected_generation {
+                watcher_requests.cancel();
                 watcher_cancel.cancel();
                 break;
             }
             if started.elapsed() >= request_timeout {
                 watcher_timed_out.store(true, Ordering::Release);
+                watcher_requests.cancel();
                 watcher_cancel.cancel();
                 break;
             }
@@ -307,6 +454,8 @@ async fn open_progressive(
         too_large,
         watcher_done,
         watcher: Some(watcher),
+        requests,
+        position: 0,
     })
 }
 
@@ -447,7 +596,141 @@ mod tests {
     use std::{
         io::{Read, Write},
         net::TcpListener,
+        sync::mpsc,
     };
+
+    fn request(socket: &mut std::net::TcpStream) -> String {
+        socket
+            .set_read_timeout(Some(Duration::from_secs(3)))
+            .unwrap();
+        let mut bytes = Vec::new();
+        while !bytes.ends_with(b"\r\n\r\n") {
+            let mut byte = [0];
+            socket.read_exact(&mut byte).unwrap();
+            bytes.push(byte[0]);
+            assert!(bytes.len() < 8192);
+        }
+        String::from_utf8(bytes).unwrap().to_ascii_lowercase()
+    }
+
+    #[test]
+    fn progressive_initial_headers_are_cancelled_without_waiting_for_http_timeout() {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = Url::parse(&format!("http://{}/audio", listener.local_addr().unwrap())).unwrap();
+        let (requested, request_seen) = mpsc::channel();
+        let (release, released) = mpsc::channel();
+        let server = thread::spawn(move || {
+            let (mut socket, _) = listener.accept().unwrap();
+            request(&mut socket);
+            requested.send(()).unwrap();
+            let _ = released.recv_timeout(Duration::from_secs(3));
+        });
+        let generation = Arc::new(AtomicU64::new(1));
+        let loading_generation = generation.clone();
+        let (done, completed) = mpsc::channel();
+        let worker = thread::spawn(move || {
+            let result = tauri::async_runtime::block_on(open_progressive(
+                url,
+                loading_generation,
+                1,
+                Duration::from_secs(2),
+                Duration::from_secs(2),
+                Default::default(),
+            ));
+            done.send(matches!(result, Err(StreamError::Cancelled)))
+                .unwrap();
+        });
+        request_seen.recv_timeout(Duration::from_secs(3)).unwrap();
+        generation.store(2, Ordering::Release);
+        let result = completed.recv_timeout(Duration::from_secs(1));
+        release.send(()).unwrap();
+        server.join().unwrap();
+        worker.join().unwrap();
+        assert!(result.unwrap(), "stale headers must cancel promptly");
+    }
+
+    #[test]
+    fn progressive_range_headers_obey_cancellation_and_total_load_deadline() {
+        for cancel in [true, false] {
+            let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+            let url =
+                Url::parse(&format!("http://{}/audio", listener.local_addr().unwrap())).unwrap();
+            let (requested, request_seen) = mpsc::channel();
+            let (release, released) = mpsc::channel();
+            let server = thread::spawn(move || {
+                let (mut initial, _) = listener.accept().unwrap();
+                request(&mut initial);
+                write!(initial, "HTTP/1.1 200 OK\r\nContent-Length: 2097152\r\nAccept-Ranges: bytes\r\nConnection: close\r\n\r\n").unwrap();
+                initial.write_all(&[1; 16]).unwrap();
+                listener.set_nonblocking(true).unwrap();
+                let deadline = std::time::Instant::now() + Duration::from_secs(3);
+                let mut range = loop {
+                    match listener.accept() {
+                        Ok((socket, _)) => break socket,
+                        Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {
+                            assert!(
+                                std::time::Instant::now() < deadline,
+                                "missing Range request"
+                            );
+                            thread::sleep(Duration::from_millis(5));
+                        }
+                        Err(error) => panic!("accept Range: {error}"),
+                    }
+                };
+                assert!(request(&mut range).contains("range: bytes=1048576-"));
+                requested.send(()).unwrap();
+                let _ = released.recv_timeout(Duration::from_secs(3));
+            });
+            let generation = Arc::new(AtomicU64::new(1));
+            let loading_generation = generation.clone();
+            let (done, completed) = mpsc::channel();
+            let worker = thread::spawn(move || {
+                let mut source = tauri::async_runtime::block_on(open_progressive(
+                    url,
+                    loading_generation,
+                    1,
+                    Duration::from_secs(2),
+                    if cancel {
+                        Duration::from_secs(2)
+                    } else {
+                        Duration::from_millis(400)
+                    },
+                    Default::default(),
+                ))
+                .unwrap();
+                assert_eq!(source.stream_position().unwrap(), 0);
+                assert_eq!(
+                    source.seek(SeekFrom::Current(-1)).unwrap_err().kind(),
+                    std::io::ErrorKind::InvalidInput
+                );
+                assert_eq!(source.stream_position().unwrap(), 0);
+                let mut byte = [0];
+                source.read_exact(&mut byte).unwrap();
+                assert_eq!(byte, [1]);
+                assert_eq!(source.stream_position().unwrap(), 1);
+                assert_eq!(
+                    source.seek(SeekFrom::Current(-2)).unwrap_err().kind(),
+                    std::io::ErrorKind::InvalidInput
+                );
+                assert_eq!(source.stream_position().unwrap(), 1);
+                let result = source.seek(SeekFrom::Start(1024 * 1024));
+                let timed_out = source.timed_out.load(Ordering::Acquire);
+                drop(source);
+                done.send((result.is_err(), timed_out)).unwrap();
+            });
+            request_seen.recv_timeout(Duration::from_secs(3)).unwrap();
+            if cancel {
+                generation.store(2, Ordering::Release);
+            }
+            let result = completed.recv_timeout(Duration::from_secs(1));
+            release.send(()).unwrap();
+            server.join().unwrap();
+            worker.join().unwrap();
+            let (failed, timed_out) = result.expect("blocked Range must stop within one second");
+            assert!(failed, "an aborted seek must not report a usable position");
+            assert_eq!(timed_out, !cancel);
+        }
+    }
 
     #[test]
     fn accepts_signed_http_stream_urls_without_persisting_them() {
