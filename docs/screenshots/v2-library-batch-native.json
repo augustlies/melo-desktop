@@ -1,0 +1,11 @@
+{
+  "source": "real Tauri/WebKitGTK, keyboard Tab/Space, isolated Xvfb/D-Bus/PulseAudio and SQLite",
+  "likedThenUnlikedTitles": [
+    "Drop 01",
+    "Drop 02",
+    "Single Drop"
+  ],
+  "historyRowsBeforeAndAfter": 9,
+  "mediaMetadataAndPositionUnchanged": true,
+  "liveCredentialsUsed": false
+}

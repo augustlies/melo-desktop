@@ -1,7 +1,7 @@
 import { useLanguage } from '../lib/useLanguage'
 import { useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
-import { Download, FolderOpen, Link, Search, Upload } from 'lucide-react'
+import { Download, FolderOpen, Link, Search, Upload, CheckSquare, X } from 'lucide-react'
 import * as ipc from '../lib/ipc'
 import { LibraryPortability } from '../components/LibraryPortability'
 import { TrackList } from '../components/TrackList'
@@ -31,6 +31,11 @@ export function LibraryPage({ solid, currentKey, onSelect, onQueue, previewTrack
   const [localProgress, setLocalProgress] = useState<ipc.LocalImportProgress | null>(null)
   const [localBusy, setLocalBusy] = useState(false)
   const [localCancelling, setLocalCancelling] = useState(false)
+  const [selectedKeys, setSelectedKeys] = useState<Set<string>>(new Set())
+  const [batchBusy, setBatchBusy] = useState(false)
+  const writing = useRef(false)
+  const selectionRevision = useRef(0)
+  const loveCallback = useRef(onLove); loveCallback.current = onLove
   const importBusy = useRef(false)
   const localOperation = useRef(0)
   const localImportId = useRef(0)
@@ -39,6 +44,7 @@ export function LibraryPage({ solid, currentKey, onSelect, onQueue, previewTrack
   const matchId = useRef(0)
   const mounted = useRef(false)
   const selected = useRef(playlist); selected.current = playlist
+  useEffect(() => { clearSelection() }, [playlist, query])
   async function refresh(id = selected.current) {
     if (!ipc.isDesktop()) return
     const sequence = ++readOperation.current; setLoading(true)
@@ -130,13 +136,53 @@ export function LibraryPage({ solid, currentKey, onSelect, onQueue, previewTrack
   const dragging = useNativeFileDrop(paths => { void importLocal(paths) }, setError, busy || localBusy || suspended)
   const tracks = ipc.isDesktop() ? data.tracks.map(libraryPlayable) : previewTracks
   const filtered = tracks.filter(track => `${track.title} ${track.artist}`.toLowerCase().includes(query.trim().toLowerCase()))
+  const selectedTracks = filtered.filter(track => selectedKeys.has(track.key))
+  const allSelected = filtered.length > 0 && selectedTracks.length === Math.min(filtered.length, 2000)
+  function toggleSelected(track: PlayableTrack) {
+    selectionRevision.current++
+    setSelectedKeys(previous => { const next = new Set(previous); if (next.has(track.key)) next.delete(track.key); else if (next.size < 2000) next.add(track.key); return next })
+  }
+  function clearSelection() { selectionRevision.current++; setSelectedKeys(new Set()) }
+  function selectAll() {
+    selectionRevision.current++
+    setSelectedKeys(allSelected ? new Set() : new Set(filtered.slice(0, 2000).map(track => track.key)))
+  }
+  async function batchLove(loved: boolean) {
+    if (writing.current) return
+    const affected = selectedTracks.filter(track => track.libraryId)
+    const ids = affected.map(track => track.libraryId!)
+    if (!ids.length) return
+    const selection = selectionRevision.current
+    const context = selected.current
+    writing.current = true; readOperation.current++; setLoading(false)
+    setBatchBusy(true); setError(''); setNotice('')
+    try {
+      await ipc.loveTracks(ids, loved)
+      if (!mounted.current) return
+      readOperation.current++; setLoading(false)
+      const affectedIds = new Set(ids)
+      setData(previous => ({ ...previous, tracks: previous.tracks.filter(row => selected.current !== 'loved' || loved || !affectedIds.has(row.id)).map(row => affectedIds.has(row.id) ? { ...row, loved } : row) }))
+      affected.forEach(track => loveCallback.current?.(track, loved))
+      setNotice(t(`已${loved ? '喜欢' : '取消喜欢'} ${ids.length} 首曲目。`, `${loved ? 'Liked' : 'Unliked'} ${ids.length} tracks.`))
+      if (selection === selectionRevision.current) clearSelection()
+      if (selected.current !== context) void refresh()
+    } catch (cause) { if (mounted.current) setError(String(cause)) }
+    finally { writing.current = false; if (mounted.current) setBatchBusy(false) }
+  }
   async function like(track: PlayableTrack) {
-    if (!track.libraryId) return
+    if (!track.libraryId || writing.current) return
+    const context = selected.current
+    writing.current = true; readOperation.current++; setLoading(false); setBatchBusy(true)
     try {
       const loved = !track.loved; await ipc.loveTrack(track.libraryId, loved)
-      if (mounted.current) onLove?.(track, loved)
-      if (mounted.current) setData(previous => ({ ...previous, tracks: previous.tracks.map(row => row.id === track.libraryId ? { ...row, loved } : row) }))
+      if (mounted.current) {
+        readOperation.current++; setLoading(false)
+        loveCallback.current?.(track, loved)
+        setData(previous => ({ ...previous, tracks: previous.tracks.filter(row => selected.current !== 'loved' || loved || row.id !== track.libraryId).map(row => row.id === track.libraryId ? { ...row, loved } : row) }))
+        if (selected.current !== context) void refresh()
+      }
     } catch (cause) { if (mounted.current) setError(String(cause)) }
+    finally { writing.current = false; if (mounted.current) setBatchBusy(false) }
   }
   return <section className="library-page" onDragOver={event => event.preventDefault()} onDrop={event => event.preventDefault()}>
     {dragging && createPortal(<div className="library-drop-overlay" role="status"><FolderOpen size={36} aria-hidden="true" /><strong>{t('松开，带入你的音乐')}</strong><span>{t('支持音乐文件和文件夹，不会打断当前播放。')}</span></div>, document.body)}
@@ -149,10 +195,20 @@ export function LibraryPage({ solid, currentKey, onSelect, onQueue, previewTrack
     {!ipc.isDesktop() && <p className="empty-note">{t("当前为界面预览。在桌面应用中导入并保存你的歌单。")}</p>}
     <div className="playlist-tabs" aria-label={t("曲库歌单")}><button aria-pressed={playlist === null} onClick={() => setPlaylist(null)}>{t("全部音乐")}</button><button aria-pressed={playlist === 'loved'} onClick={() => setPlaylist('loved')}>{t("我喜欢的")}</button>{data.playlists.map(list => <button key={list.id} aria-pressed={playlist === list.id} onClick={() => setPlaylist(list.id)}>{list.name}<small>{list.count}</small></button>)}</div>
     <div className="library-tools"><label><Search size={17} /><input aria-label={t("筛选曲库")} placeholder={t("在这些旋律中寻找")} value={query} onChange={event => setQuery(event.target.value)} /></label><span>{filtered.length} {t('首')}</span><button disabled={!ipc.isDesktop()} onClick={() => void refresh()}>{t("刷新")}</button><button disabled={!ipc.isDesktop() || progress?.running} onClick={() => void startMatch()}>{t("后台补齐音源")}</button>{progress?.running && <button onClick={() => void ipc.cancelBackgroundMatch().catch(cause => setError(String(cause)))}>{t("停止补齐")}</button>}</div>
+    <div className="selection-toolbar" role="group" aria-label={t('曲库批量操作', 'Library selection actions')}>
+      <button aria-pressed={allSelected} disabled={!filtered.length || loading} onClick={selectAll}><CheckSquare size={15} />{allSelected ? t('取消全选', 'Clear all') : filtered.length > 2000 ? t('选择前 2,000 首', 'Select first 2,000') : t('全选当前结果', 'Select all results')}</button>
+      {selectedTracks.length > 0 && <>
+        <span role="status">{t(`已选 ${selectedTracks.length} 首`, `${selectedTracks.length} selected`)}</span>
+        <button disabled={batchBusy || !ipc.isDesktop()} onClick={() => void batchLove(true)}>{t('批量喜欢', 'Like selected')}</button>
+        <button disabled={batchBusy || !ipc.isDesktop()} onClick={() => void batchLove(false)}>{t('取消喜欢', 'Unlike selected')}</button>
+        <button aria-label={t('清除选择', 'Clear selection')} onClick={clearSelection}><X size={15} /></button>
+        <button onClick={() => { onQueue(selectedTracks); onSelect(selectedTracks[0]); clearSelection() }}>{t('播放选中', 'Play selected')}</button>
+      </>}
+    </div>
     {localBusy && localProgress && <p className="library-hint" role="status">{localCancelling ? t('正在停止导入…', 'Stopping import…') : localProgress.processed === 0 ? t(`正在扫描文件夹 · 已发现 ${localProgress.discovered} 首`, `Scanning folder · ${localProgress.discovered} tracks found`) : t(`本地导入中 · 已处理 ${localProgress.processed} / ${localProgress.discovered} 首`, `Importing local music · ${localProgress.processed} / ${localProgress.discovered}`)} <button className="inline-cancel" disabled={localCancelling} onClick={() => void cancelLocal()}>{t('停止导入', 'Stop import')}</button></p>}
     {progress && <p className="library-hint" role="status">{progress.running ? t('静默匹配中') : t('本次补齐已结束')} · {progress.completed} / {progress.total}{t('（未找到的曲目仍可在点播时重试）')}</p>}
     {loading && <p role="status" className="library-hint">{t("正在读取曲库…")}</p>}
     {!loading && !tracks.length && <div className="library-empty"><FolderOpen size={36} /><h2>{t("把喜欢的音乐带过来")}</h2><p>{t("导入歌单后即可浏览、收藏与播放。音源会在点播时匹配。")}</p></div>}
-    <TrackList tracks={filtered} currentKey={currentKey} liked={false} onLike={track => void like(track)} onSelect={track => { onQueue(tracks); onSelect(track) }} />
+    <TrackList tracks={filtered} currentKey={currentKey} liked={false} selectable likeDisabled={batchBusy} selectedKeys={selectedKeys} onToggleSelect={toggleSelected} onLike={track => void like(track)} onSelect={track => { onQueue(tracks); onSelect(track) }} />
   </section>
 }

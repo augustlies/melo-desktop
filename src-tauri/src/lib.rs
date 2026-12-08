@@ -545,6 +545,7 @@ pub fn run() {
             commands::library::library_read,
             commands::library::library_register_playback,
             commands::library::library_love,
+            commands::library::library_love_many,
             commands::library::library_set_pinned,
             commands::library::library_playlists,
             commands::library::playlist_import_file,

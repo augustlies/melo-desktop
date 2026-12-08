@@ -19,7 +19,7 @@
     "HEIGHT": 820
   },
   "pausedBefore": "(<int64 12000000>,)",
-  "pausedAfterPlayPause": "(<int64 12663000>,)",
+  "pausedAfterPlayPause": "(<int64 12653000>,)",
   "positionRestoredForFollowingTestsUs": 12000000,
   "sameMprisMetadata": true,
   "sameHistorySessionCount": 6,

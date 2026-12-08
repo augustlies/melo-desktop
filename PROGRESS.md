@@ -2,6 +2,14 @@
 
 Status: IN PROGRESS — 按TASK第二阶段持续打磨至2026-12-20，不写DONE。P0.1/P0.2、P1.5、P2.1 与 P2.2 已完成 Linux/浏览器自动化验收；P1.1–P1.4/P2.3 的 Windows/真实账号/硬件仍待主人。P2.4 DSP/rubato/本地 gapless、OpenSubsonic/HTTP 与原创 Rust YTM 匿名搜索/player + yt-dlp/Deno fallback 已实现；独立 BotGuard/PO-token、可选插件及轻量同步仍待做。0.1.11/0.1.12自动保存的本地导入由0.1.13修复目录选择验收并新增原生拖入（实际交付结果见最新节）。v0.1.10本机搜索历史/请求隔离已交付，Frontend/Linux/Windows CI与公开签名Release全绿，真实匿名0.1.1→0.1.10发现/下载/生产验签通过；v0.1.9沉浸式正在播放已交付；补强后的Frontend/Linux/Windows CI与公开签名Release全绿，匿名0.1.1→0.1.9发现/下载/生产验签通过；v0.1.8焦点快捷键的旧Linux CI失败已修复，具体证据见下文；v0.1.7睡眠定时已交付，本机及远端Frontend/Linux/Windows CI与公开签名发行全绿，真实匿名0.1.1→0.1.7发现/下载/生产验签成功；v0.1.6播放记忆已交付，本地/远端Frontend、Linux、Windows CI与公开签名发行全绿；真实匿名0.1.1→0.1.6发现/下载/生产验签成功。Windows真正安装/重启仍待主人。
 
+## 本轮完成（2026-12-08：第二阶段 0.1.16 曲库多选批量操作）
+- 开工读取 TASK / PROGRESS / AGENTS / RESEARCH 第5章，核实上一轮 CI **47927156580** 和 autosave CI **47952908222** 均全绿。按17:25曲库易用性优先级完成多选，使用现有Glisse封装/skill，不使用子代理、不触碰真实凭据/其他服务，保留全部Windows/live/hardware与P2.4 pending，不写DONE。
+- Library/TrackList新增可访问多选框、当前筛选结果全选/清除、批量喜欢/取消喜欢及播放选中；每批最多2,000首，大于上限明确显示“选择前2,000首”。选择按列表顺序播放，切换筛选/歌单清空选择，操作失败保留选择，迟到结果不清除新选择、卸载后不发callback。批量/单曲红心串行；成功更新当前胶囊红心，取消喜欢立即移出喜欢列表；请求跨歌单时重新读取当前视图，拒绝旧read覆盖。
+- 新增薄blocking-worker命令 `library_love_many` 与SQLite单事务：校验唯一/长度/数量，任一missing ID或SQL错误均全部回滚；测试实际trigger中途失败后的首行未改变。所有IPC仍集中ipc.ts并带递增ID，不新增依赖、schema迁移/备份字段，不改变bans/source/history/歌单membership。仅显式“播放选中”通过现有editQueue同步清除旧预解码后点播；普通选择/喜欢不Load/Seek/Stop。
+- 最终 `pnpm build` / **109 Vitest** / **157 Rust（另7 helper ignored）**、fmt/Clippy `-D warnings`与2 Node全部通过；cargo tree无openssl-sys/FFmpeg/deno_core/rustypipe。新增Chromium专项校验暂停12,345ms/transport DOM不重建、红心callback与喜欢列表即时更新、2,001首虚拟滚动/2,000首上限、英文900×600浅色solid/reduced-motion无溢出；首轮46/47通过，唯一失败为测试英文Like/Unlike子串重复匹配，已改exact，最终全量重跑结果下方补录。
+- **原生专项退出0**：真实GTK目录选择/混合拖入后，X11 Tab/Space全选→批量喜欢→取消喜欢，实际SQLite三首Drop 01/Drop 02/Single Drop先全部1后全部0，MPRIS metadata/position/status与history数保持不变。证据 `docs/screenshots/v2-library-batch-native*.png/json`；浏览器证据 `v2-library-batch-actions.png` / `v2-library-batch-actions-light-solid.png`，已目视，保留纯净底色、实色行选择与小浮层，列表不加backdrop。最终完整native/Browser/Tauri打包与远端CI/Release结果在下方补录。
+- package/Cargo/Cargo.lock/Tauri统一 **0.1.16**。第一次Tauri验证和pnpm build并发触发Vite lock，单独重跑已生成0.1.16 deb/rpm；补强后最终包仍需重建。误把release-version CI脚本当版本修改命令，远端已拒绝旧tag推送，远端v0.1.15未改变；已从origin恢复本地tag到a9c77c4，版本直接改为0.1.16，后续由正式main工作流创建新tag。下一步优先有界渐进加载/WebM尾部修整；继续保留BotGuard/PO-token、JS插件、同步和Windows/真实账号/物理听感pending。
+
 ## 本轮完成（2026-12-07：第二阶段 0.1.15 播放队列编辑）
 - 先读 TASK / PROGRESS / AGENTS / RESEARCH 第5章。上轮最新 CI **47915784675** / **47911981979** 与0.1.14签名发行 **47908019211**均已成功。按17:25播放易用性优先级做完整队列编辑；使用Glisse skill与现有封装，不使用子代理、不碰真实凭据/其他服务，保留Windows/live/物理与BotGuard等pending，不写DONE。
 - 新增 `QueueEditor`：上移/下移、Alt+↑/↓键盘排序、移除非当前曲目、清空其余曲目、当前标记、歌曲数、操作播报与删除/边界焦点修复。编辑仅变更内存播放队列，不删曲库/歌单，不重载当前曲目/Seek/Stop，不增加历史会话。清空/移除保留当前曲目；点当前行仅关闭面板，不从头播放。开启记忆时沿用local-only allowlist保存新顺序，关闭记忆不写快照。

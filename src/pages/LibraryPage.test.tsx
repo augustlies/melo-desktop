@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import * as ipc from '../lib/ipc'
 import { LibraryPage } from './LibraryPage'
 vi.mock('../lib/ipc', () => ({
-  isDesktop: () => true, readLibrary: vi.fn(), loveTrack: vi.fn(), choosePlaylistFile: vi.fn(), chooseLocalImportFolder: vi.fn(), beginLocalLibraryImport: vi.fn(), cancelLocalImport: vi.fn(), onLocalImportProgress: vi.fn(), onNativeFileDrop: vi.fn(),
+  isDesktop: () => true, readLibrary: vi.fn(), loveTrack: vi.fn(), loveTracks: vi.fn(), choosePlaylistFile: vi.fn(), chooseLocalImportFolder: vi.fn(), beginLocalLibraryImport: vi.fn(), cancelLocalImport: vi.fn(), onLocalImportProgress: vi.fn(), onNativeFileDrop: vi.fn(),
   importPlaylistFile: vi.fn(), importPlaylistUrl: vi.fn(), onMatchProgress: vi.fn(),
   beginBackgroundMatch: vi.fn(), cancelBackgroundMatch: vi.fn(), pendingRestore: vi.fn(),
 }))
@@ -21,6 +21,7 @@ beforeEach(() => {
   vi.mocked(ipc.onNativeFileDrop).mockImplementation(async callback => { nativeDrop = callback; return vi.fn<() => void>() })
   vi.mocked(ipc.onMatchProgress).mockImplementation(async callback => { progress = callback; return vi.fn<() => void>() })
   vi.mocked(ipc.loveTrack).mockResolvedValue({ requestId: 2, data: null })
+  vi.mocked(ipc.loveTracks).mockResolvedValue({ requestId: 3, data: 1 })
 })
 describe('persistent library', () => {
   it('imports a file, reads its ordered playlist and only matches when requested or played', async () => {
@@ -38,6 +39,94 @@ describe('persistent library', () => {
     fireEvent.click(screen.getByRole('button', { name: '喜欢' }))
     await waitFor(() => expect(ipc.loveTrack).toHaveBeenCalledWith('one', true))
     expect(screen.getByRole('button', { name: '喜欢' })).toHaveClass('liked')
+  })
+  it('selects visible tracks and commits a batch like transaction', async () => {
+    const second = { ...track, id: 'two', title: 'Second Song' }
+    vi.mocked(ipc.readLibrary).mockResolvedValue({ requestId: 1, data: { ...library, tracks: [track, second] } })
+    const onLove = vi.fn()
+    render(<LibraryPage {...props} onLove={onLove} />)
+    await screen.findByText('Second Song')
+    fireEvent.click(screen.getByRole('checkbox', { name: '选择 Song' }))
+    fireEvent.click(screen.getByRole('checkbox', { name: '选择 Second Song' }))
+    expect(screen.getByText('已选 2 首')).toBeVisible()
+    fireEvent.click(screen.getByRole('button', { name: '批量喜欢' }))
+    await waitFor(() => expect(ipc.loveTracks).toHaveBeenCalledWith(['one', 'two'], true))
+    expect(screen.getByText('已喜欢 2 首曲目。')).toBeVisible()
+    expect(screen.queryAllByRole('checkbox', { checked: true })).toHaveLength(0)
+    expect(onLove).toHaveBeenCalledTimes(2)
+    expect(props.onSelect).not.toHaveBeenCalled()
+    expect(props.onQueue).not.toHaveBeenCalled()
+  })
+  it('keeps selection after a failed batch and serializes single and batch likes', async () => {
+    let fail!: (error: Error) => void
+    vi.mocked(ipc.loveTracks).mockReturnValue(new Promise((_, reject) => { fail = reject }))
+    render(<LibraryPage {...props} />)
+    await screen.findByText('Song')
+    fireEvent.click(screen.getByRole('button', { name: '全选当前结果' }))
+    fireEvent.click(screen.getByRole('button', { name: '批量喜欢' }))
+    fireEvent.click(screen.getByRole('button', { name: '批量喜欢' }))
+    expect(screen.getByRole('button', { name: '喜欢' })).toBeDisabled()
+    expect(ipc.loveTracks).toHaveBeenCalledTimes(1)
+    await act(async () => fail(new Error('synthetic transaction failed')))
+    expect(screen.getByRole('alert')).toHaveTextContent('synthetic transaction failed')
+    expect(screen.getByRole('checkbox', { name: '选择 Song' })).toBeChecked()
+    expect(screen.getByRole('button', { name: '喜欢' })).not.toHaveClass('liked')
+  })
+  it('preserves new selections and latest callbacks when a pending batch finishes', async () => {
+    let finish!: (value: ipc.LibraryResponse<number>) => void
+    vi.mocked(ipc.loveTracks).mockReturnValue(new Promise(resolve => { finish = resolve }))
+    const oldLove = vi.fn(), newLove = vi.fn()
+    const view = render(<LibraryPage {...props} onLove={oldLove} />)
+    await screen.findByText('Song')
+    fireEvent.click(screen.getByRole('button', { name: '全选当前结果' }))
+    fireEvent.click(screen.getByRole('button', { name: '批量喜欢' }))
+    fireEvent.click(screen.getByRole('button', { name: '清除选择' }))
+    fireEvent.click(screen.getByRole('checkbox', { name: '选择 Song' }))
+    view.rerender(<LibraryPage {...props} onLove={newLove} />)
+    await act(async () => finish({ requestId: 5, data: 1 }))
+    expect(screen.getByRole('checkbox', { name: '选择 Song' })).toBeChecked()
+    expect(newLove).toHaveBeenCalledWith(expect.objectContaining({ libraryId: 'one' }), true)
+    expect(oldLove).not.toHaveBeenCalled()
+  })
+  it('does not publish batch results after unmount', async () => {
+    let finish!: (value: ipc.LibraryResponse<number>) => void
+    vi.mocked(ipc.loveTracks).mockReturnValue(new Promise(resolve => { finish = resolve }))
+    const onLove = vi.fn()
+    const view = render(<LibraryPage {...props} onLove={onLove} />)
+    await screen.findByText('Song')
+    fireEvent.click(screen.getByRole('button', { name: '全选当前结果' }))
+    fireEvent.click(screen.getByRole('button', { name: '批量喜欢' }))
+    view.unmount()
+    await act(async () => finish({ requestId: 5, data: 1 }))
+    expect(onLove).not.toHaveBeenCalled()
+  })
+  it('reloads the current playlist if navigation crosses a pending batch write', async () => {
+    let finish!: (value: ipc.LibraryResponse<number>) => void
+    vi.mocked(ipc.loveTracks).mockReturnValue(new Promise(resolve => { finish = resolve }))
+    render(<LibraryPage {...props} />)
+    await screen.findByText('Song')
+    fireEvent.click(screen.getByRole('button', { name: '全选当前结果' }))
+    fireEvent.click(screen.getByRole('button', { name: '批量喜欢' }))
+    fireEvent.click(screen.getByRole('button', { name: '我喜欢的' }))
+    await waitFor(() => expect(ipc.readLibrary).toHaveBeenCalledWith('loved'))
+    vi.mocked(ipc.readLibrary).mockResolvedValue({ requestId: 6, data: { ...library, tracks: [{ ...track, loved: true }] } })
+    await act(async () => finish({ requestId: 5, data: 1 }))
+    expect(ipc.readLibrary).toHaveBeenLastCalledWith('loved')
+    expect(screen.getByRole('button', { name: '喜欢' })).toHaveClass('liked')
+  })
+  it('plays selected tracks in list order and clears selection when filtering', async () => {
+    const second = { ...track, id: 'two', title: 'Second Song' }
+    vi.mocked(ipc.readLibrary).mockResolvedValue({ requestId: 1, data: { ...library, tracks: [track, second] } })
+    render(<LibraryPage {...props} />)
+    await screen.findByText('Second Song')
+    fireEvent.click(screen.getByRole('checkbox', { name: '选择 Second Song' }))
+    fireEvent.click(screen.getByRole('checkbox', { name: '选择 Song' }))
+    fireEvent.click(screen.getByRole('button', { name: '播放选中' }))
+    expect(props.onQueue).toHaveBeenCalledWith([expect.objectContaining({ key: 'one' }), expect.objectContaining({ key: 'two' })])
+    expect(props.onSelect).toHaveBeenCalledWith(expect.objectContaining({ key: 'one' }))
+    fireEvent.click(screen.getByRole('button', { name: '全选当前结果' }))
+    fireEvent.change(screen.getByLabelText('筛选曲库'), { target: { value: 'Second' } })
+    expect(screen.getByRole('checkbox', { name: '选择 Second Song' })).not.toBeChecked()
   })
   it('discards an old playlist response after selecting a newer playlist', async () => {
     let old!: (value: ipc.LibraryResponse<ipc.LibraryData>) => void

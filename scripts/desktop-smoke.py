@@ -481,6 +481,54 @@ def saved_preference(scratch, key, parse_json=True):
     return None
 
 
+def library_batch_acceptance(database, window):
+    # Run immediately after the actual three-track GTK drop. Navigate by native
+    # Tab/Space from the known URL field; never inject DOM events or IPC.
+    box = geometry(window)
+    with sqlite3.connect(database) as connection:
+        playlists = connection.execute('SELECT COUNT(*) FROM playlists').fetchone()[0]
+        before_history = connection.execute('SELECT COUNT(*) FROM play_events').fetchone()[0]
+    before_media = mpris_property('Metadata')
+    before_position = mpris_property('Position')
+    before_status = mpris_property('PlaybackStatus')
+    command('xdotool', 'windowactivate', '--sync', window)
+    command('xdotool', 'mousemove', str(box['X'] + 550), str(box['Y'] + 320), 'click', '1')
+    command('xdotool', 'key', '--clearmodifiers', *(['Tab'] * (playlists + 7)), 'space')
+    time.sleep(0.4)
+    command('xdotool', 'mousemove', str(box['X'] + 1100), str(box['Y'] + 600), 'click', '--repeat', '4', '--delay', '30', '5')
+    time.sleep(0.3)
+    command('scrot', '--overwrite', '--focused', 'docs/screenshots/v2-library-batch-native-selected.png')
+    command('xdotool', 'key', 'Tab', 'space')
+    def loves(expected):
+        with sqlite3.connect(database) as connection:
+            rows = connection.execute("SELECT title,loved FROM tracks WHERE title IN ('Drop 01','Drop 02','Single Drop') ORDER BY title").fetchall()
+        return rows if len(rows) == 3 and all(row[1] == expected for row in rows) else None
+    loved = eventually(lambda: loves(1), 'Native batch Like did not atomically update the three dropped tracks')
+    # After a completed action the batch buttons disappear. Focus the URL field
+    # again, select all, then Tab twice to Unlike.
+    command('xdotool', 'mousemove', str(box['X'] + 1100), str(box['Y'] + 300), 'click', '--repeat', '15', '--delay', '20', '4')
+    command('xdotool', 'mousemove', str(box['X'] + 550), str(box['Y'] + 320), 'click', '1')
+    command('xdotool', 'key', '--clearmodifiers', *(['Tab'] * (playlists + 7)), 'space')
+    time.sleep(0.4)
+    command('xdotool', 'key', 'Tab', 'Tab', 'space')
+    eventually(lambda: loves(0), 'Native batch Unlike did not update the same three tracks')
+    assert mpris_property('Metadata') == before_media
+    assert mpris_property('Position') == before_position
+    assert mpris_property('PlaybackStatus') == before_status
+    with sqlite3.connect(database) as connection:
+        assert connection.execute('SELECT COUNT(*) FROM play_events').fetchone()[0] == before_history
+    command('xdotool', 'mousemove', str(box['X'] + 1100), str(box['Y'] + 600), 'click', '--repeat', '4', '--delay', '30', '5')
+    time.sleep(0.3)
+    command('scrot', '--overwrite', '--focused', 'docs/screenshots/v2-library-batch-native.png')
+    Path('docs/screenshots/v2-library-batch-native.json').write_text(json.dumps({
+        'source': 'real Tauri/WebKitGTK, keyboard Tab/Space, isolated Xvfb/D-Bus/PulseAudio and SQLite',
+        'likedThenUnlikedTitles': [row[0] for row in loved],
+        'historyRowsBeforeAndAfter': before_history, 'mediaMetadataAndPositionUnchanged': True,
+        'liveCredentialsUsed': False,
+    }, ensure_ascii=False, indent=2) + '\n')
+    print('PASS: native keyboard batch Like/Unlike changed three SQLite rows with unchanged playback identity/position/history', flush=True)
+
+
 def saved_volume(scratch):
     return saved_preference(scratch, 'melo-volume')
 
@@ -549,6 +597,7 @@ def main():
                 if '--local-folder-only' in sys.argv:
                     local_folder_acceptance(database, window, box, scratch)
                     local_drop_acceptance(database, window, box, scratch, env)
+                    library_batch_acceptance(database, window)
                     close_native_window(window)
                     return
                 command('xdotool', 'mousemove', str(box['X'] + 1118), str(box['Y'] + 35), 'click', '1')
@@ -1018,6 +1067,7 @@ def main():
                 print('PASS: real native 2000-track CSV import/virtual scrolling and restored Speed Dial order', flush=True)
                 local_folder_acceptance(database, window, box, scratch)
                 local_drop_acceptance(database, window, box, scratch, env)
+                library_batch_acceptance(database, window)
                 queue_editor_acceptance(database, window, scratch)
                 close_native_window(window)
                 assert json.loads(update_preference.read_text()) == {'enabled': False}

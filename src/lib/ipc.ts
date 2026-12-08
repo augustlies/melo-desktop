@@ -234,6 +234,9 @@ export function readLibrary(playlist: string | null = null): Promise<LibraryResp
 export function loveTrack(id: string, loved: boolean): Promise<LibraryResponse<null>> {
   return invoke('library_love', { requestId: ++requestSequence, id, loved })
 }
+export function loveTracks(ids: string[], loved: boolean): Promise<LibraryResponse<number>> {
+  return invoke('library_love_many', { requestId: ++requestSequence, ids, loved })
+}
 export function readPlaylists(): Promise<LibraryResponse<LibraryPlaylist[]>> {
   return invoke('library_playlists', { requestId: ++requestSequence })
 }

@@ -36,6 +36,10 @@ Click the playback cover to expand Now Playing. The existing transport, word clo
 
 In **Up next**, reorder with arrow buttons or `Alt + ↑ / ↓`, remove tracks, or clear the rest. The current track keeps playing. Edits affect only the queue, which remains virtualized for large libraries. Playback memory saves the order and restores it paused on reopen.
 
+曲库多选（0.1.16）：勾选曲目或全选当前筛选结果，可一次喜欢/取消喜欢最多2,000首。修改在一个事务中保存，失败保留选择；切换歌单或筛选会清空选择。「播放选中」按列表顺序替换播放队列；勾选和收藏操作不打断播放。
+
+Select tracks in **Library**, then like/unlike up to 2,000 at once. Changes save atomically; failures keep your selection. Changing the playlist or filter clears the selection. **Play selected** replaces the playback queue in list order; selecting or liking tracks preserves current playback.
+
 迷你播放器 / Mini player（0.1.14）：点击顶栏小窗图标，把当前窗口收成420×260的小播放器；可置顶、拖动、调整大小、切歌、暂停、调音量和进度。按 `Esc`、点击展开或封面恢复原窗口/页面，队列和音频设置会先展开再打开。播放会话与队列继续保留，退出小窗恢复原来的窗口尺寸、位置、最大化与置顶状态。小窗状态仅在本次运行中有效。
 
 Use the top-bar mini-player button for a compact 420×260 window with optional always-on-top, transport, volume and seeking. Press `Esc`, expand or click the cover to restore your window and page. Queue/audio dialogs expand first. The same playback session and queue continue; original geometry, maximization and pinning return on exit. Compact mode lasts for this session only.

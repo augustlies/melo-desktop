@@ -82,6 +82,23 @@ pub async fn library_love(
     })
 }
 #[tauri::command]
+pub async fn library_love_many(
+    app: tauri::AppHandle,
+    request_id: u64,
+    ids: Vec<String>,
+    loved: bool,
+) -> Result<Response<usize>, String> {
+    let path = path(&app)?;
+    let changed =
+        tauri::async_runtime::spawn_blocking(move || library::set_loved_many(&path, &ids, loved))
+            .await
+            .map_err(|_| "曲库批量写入线程失败")??;
+    Ok(Response {
+        request_id,
+        data: changed,
+    })
+}
+#[tauri::command]
 pub async fn library_set_pinned(
     app: tauri::AppHandle,
     request_id: u64,

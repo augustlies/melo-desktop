@@ -271,6 +271,38 @@ pub fn set_loved(path: &Path, id: &str, loved: bool) -> Result<(), String> {
         .map_err(err)?;
     Ok(())
 }
+pub fn set_loved_many(path: &Path, ids: &[String], loved: bool) -> Result<usize, String> {
+    if ids.is_empty() {
+        return Ok(0);
+    }
+    if ids.len() > 2_000 || ids.iter().any(|id| id.is_empty() || id.len() > 256) {
+        return Err("批量操作最多选择 2,000 首曲目".into());
+    }
+    let mut unique = HashSet::with_capacity(ids.len());
+    for id in ids {
+        if !unique.insert(id) {
+            return Err("批量操作不能包含重复曲目".into());
+        }
+    }
+    let mut db = super::open(path)?;
+    let tx = db.transaction().map_err(err)?;
+    let now = crate::auth::spotify::unix_time() as i64;
+    let mut changed = 0;
+    for id in ids {
+        let count = tx
+            .execute(
+                "UPDATE tracks SET loved=?,updated_at=? WHERE id=?",
+                params![loved, now, id],
+            )
+            .map_err(err)?;
+        if count != 1 {
+            return Err("曲目已不存在，请刷新后重试；曲库未改动".into());
+        }
+        changed += count;
+    }
+    tx.commit().map_err(err)?;
+    Ok(changed)
+}
 pub fn unmatched(path: &Path) -> Result<Vec<String>, String> {
     let db = super::open(path)?;
     let mut query=db.prepare("SELECT id FROM tracks WHERE match_status='unmatched' AND dislike_level<2 ORDER BY created_at,id LIMIT 2000").map_err(err)?;
@@ -425,6 +457,41 @@ mod tests {
         candidate.webpage_url = Some("https://cdn.test/audio?signature=do-not-persist".into());
         assert!(adopt_candidate(&path, &candidate).is_err());
         assert_eq!(read(&path, None).unwrap().tracks.len(), 1);
+    }
+    #[test]
+    fn batch_love_is_atomic_and_rejects_duplicates() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("library.sqlite");
+        let mut first = batch();
+        first.origin_id = Some("first".into());
+        persist(&path, first).unwrap();
+        let mut second = batch();
+        second.origin_id = Some("second".into());
+        second.tracks[0].title = "Second song".into();
+        second.tracks[0].isrc = None;
+        second.tracks[0].duration_ms = 190000;
+        persist(&path, second).unwrap();
+        let ids = read(&path, None)
+            .unwrap()
+            .tracks
+            .into_iter()
+            .map(|t| t.id)
+            .collect::<Vec<_>>();
+        assert_eq!(set_loved_many(&path, &ids, true).unwrap(), 2);
+        assert!(read(&path, None).unwrap().tracks.iter().all(|t| t.loved));
+        assert!(set_loved_many(&path, &[ids[0].clone(), ids[0].clone()], false).is_err());
+        assert!(read(&path, None).unwrap().tracks.iter().all(|t| t.loved));
+        assert!(set_loved_many(&path, &[ids[0].clone(), "missing".into()], false).is_err());
+        assert!(read(&path, None).unwrap().tracks.iter().all(|t| t.loved));
+        let db = super::super::open(&path).unwrap();
+        db.execute_batch("CREATE TRIGGER reject_batch BEFORE UPDATE ON tracks WHEN NEW.title='Second song' BEGIN SELECT RAISE(ABORT,'synthetic write failure'); END;").unwrap();
+        assert!(set_loved_many(&path, &ids, false).is_err());
+        assert!(read(&path, None).unwrap().tracks.iter().all(|t| t.loved));
+        db.execute_batch("DROP TRIGGER reject_batch").unwrap();
+        assert_eq!(set_loved_many(&path, &ids, false).unwrap(), 2);
+        assert!(read(&path, None).unwrap().tracks.iter().all(|t| !t.loved));
+        assert!(set_loved_many(&path, &vec![ids[0].clone(); 2001], true).is_err());
+        assert!(set_loved_many(&path, &[String::new()], true).is_err());
     }
     #[test]
     fn thousand_track_metadata_import_commits_under_three_seconds_and_keeps_order() {
