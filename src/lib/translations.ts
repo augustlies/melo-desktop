@@ -1,4 +1,6 @@
 export const translations: Record<string, string> = {
+  '材质': 'Material',
+  '外观与更新': 'Appearance & updates',
   '最近搜索': 'Recent searches',
   '记住搜索': 'Remember searches',
   '清空历史': 'Clear history',

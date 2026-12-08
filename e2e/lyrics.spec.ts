@@ -64,7 +64,7 @@ test('word lyrics use the playback anchor, pause/seek and remain clean in light/
   expect(calls.filter(c => c.command === 'lyrics_lookup')).toHaveLength(1)
   expect(calls.find(c => c.command === 'lyrics_lookup')?.args.online).toBe(false)
   expect(calls.find(c => c.command === 'player_seek')?.args.positionMs).toBe(5000)
-  expect(await page.locator('.lyrics-viewport [data-glisse-backdrop]').count()).toBe(0)
+  expect(await page.locator('.lyrics-viewport .glass').count()).toBe(0)
   // Expand the same lyric renderer/transport: no reload, resolve, or extra lookup.
   await page.getByRole('button', { name: '展开正在播放' }).click()
   await expect(page.getByRole('button', { name: '收起正在播放' })).toBeFocused()

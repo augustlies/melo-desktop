@@ -95,7 +95,8 @@ test('English compact light solid drop UI respects native dialogs and blocks bro
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'light')
   await expect(page.locator('html')).toHaveAttribute('data-perf', 'low')
   const overlay = await page.locator('.library-drop-overlay').boundingBox()
-  expect(overlay && overlay.x >= 205 && overlay.x + overlay.width <= 900).toBeTruthy()
+  const sidebar = await page.locator('.sidebar').boundingBox()
+  expect(overlay && sidebar && overlay.x >= sidebar.x + sidebar.width && overlay.x + overlay.width <= 900).toBeTruthy()
   await page.screenshot({ path: 'docs/screenshots/v2-local-drop-light-solid.png' })
   await page.evaluate(() => (globalThis as unknown as DropFixture).__meloDrop.emit('leave'))
   await page.locator('.library-page').evaluate(element => {

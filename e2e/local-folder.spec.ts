@@ -54,7 +54,7 @@ test('folder summary displays playable metadata and skipped count (simulated IPC
   await expect(page.getByText('Sun Through the Window')).toBeVisible()
   await expect(page.getByText('Blue Hour')).toBeVisible()
   await page.screenshot({ path: 'docs/screenshots/v2-local-folder-import.png', animations: 'disabled' })
-  expect(await page.locator('.content-scroll [data-glisse-backdrop]').count()).toBe(0)
+  expect(await page.locator('.content-scroll .glass').count()).toBe(0)
 })
 
 test('English compact solid folder import waits for backend cancellation (simulated IPC)', async ({ page }) => {

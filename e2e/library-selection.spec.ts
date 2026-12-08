@@ -73,7 +73,7 @@ test('2,001-track selection stays bounded and accessible in compact English ligh
   await expect(last).toBeVisible(); await expect(last).toBeDisabled()
   await actions.scrollIntoViewIfNeeded()
   expect(await page.locator('.library-page').evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true)
-  expect(await page.locator('.virtual-track-list [data-glisse-backdrop]').count()).toBe(0)
+  expect(await page.locator('.virtual-track-list .glass').count()).toBe(0)
   await page.screenshot({ path: 'docs/screenshots/v2-library-batch-actions-light-solid.png', animations: 'disabled' })
   await actions.getByRole('button', { name: 'Like selected', exact: true }).click()
   await expect(page.getByText('Liked 2000 tracks.')).toBeVisible()

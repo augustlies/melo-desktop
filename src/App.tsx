@@ -230,37 +230,57 @@ export default function App() {
     queue: () => fullWindowAction(() => setQueueOpen(true)), help: () => fullWindowAction(() => setKeyboardOpen(true)),
   })
 
+  const hour = new Date().getHours()
+  const greeting = hour < 5 ? t('夜深了', 'Late night') : hour < 11 ? t('早上好', 'Good morning') : hour < 14 ? t('中午好', 'Good afternoon') : hour < 18 ? t('下午好', 'Good afternoon') : t('晚上好', 'Good evening')
+  const pageTitle: Record<string, string> = { '首页': t('首页', 'Home'), '搜索': t('搜索', 'Search'), '曲库': t('曲库', 'Library'), '账号': t('账号', 'Accounts'), '歌词': t('歌词', 'Lyrics') }
+  const navLabel = (text: string) => english ? ({ '首页': 'Home', '搜索': 'Search', '曲库': 'Library', '账号': 'Accounts' }[text] || text) : text
+  const collection = (filter: string) => active === '曲库' && libraryFilter === filter
+
   return (
-    <main ref={setShell} lang={english ? 'en' : 'zh-CN'} className={`app-shell${immersive ? ' immersive-player' : ''}${mini.mini ? ' mini-player' : ''}`} data-theme={colorTheme} style={{ '--current-artwork': `url("${artwork}")` } as CSSProperties}>
+    <main ref={setShell} lang={english ? 'en' : 'zh-CN'} className={`app-shell${immersive ? ' immersive-player' : ''}${mini.mini ? ' mini-player' : ''}`} data-theme={colorTheme} data-view={active} style={{ '--current-artwork': `url("${artwork}")` } as CSSProperties}>
       <div className="artwork-atmosphere" aria-hidden="true" />
       <aside className="sidebar">
-        <div className="brand"><span className="brand-mark"><Waves size={19} /></span><span>melo</span></div>
-        <div className="side-label">{t("发现")}</div>
-        <nav className="nav-list" aria-label={t("主导航")}>
-          {[[Home, '首页'], [Search, '搜索'], [Library, '曲库'], [Settings, '账号']].map(([Icon, label]) => {
-            const I = Icon as typeof Home; const text = label as string
-            return <GlassNavItem key={text} solid={solid} selected={active === text} onClick={() => { if (text === '曲库') setLibraryFilter(null); setActive(text) }}><I size={18} />{english ? ({ '首页': 'Home', '搜索': 'Search', '曲库': 'Library', '账号': 'Accounts' }[text] || text) : text}</GlassNavItem>
-          })}
-        </nav>
-        <div className="side-label collection-label">{t("你的音乐")} <button aria-label={t("新建歌单")}><Plus size={15} /></button></div>
-        <nav className="nav-list">
-          <button className="nav-item" onClick={() => { setLibraryFilter('loved'); setActive('曲库') }}><Heart size={18} />{t("我喜欢的音乐")}</button>
-          <button className={`nav-item${active === '曲库' && libraryFilter === 'recent' ? ' selected' : ''}`} aria-current={active === '曲库' && libraryFilter === 'recent' ? 'page' : undefined} onClick={() => { setLibraryFilter('recent'); setActive('曲库') }}><ListMusic size={18} />{t("最近播放")}</button>
-          <button className="nav-item"><Disc3 size={18} />{t("专辑收藏")}</button>
-        </nav>
-        <div className="sidebar-bottom"><div className="avatar">M</div><div><strong>{t("本地音乐")}</strong><small>{t("你的音乐，只属于你")}</small></div><MoreHorizontal size={18} /></div>
+        <GlassSurface solid={solid} finish="regular" lens="panel" className="sidebar-panel">
+          <div className="brand" data-tauri-drag-region><span className="brand-mark"><Waves size={17} strokeWidth={2.4} /></span><span data-tauri-drag-region>melo</span></div>
+          <nav className="nav-list" aria-label={t("主导航")}>
+            {[[Home, '首页'], [Search, '搜索'], [Library, '曲库'], [Settings, '账号']].map(([Icon, label]) => {
+              const I = Icon as typeof Home; const text = label as string
+              return <GlassNavItem key={text} solid={solid} selected={active === text && !(text === '曲库' && libraryFilter)} onClick={() => { if (text === '曲库') setLibraryFilter(null); setActive(text) }}><I size={17} />{navLabel(text)}{text === '搜索' && <kbd className="nav-shortcut" aria-hidden="true">{/Mac/i.test(navigator.platform) ? '⌘K' : 'Ctrl K'}</kbd>}</GlassNavItem>
+            })}
+          </nav>
+          <div className="side-label">{t("你的音乐")}<button aria-label={t("新建歌单")} title={t('导入歌单')} onClick={() => { setLibraryFilter(null); setActive('曲库') }}><Plus size={14} /></button></div>
+          <nav className="nav-list" aria-label={t('你的音乐')}>
+            <GlassNavItem solid={solid} selected={collection('loved')} onClick={() => { setLibraryFilter('loved'); setActive('曲库') }}><Heart size={17} />{t("我喜欢的音乐")}</GlassNavItem>
+            <GlassNavItem solid={solid} selected={collection('recent')} onClick={() => { setLibraryFilter('recent'); setActive('曲库') }}><ListMusic size={17} />{t("最近播放")}</GlassNavItem>
+            <GlassNavItem solid={solid} selected={false} onClick={() => { setLibraryFilter(null); setActive('曲库') }}><Disc3 size={17} />{t("专辑收藏")}</GlassNavItem>
+          </nav>
+          <button className="sidebar-bottom" onClick={() => setAppearanceOpen(true)} aria-label={t('外观与更新')}><span className="avatar">M</span><span className="sidebar-bottom-copy"><strong>{t("本地音乐")}</strong><small>{t("你的音乐，只属于你")}</small></span><MoreHorizontal size={16} /></button>
+        </GlassSurface>
       </aside>
 
       <section className="main-view">
         <header className="topbar" data-tauri-drag-region>
-          {mini.mini ? <span className="mini-brand" data-tauri-drag-region>melo<span data-tauri-drag-region>{t('迷你播放器')}</span></span> : immersive ? <div className="immersive-heading"><button ref={collapseButton} className="collapse-player" aria-label={t('收起正在播放')} onClick={closeNowPlaying}><ChevronDown size={21} /></button><span data-tauri-drag-region>{t('正在播放')}</span></div> : <div className="breadcrumbs" data-tauri-drag-region><span data-tauri-drag-region>{t("你的音乐空间")}</span><span className="crumb-dot" data-tauri-drag-region>·</span><span data-tauri-drag-region>{t(isDesktop() ? '为你精选' : '界面预览')}</span></div>}
-          <div className="top-actions">{mini.mini ? <>
-            <button className="icon-button" aria-label={t('窗口置顶')} aria-pressed={mini.pinned} title={t('窗口置顶')} disabled={mini.busy || !isDesktop()} onClick={() => void mini.change(mini.pinned ? 'unpin' : 'pin')}><Pin size={16} fill={mini.pinned ? 'currentColor' : 'none'} /></button>
-            <button ref={miniReturn} className="icon-button" aria-label={t('返回完整窗口')} title={t('返回完整窗口')} disabled={mini.busy} onClick={() => void exitMini()}><Maximize2 size={16} /></button>
-          </> : <><button ref={miniEntry} className="icon-button" aria-label={t('迷你播放器')} title={t('迷你播放器')} disabled={mini.busy} onClick={() => void mini.change('enter')}><PictureInPicture2 size={17} /></button><button className="language-toggle" aria-label="Language / 语言" onClick={toggleLanguage}>{english ? '简中' : 'EN'}</button><GlassAction solid={solid} className="appearance-toggle" aria-label={t("纯色模式")} aria-pressed={solid} disabled={reducedEffects} title={t(reducedEffects ? '已跟随系统减少动态效果设置' : '切换液态玻璃 / 纯色')} onClick={toggleAppearance} icon={<Sparkles />}><span>{solid ? t('纯色', 'Solid') : t('液态玻璃', 'Liquid Glass')}</span></GlassAction><GlassAction solid={solid} aria-label={t("键盘快捷键")} title={t("键盘快捷键")} onClick={() => setKeyboardOpen(true)} icon={<Keyboard />} /><GlassAction solid={solid} aria-label={t("外观设置")} onClick={() => setAppearanceOpen(true)} icon={<SlidersHorizontal />} /></>}<WindowControls solid={solid} compact={mini.mini} /></div>
+          {mini.mini ? <span className="mini-brand" data-tauri-drag-region>melo<span data-tauri-drag-region>{t('迷你播放器')}</span></span>
+            : immersive ? <div className="immersive-heading"><GlassSurface solid={solid} lens="control" className="toolbar-group"><button ref={collapseButton} className="icon-button collapse-player" aria-label={t('收起正在播放')} onClick={closeNowPlaying}><ChevronDown size={18} /></button></GlassSurface><span data-tauri-drag-region>{t('正在播放')}</span></div>
+            : <div className="page-title" data-tauri-drag-region><span data-tauri-drag-region>{pageTitle[active] || active}</span><small data-tauri-drag-region>{t(isDesktop() ? '为你精选' : '界面预览')}</small></div>}
+          <div className="top-actions">{mini.mini ? <GlassSurface solid={solid} lens="control" className="toolbar-group">
+            <button className="icon-button" aria-label={t('窗口置顶')} aria-pressed={mini.pinned} title={t('窗口置顶')} disabled={mini.busy || !isDesktop()} onClick={() => void mini.change(mini.pinned ? 'unpin' : 'pin')}><Pin size={15} fill={mini.pinned ? 'currentColor' : 'none'} /></button>
+            <button ref={miniReturn} className="icon-button" aria-label={t('返回完整窗口')} title={t('返回完整窗口')} disabled={mini.busy} onClick={() => void exitMini()}><Maximize2 size={15} /></button>
+          </GlassSurface> : <>
+            <GlassSurface solid={solid} lens="control" className="toolbar-group">
+              <button ref={miniEntry} className="icon-button" aria-label={t('迷你播放器')} title={t('迷你播放器')} disabled={mini.busy} onClick={() => void mini.change('enter')}><PictureInPicture2 size={16} /></button>
+              <button className="icon-button" aria-label={t("键盘快捷键")} title={t("键盘快捷键")} onClick={() => setKeyboardOpen(true)}><Keyboard size={16} /></button>
+              <button className="icon-button" aria-label={t("外观设置")} title={t("外观设置")} onClick={() => setAppearanceOpen(true)}><SlidersHorizontal size={16} /></button>
+            </GlassSurface>
+            <GlassSurface solid={solid} lens="control" className="toolbar-group">
+              <button className="language-toggle" aria-label="Language / 语言" title="Language / 语言" onClick={toggleLanguage}>{english ? '中' : 'EN'}</button>
+              <button className="icon-button appearance-toggle" aria-label={t("纯色模式")} aria-pressed={solid} disabled={reducedEffects} title={t(reducedEffects ? '已跟随系统减少动态效果设置' : '切换液态玻璃 / 纯色')} onClick={toggleAppearance}><Sparkles size={16} /><span className="sr-only">{solid ? t('纯色', 'Solid') : t('液态玻璃', 'Liquid Glass')}</span></button>
+            </GlassSurface>
+          </>}<WindowControls solid={solid} compact={mini.mini} /></div>
         </header>
-        <div className="content-scroll" ref={contentScroll} hidden={mini.mini} inert={mini.mini}>
-          {active === '首页' && <><section className="greeting"><div className="eyebrow"><span className="eyebrow-line" /> YOUR SOUND, YOUR SPACE</div><h1>{t('让音乐，', 'Let music ')}<em>{t('慢下来。', 'slow you down.')}</em></h1><p>{t('把此刻的心情，交给下一首歌。', 'Let the next song meet you where you are.')}</p></section>
+        <div className="content-scroll" ref={contentScroll} hidden={mini.mini} inert={mini.mini} onScroll={event => { const scrolled = event.currentTarget.scrollTop > 48; if (shell && shell.hasAttribute('data-scrolled') !== scrolled) shell.toggleAttribute('data-scrolled', scrolled) }}>
+          <div className="page" key={active === '歌词' || immersive ? 'lyrics' : active + (libraryFilter || '')}>
+          {active === '首页' && <><section className="greeting"><div className="eyebrow">{greeting}</div><h1>{t('让音乐，', 'Let music ')}<em>{t('慢下来。', 'slow you down.')}</em></h1><p>{t('把此刻的心情，交给下一首歌。', 'Let the next song meet you where you are.')}</p></section>
           <SpeedDial solid={solid} onPreview={i => void player.select({ ...demoTracks[i], key: String(i), durationMs: [237000, 234000, 316000, 294000][i] })} english={english} onOpen={id => { setLibraryFilter(id); setActive('曲库') }} />
           </>}
           {active === '首页' && <Recommendations solid={solid} currentKey={current.key} onPlay={(track, queue) => { setTracks(queue); void player.select(track) }} onLike={async track => { if (!track.libraryId) return; await loveTrack(track.libraryId, !track.loved); if (track.key === currentRef.current.key) setLiked(!track.loved); setLibraryRevision(value => value + 1) }} onBan={removeBanned} previewTracks={tracks} />}
@@ -269,18 +289,19 @@ export default function App() {
           {active === '曲库' && <LibraryPage key={libraryFilter || 'all'} suspended={mini.mini} initialPlaylist={libraryFilter} revision={libraryRevision} onLove={(track, value) => { if (track.key === currentRef.current.key) { likeOperation.current++; setLiked(value) } }} solid={solid} currentKey={current.key} onSelect={track => void player.select(track)} onQueue={editQueue} previewTracks={tracks} />}
           {active === '搜索' && <SearchPage search={musicSearch} input={searchInput} />}
           {active === '搜索' && <section className="section-block track-section">
-            <div className="section-heading"><div><span className="kicker">{t("从熟悉开始")}</span><h2>{t(active === '搜索' ? '搜索结果' : '为你留住的旋律')}</h2></div><button className="text-button" disabled={!isDesktop()} onClick={() => void importLocal()}><FolderOpen size={15} />{t("导入本地音乐")}</button></div>
+            <div className="section-heading"><div><span className="kicker">{t("从熟悉开始")}</span><h2>{t(active === '搜索' ? '搜索结果' : '为你留住的旋律')}</h2></div><GlassAction solid={solid} disabled={!isDesktop()} onClick={() => void importLocal()} icon={<FolderOpen />}>{t("导入本地音乐")}</GlassAction></div>
             <TrackList tracks={musicSearch.results} currentKey={current.key} liked={liked} onLike={() => setLiked(!liked)} onSelect={track => { if (active === '搜索') setTracks(previous => previous.some(item => item.key === track.key) ? previous : [...previous, track]); void player.select(track) }} />
           </section>}
           {localError && <p role="alert" className="playback-error">{localError}</p>}
-          <footer className="footer-note">{t("音乐库还在生长。")}<span>{t("导入你的音乐，开启专属旅程。")}</span></footer>
+          {!immersive && active !== '歌词' && <footer className="footer-note">{t("音乐库还在生长。")}<span>{t("导入你的音乐，开启专属旅程。")}</span></footer>}
+          </div>
         </div>
       </section>
 
-      <div className="player-wrap"><GlassSurface solid={solid} className="player-bar">
-        <div className="now-playing"><button ref={expandButton} className={`cover now-cover expand-player ${current.art}`} aria-label={t(mini.mini ? "返回完整窗口" : immersive ? "收起封面" : "展开正在播放")} aria-expanded={immersive && !mini.mini} onClick={mini.mini ? () => void exitMini() : immersive ? closeNowPlaying : openNowPlaying}><ChevronUp size={20} aria-hidden="true" /></button><div className="now-copy"><strong>{current.title}</strong><small>{player.loading ? t('正在准备音乐…') : player.restored ? t('已恢复，点击播放继续') : current.artist}</small></div><button className={`like-button ${liked ? 'liked' : ''}`} aria-label={t("喜欢当前歌曲")} onClick={() => void likeCurrent()}><Heart size={16} fill={liked ? 'currentColor' : 'none'} /></button></div>
-        <div className="player-center"><div className="transport"><button aria-label={t("上一首")} onClick={() => skip(-1)}><SkipBack size={16} fill="currentColor" /></button><GlassPlayButton solid={solid} loading={player.loading} disabled={isDesktop() && !player.current} label={t(playing ? '暂停' : '播放')} onClick={player.toggle}>{playing ? <Pause fill="currentColor" /> : <Play fill="currentColor" />}</GlassPlayButton><button aria-label={t("下一首")} onClick={() => skip(1)}><SkipForward size={16} fill="currentColor" /></button></div><PlaybackTimeline clock={player.clock} onSeek={player.seek} disabled={player.loading || (isDesktop() && !player.current)} /></div>
-        <div className="player-right"><button className="icon-button" aria-label={t("歌词")} aria-pressed={active === '歌词'} onClick={() => fullWindowAction(() => setActive(active === '歌词' ? '首页' : '歌词'))}><Mic2 size={17} /></button><button className="icon-button queue-button" data-playback-mode={playbackMode} aria-label={t("播放队列")} onClick={() => fullWindowAction(() => setQueueOpen(true))}><ListMusic size={17} /></button><VolumeControls volume={volume} solid={solid} /><button className={`icon-button ${player.sleepTimer?.remainingMs != null ? 'sleep-timer-active' : ''}`} aria-label={t("音频设置")} onClick={() => fullWindowAction(() => setAudioOpen(true))}><SlidersHorizontal size={17} /></button></div>
+      <div className="player-wrap"><GlassSurface solid={solid} finish="regular" lens="capsule" className="player-bar">
+        <div className="now-playing"><button ref={expandButton} className={`cover now-cover expand-player ${current.art}`} aria-label={t(mini.mini ? "返回完整窗口" : immersive ? "收起封面" : "展开正在播放")} aria-expanded={immersive && !mini.mini} onClick={mini.mini ? () => void exitMini() : immersive ? closeNowPlaying : openNowPlaying}><ChevronUp size={18} aria-hidden="true" /></button><div className="now-copy"><strong>{current.title}</strong><small>{player.loading ? t('正在准备音乐…') : player.restored ? t('已恢复，点击播放继续') : current.artist}</small></div><button className={`like-button ${liked ? 'liked' : ''}`} aria-label={t("喜欢当前歌曲")} aria-pressed={liked} onClick={() => void likeCurrent()}><Heart size={16} fill={liked ? 'currentColor' : 'none'} /></button></div>
+        <div className="player-center"><div className="transport"><button className="transport-skip" aria-label={t("上一首")} onClick={() => skip(-1)}><SkipBack size={18} fill="currentColor" /></button><GlassPlayButton solid={solid} loading={player.loading} disabled={isDesktop() && !player.current} label={t(playing ? '暂停' : '播放')} onClick={player.toggle}>{playing ? <Pause fill="currentColor" /> : <Play fill="currentColor" className="play-glyph" />}</GlassPlayButton><button className="transport-skip" aria-label={t("下一首")} onClick={() => skip(1)}><SkipForward size={18} fill="currentColor" /></button></div><PlaybackTimeline clock={player.clock} onSeek={player.seek} disabled={player.loading || (isDesktop() && !player.current)} /></div>
+        <div className="player-right"><button className="icon-button" aria-label={t("歌词")} aria-pressed={active === '歌词'} title={t('歌词')} onClick={() => fullWindowAction(() => setActive(active === '歌词' ? '首页' : '歌词'))}><Mic2 size={16} /></button><button className="icon-button queue-button" data-playback-mode={playbackMode} aria-label={t("播放队列")} title={t('播放队列')} onClick={() => fullWindowAction(() => setQueueOpen(true))}><ListMusic size={16} /></button><VolumeControls volume={volume} solid={solid} /><button className={`icon-button ${player.sleepTimer?.remainingMs != null ? 'sleep-timer-active' : ''}`} aria-label={t("音频设置")} title={t('音频设置')} onClick={() => fullWindowAction(() => setAudioOpen(true))}><SlidersHorizontal size={16} /></button></div>
       </GlassSurface></div>
       {player.error && <div role="alert" className="player-error"><span>{t("播放失败：")}{player.error}</span><button onClick={player.retrySelection}>{t("重试")}</button></div>}
       {mini.error && <div role="alert" className="mini-window-error">{t("窗口操作失败，请重试")}<small>{mini.error}</small><button onClick={() => void exitMini()}>{t("返回完整窗口")}</button></div>}
@@ -295,13 +316,17 @@ export default function App() {
       </GlassModal>
       <GlassModal solid={solid} open={appearanceOpen} onOpenChange={setAppearanceOpen} title={t("光影，随音乐流动")}>
         <p className="modal-intro">{t("干净的底色，鲜明的封面。只留一角微光，让音乐透过玻璃。")}</p>
-        <div className="theme-options" role="group" aria-label={t('底色')}>
+        <div className="material-preview"><span className="preview-art" /><GlassSurface solid={solid} finish="regular" lens="capsule" className="preview-lens"><Waves size={22} /><span>{t(solid ? '安静的纯色' : '通透的液态玻璃')}</span></GlassSurface></div>
+        <div className="setting-row"><span>{t('底色')}</span><div className="segmented theme-options" role="group" aria-label={t('底色')}>
           <button aria-pressed={colorTheme === 'dark'} onClick={() => selectColorTheme('dark')}>{t('深色')}</button>
           <button aria-pressed={colorTheme === 'light'} onClick={() => selectColorTheme('light')}>{t('浅色')}</button>
-        </div>
+        </div></div>
+        <div className="setting-row"><span>{t('材质')}</span><div className="segmented" role="group" aria-label={t('材质')}>
+          <button aria-pressed={!solid} disabled={reducedEffects} onClick={() => { if (solid) toggleAppearance() }}>{t('液态玻璃', 'Liquid Glass')}</button>
+          <button aria-pressed={solid} disabled={reducedEffects} onClick={() => { if (!solid) toggleAppearance() }}>{t('纯色', 'Solid')}</button>
+        </div></div>
         <UpdateSettings solid={solid} updates={updates} />
-        <div className="material-preview"><span className="preview-art" /><GlassSurface solid={solid} className="preview-lens"><Waves size={28} /><span>{t(solid ? '安静的纯色' : '通透的液态玻璃')}</span></GlassSurface></div>
-        <div className="material-options"><GlassAction solid={solid} disabled={reducedEffects} icon={<Sparkles />} onClick={toggleAppearance}>{t(solid ? '切换液态玻璃' : '切换纯色')}</GlassAction><GlassAction solid={solid} icon={<Check />} onClick={() => setAppearanceOpen(false)}>{t("就这样听")}</GlassAction></div>
+        <div className="material-options"><GlassAction solid={solid} disabled={reducedEffects} icon={<Sparkles />} onClick={toggleAppearance}>{t(solid ? '切换液态玻璃' : '切换纯色')}</GlassAction><GlassAction solid={solid} className="primary-action" icon={<Check />} onClick={() => setAppearanceOpen(false)}>{t("就这样听")}</GlassAction></div>
       </GlassModal>
     </main>
   )

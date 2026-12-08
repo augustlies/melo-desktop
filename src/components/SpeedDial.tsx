@@ -1,9 +1,8 @@
 import { useEffect, useRef, useState } from 'react'
 import { ArrowLeft, ArrowRight, Pin, Play, X } from 'lucide-react'
 import * as ipc from '../lib/ipc'
-import { GlassSurface } from './glass/GlassSurface'
 
-export function SpeedDial({ onOpen, onPreview, solid, english = false }: { onOpen: (id: string) => void; onPreview: (index: number) => void; solid: boolean; english?: boolean }) {
+export function SpeedDial({ onOpen, onPreview, english = false }: { onOpen: (id: string) => void; onPreview: (index: number) => void; solid: boolean; english?: boolean }) {
   const [lists, setLists] = useState<ipc.LibraryPlaylist[]>([])
   const [editing, setEditing] = useState(false)
   const [busy, setBusy] = useState(false)
@@ -35,7 +34,7 @@ export function SpeedDial({ onOpen, onPreview, solid, english = false }: { onOpe
   }
   return <section className="section-block speed-section">
     <div className="section-heading"><div><span className="kicker">SPEED DIAL</span><h2>{english ? 'Always within reach' : '常听常新'}</h2></div><button className="text-button" aria-expanded={editing} onClick={() => setEditing(value => !value)}><Pin size={14} />{english ? 'Manage pins' : '管理固定'}</button></div>
-    <div className="speed-dial">{preview && ['晚风收藏', 'Midnight City', '慢慢喜欢你', 'Afterglow'].map((name, index) => <button className="dial-card" key={name} onClick={() => onPreview(index)}><span className={`cover dial-cover ${['art-sunset', 'art-city', 'art-flower', 'art-ocean'][index]}`}><span className="cover-index">0{index + 1}</span><GlassSurface solid={solid} className="cover-play" aria-hidden="true"><Play size={16} fill="currentColor" /></GlassSurface></span><span className="dial-copy"><strong>{name}</strong><small>{english ? 'Preview playlist' : '预览歌单'}</small></span></button>)}{pinned.map((list, index) => <div className="dial-card" key={list.id}>
+    <div className="speed-dial">{preview && ['晚风收藏', 'Midnight City', '慢慢喜欢你', 'Afterglow'].map((name, index) => <button className="dial-card" key={name} onClick={() => onPreview(index)}><span className={`cover dial-cover ${['art-sunset', 'art-city', 'art-flower', 'art-ocean'][index]}`}><span className="cover-index">0{index + 1}</span><span className="cover-play" aria-hidden="true"><Play size={16} fill="currentColor" /></span></span><span className="dial-copy"><strong>{name}</strong><small>{english ? 'Preview playlist' : '预览歌单'}</small></span></button>)}{pinned.map((list, index) => <div className="dial-card" key={list.id}>
       <button className="dial-open" onClick={() => onOpen(list.id)}><span className={`cover dial-cover ${['art-sunset', 'art-city', 'art-flower', 'art-ocean'][index % 4]}`}><span className="cover-index">0{index + 1}</span><Pin size={22} /></span><span className="dial-copy"><strong>{list.name}</strong><small>{list.count} {english ? 'tracks' : '首'}</small></span></button>
       {editing && <div className="dial-actions"><button aria-label={`${english ? 'Move left' : '左移'} ${list.name}`} disabled={busy || index === 0} onClick={() => move(index, -1)}><ArrowLeft size={14} /></button><button aria-label={`${english ? 'Move right' : '右移'} ${list.name}`} disabled={busy || index === pinned.length - 1} onClick={() => move(index, 1)}><ArrowRight size={14} /></button><button aria-label={`${english ? 'Unpin' : '取消固定'} ${list.name}`} disabled={busy} onClick={() => void save(pinned.filter(item => item.id !== list.id).map(item => item.id))}><X size={14} /></button></div>}
     </div>)}</div>

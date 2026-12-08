@@ -1,10 +1,129 @@
-@import url('https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Noto+Sans+SC:wght@400;500;600;700&display=swap');
+@import '@fontsource-variable/inter';
 @import 'tailwindcss';
 
-:root { --error:#ffaca1;--canvas:#080a09;--surface:#111513;--text:#fafcfb;--muted:#adb6b1;--faint:#8b9690;--green:#b2f4d3;--accent:var(--palette-dark,#b2f4d3);--line:#ffffff1c;--hover:#ffffff09; font-family: 'DM Sans', 'Noto Sans SC', sans-serif; color:var(--text);background:var(--canvas);font-synthesis: none; text-rendering: optimizeLegibility; font-smooth: always; font-optical-sizing: auto; font-weight: 400; }
-html[data-theme='light'] { --error:#a6241f;--canvas:#ffffff;--surface:#f4f7f5;--text:#101813;--muted:#526259;--faint:#65766b;--green:#176345;--accent:var(--palette-light,#176345);--line:#102b1b24;--hover:#102b1b08; }
+/* ───────────────────────────── Design tokens ─────────────────────────────
+   Neutral canvas + full-colour artwork + a thin layer of glass controls.
+   Spacing: 4px rhythm. Radii: 8 artwork-small · 12 controls · 16 cards ·
+   22 panels · 28 sheets · 999 capsules. Type: 34/28/20/15/13/12/11.
+   ───────────────────────────────────────────────────────────────────────── */
+:root {
+  font-family: 'Inter Variable', -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Segoe UI Variable Text', 'Segoe UI',
+    'PingFang SC', 'Microsoft YaHei UI', 'Noto Sans SC', 'Noto Sans CJK SC', sans-serif;
+  font-feature-settings: 'cv11', 'ss01', 'ss03';
+  font-synthesis: none; text-rendering: optimizeLegibility;
+  -webkit-font-smoothing: antialiased;
+
+  --space-1: 4px; --space-2: 8px; --space-3: 12px; --space-4: 16px; --space-5: 20px; --space-6: 24px; --space-8: 32px; --space-10: 40px;
+  --radius-art-sm: 8px; --radius-control: 12px; --radius-card: 16px; --radius-panel: 22px; --radius-sheet: 28px;
+  --sidebar-width: 244px; --window-inset: 10px; --topbar-height: 64px; --capsule-height: 76px;
+
+  --ease: cubic-bezier(.2, .8, .2, 1);
+  --ease-in-out: cubic-bezier(.65, 0, .35, 1);
+  /* Critically-damped-ish spring (≈ stiffness 260, damping 22). */
+  --spring: linear(0, .009, .035 2.1%, .141 4.4%, .281 6.7%, .723 12.9%, .938 16.7%, 1.017 19.4%, 1.067, 1.099 24.3%, 1.108 26%, 1.103, 1.085 30.8%, 1.027 37.4%, 1.002 41%, .987 45.3%, .986 49.3%, .998 57.4%, 1.002 67.5%, 1);
+
+  /* Dark (default) */
+  --canvas: #0b0b0d;
+  --surface: #1a1a1e;
+  --surface-2: #232328;
+  --text: #f5f5f7;
+  --muted: #a1a1aa;
+  --faint: #71717a;
+  --line: rgb(255 255 255 / .07);
+  --line-strong: rgb(255 255 255 / .12);
+  --hover: rgb(255 255 255 / .055);
+  --fill: rgb(255 255 255 / .08);
+  --fill-hover: rgb(255 255 255 / .13);
+  --fill-lip: rgb(255 255 255 / .06);
+  --error: #ff8a80;
+  --focus: color-mix(in srgb, var(--accent) 70%, white);
+  --accent: var(--palette-dark, #8fe3bc);
+  --on-accent: #07140d;
+  --green: #8fe3bc;
+  --scrim: rgb(0 0 0 / .42);
+  --range-track: rgb(255 255 255 / .16);
+  --range-fill: #fff;
+
+  /* Glass — dark */
+  --clear-tint: rgb(255 255 255 / .07);
+  --clear-tint-hover: rgb(255 255 255 / .13);
+  --clear-blur: 3px;
+  --clear-saturate: 1.9;
+  --clear-brightness: 1.06;
+  --regular-tint: rgb(30 30 34 / .4);
+  --regular-blur: 12px;
+  --regular-saturate: 1.9;
+  --regular-brightness: .92;
+  --sheet-tint: rgb(28 28 32 / .74);
+  --select-tint: color-mix(in srgb, var(--accent) 18%, rgb(255 255 255 / .07));
+  --select-solid: rgb(255 255 255 / .09);
+  --glass-sheen: rgb(255 255 255 / .07);
+  --glass-lip: rgb(255 255 255 / .32);
+  --glass-bounce: rgb(255 255 255 / .08);
+  --glass-glow: rgb(255 255 255 / .04);
+  --glass-outline: rgb(0 0 0 / .45);
+  --glass-lift: 0 12px 32px -10px rgb(0 0 0 / .55), 0 2px 6px -2px rgb(0 0 0 / .3);
+  --rim-hot: rgb(255 255 255 / .55);
+  --rim-cool: rgb(255 255 255 / .07);
+  --rim-warm: rgb(255 255 255 / .28);
+  --play-fill: rgb(255 255 255 / .92);
+  --play-fill-hover: #fff;
+  --play-ink: #0b0b0d;
+
+  color: var(--text);
+  background: var(--canvas);
+  color-scheme: dark;
+}
+
+html[data-theme='light'] {
+  --canvas: #f5f5f3;
+  --surface: #ffffff;
+  --surface-2: #ececea;
+  --text: #111113;
+  --muted: #5d5d66;
+  --faint: #8a8a93;
+  --line: rgb(0 0 0 / .07);
+  --line-strong: rgb(0 0 0 / .11);
+  --hover: rgb(0 0 0 / .04);
+  --fill: rgb(0 0 0 / .05);
+  --fill-hover: rgb(0 0 0 / .085);
+  --fill-lip: rgb(255 255 255 / .7);
+  --error: #b42318;
+  --accent: var(--palette-light, #18744d);
+  --on-accent: #fff;
+  --green: #18744d;
+  --scrim: rgb(20 20 24 / .18);
+  --range-track: rgb(0 0 0 / .12);
+  --range-fill: #111113;
+
+  --clear-tint: rgb(255 255 255 / .32);
+  --clear-tint-hover: rgb(255 255 255 / .55);
+  --clear-saturate: 1.8;
+  --clear-brightness: 1.04;
+  --regular-tint: rgb(255 255 255 / .5);
+  --regular-saturate: 1.8;
+  --regular-brightness: 1.06;
+  --sheet-tint: rgb(250 250 250 / .76);
+  --select-tint: color-mix(in srgb, var(--accent) 10%, rgb(255 255 255 / .75));
+  --select-solid: rgb(0 0 0 / .06);
+  --glass-sheen: rgb(255 255 255 / .35);
+  --glass-lip: rgb(255 255 255 / .95);
+  --glass-bounce: rgb(255 255 255 / .5);
+  --glass-glow: rgb(255 255 255 / .3);
+  --glass-outline: rgb(0 0 0 / .08);
+  --glass-lift: 0 12px 30px -12px rgb(20 20 40 / .22), 0 2px 6px -2px rgb(20 20 40 / .1);
+  --rim-hot: rgb(255 255 255 / 1);
+  --rim-cool: rgb(255 255 255 / .4);
+  --rim-warm: rgb(255 255 255 / .8);
+  --play-fill: rgb(17 17 19 / .9);
+  --play-fill-hover: #111113;
+  --play-ink: #fff;
+  color-scheme: light;
+}
+
 * { box-sizing: border-box; }
-body { margin: 0; min-width: 900px; min-height: 100vh; }
+body { margin: 0; min-width: 900px; min-height: 100vh; overflow: hidden; }
 button { font: inherit; color: inherit; cursor: pointer; }
-button:focus-visible { outline: 2px solid #c6e3ce; outline-offset: 3px; }
-::selection { color: #142019; background: #b4d4c0; }
+input, textarea, select { font: inherit; }
+:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+::selection { color: var(--on-accent); background: var(--accent); }

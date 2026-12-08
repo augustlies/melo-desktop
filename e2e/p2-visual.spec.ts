@@ -75,7 +75,7 @@ test('persistent Speed Dial, HCT worker and 2000-track contained scrolling', asy
   await expect(page.getByRole('group', { name: 'Long Library 2000 - Melo Studio 19', exact: true })).toBeVisible()
   await expect(page.locator('.app-shell')).not.toHaveAttribute('data-scrolling')
   await expect(page.locator('.player-bar')).toBeInViewport()
-  expect(await page.locator('.content-scroll [data-glisse-backdrop]').count()).toBe(0)
+  expect(await page.locator('.content-scroll .glass').count()).toBe(0)
   await page.screenshot({ path: 'docs/screenshots/p2-library-2000-fixture.png' })
   await page.getByLabel('筛选曲库').fill('Long Library 0314')
   await expect(page.getByRole('group', { name: /Long Library 0314/ })).toBeVisible()

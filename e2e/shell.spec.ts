@@ -7,7 +7,7 @@ test('home shell, glass control and persistent solid fallback', async ({ page })
   await expect(page.getByRole('heading', { name: '让音乐，慢下来。' })).toBeVisible()
   await expect(page.getByRole('button', { name: '暂停', exact: true })).toHaveClass(/glass-play-button/)
   await expect(page.getByRole('button', { name: '关闭窗口' })).toBeDisabled()
-  expect(await page.locator('.content-scroll [data-glisse-backdrop]').count()).toBe(0)
+  expect(await page.locator('.content-scroll .glass').count()).toBe(0)
   await page.screenshot({ path: 'docs/screenshots/p0-home-glass.png' })
 
   await page.getByRole('button', { name: '纯色模式' }).click()
@@ -80,7 +80,7 @@ test('liquid glass optics, cover hover, queue dialog and appearance fallback', a
   await expect(capsule).toHaveCSS('backdrop-filter', 'none')
   await appearance.getByRole('button', { name: '就这样听' }).click()
   await page.screenshot({ path: 'docs/screenshots/glass-solid.png' })
-  expect(await page.locator('.content-scroll [data-glisse-backdrop]').count()).toBe(0)
+  expect(await page.locator('.content-scroll .glass').count()).toBe(0)
   expect(errors).toEqual([])
 })
 

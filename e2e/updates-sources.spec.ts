@@ -32,7 +32,7 @@ test('prepared update notice, saved opt-out and private source forms with simula
   await expect(page.getByLabel('自动下载更新')).not.toBeChecked()
   await expect(page.getByRole('button', { name: '重启更新' })).not.toBeAttached()
   await page.screenshot({ path: 'docs/screenshots/p2-update-settings.png' })
-  await page.getByRole('dialog').getByRole('button', { name: 'Close', exact: true }).click()
+  await page.getByRole('dialog').getByRole('button', { name: '关闭', exact: true }).click()
   await page.reload()
   await expect(page.getByRole('button', { name: '重启更新' })).not.toBeAttached()
   await page.getByRole('button', { name: '账号', exact: true }).click()
