@@ -167,32 +167,32 @@ impl PlayerHandle {
                                     worker_generation.clone(),
                                     completion.clone(),
                                     move || {
-                                        let bytes = match command {
+                                        let mut audio = match command {
                                             PlayerCommand::LoadUrl(url, headers) => {
-                                                super::stream::download_with_headers(
+                                                super::stream::decode_with_headers(
                                                     &url,
                                                     headers,
                                                     loading_generation.clone(),
                                                     expected,
                                                 )
-                                                .map_err(|e| e.to_string())?
+                                                .map_err(|error| error.to_string())?
                                             }
                                             PlayerCommand::LoadPrivate { app_data, identity } => {
-                                                crate::sources::selfhost::download(
+                                                let bytes = crate::sources::selfhost::download(
                                                     &app_data,
                                                     &identity,
                                                     loading_generation.clone(),
                                                     expected,
-                                                )?
+                                                )?;
+                                                decoder::decode_cancellable(
+                                                    std::io::Cursor::new(bytes),
+                                                    loading_generation.clone(),
+                                                    expected,
+                                                )
+                                                .map_err(|error| error.to_string())?
                                             }
                                             _ => unreachable!(),
                                         };
-                                        let mut audio = decoder::decode_cancellable(
-                                            std::io::Cursor::new(bytes),
-                                            loading_generation.clone(),
-                                            expected,
-                                        )
-                                        .map_err(|error| error.to_string())?;
                                         audio.loudness = dsp::analyze(&audio, None, &|| {
                                             loading_generation.load(Ordering::Acquire) != expected
                                         })?;
@@ -1142,22 +1142,55 @@ mod tests {
         let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
         let address = listener.local_addr().unwrap();
         let server = thread::spawn(move || {
-            let (mut socket, _) = listener.accept().unwrap();
-            socket
-                .set_read_timeout(Some(Duration::from_secs(3)))
-                .unwrap();
-            let mut request = Vec::new();
-            let mut byte = [0];
-            while !request.ends_with(b"\r\n\r\n") {
-                socket.read_exact(&mut byte).unwrap();
-                request.push(byte[0]);
-            }
-            let request = String::from_utf8(request).unwrap().to_ascii_lowercase();
-            assert!(request.contains("referer: https://www.bilibili.com/"));
-            assert!(!request.contains("authorization:"));
+            listener.set_nonblocking(true).unwrap();
             let body = include_bytes!("../../tests/fixtures/tone.webm");
-            write!(socket, "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nContent-Type: audio/webm\r\nConnection: close\r\n\r\n", body.len()).unwrap();
-            socket.write_all(body).unwrap();
+            let mut requests = 0;
+            let mut last_request = Instant::now();
+            while requests == 0 || last_request.elapsed() < Duration::from_millis(300) {
+                let (mut socket, _) = match listener.accept() {
+                    Ok(connection) => connection,
+                    Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {
+                        thread::sleep(Duration::from_millis(5));
+                        continue;
+                    }
+                    Err(error) => panic!("accept stream fixture request: {error}"),
+                };
+                requests += 1;
+                last_request = Instant::now();
+                socket
+                    .set_read_timeout(Some(Duration::from_secs(3)))
+                    .unwrap();
+                let mut request = Vec::new();
+                let mut byte = [0];
+                while !request.ends_with(b"\r\n\r\n") {
+                    socket.read_exact(&mut byte).unwrap();
+                    request.push(byte[0]);
+                }
+                let request = String::from_utf8(request).unwrap().to_ascii_lowercase();
+                assert!(request.contains("referer: https://www.bilibili.com/"));
+                assert!(!request.contains("authorization:"));
+                let range = request.lines().find_map(|line| {
+                    let value = line.strip_prefix("range: bytes=")?;
+                    let (start, end) = value.split_once('-')?;
+                    Some((start.parse::<usize>().ok()?, end.parse::<usize>().ok()))
+                });
+                let (start, end) = range
+                    .map(|(start, end)| (start, end.unwrap_or(body.len() - 1).min(body.len() - 1)))
+                    .unwrap_or((0, body.len() - 1));
+                assert!(start <= end && end < body.len());
+                if range.is_some() {
+                    write!(
+                        socket,
+                        "HTTP/1.1 206 Partial Content\r\nContent-Range: bytes {start}-{end}/{}\r\n",
+                        body.len()
+                    )
+                    .unwrap();
+                } else {
+                    socket.write_all(b"HTTP/1.1 200 OK\r\n").unwrap();
+                }
+                write!(socket, "Content-Length: {}\r\nContent-Type: audio/webm\r\nAccept-Ranges: bytes\r\nConnection: close\r\n\r\n", end - start + 1).unwrap();
+                socket.write_all(&body[start..=end]).unwrap();
+            }
         });
         let output = TestOutput(Arc::default());
         let player = PlayerHandle::with_output(move || Ok(output.clone()));

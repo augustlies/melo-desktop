@@ -1,0 +1,33 @@
+{
+  "version": "0.1.19",
+  "source": "synthetic localhost HTTP fixtures and isolated Linux native audio acceptance",
+  "remoteStream": {
+    "test": "audio::engine::tests::http_webm_load_preserves_referer_and_is_not_cancelled_by_pause",
+    "assertions": [
+      "WebM is decoded directly from a seekable stream-download source",
+      "allowlisted Referer reaches the media request",
+      "Authorization is not forwarded",
+      "pause does not invalidate the active loading generation",
+      "HTTP Range requests are served by the synthetic fixture"
+    ]
+  },
+  "bounds": {
+    "prefetchBytes": 524288,
+    "compressedBytes": 536870912,
+    "decodedPcmBytes": 536870912,
+    "oversizedAdvertisedLengthRejectedBeforeBody": true,
+    "generationCancellationAndRequestDeadline": true
+  },
+  "nativeAudio": {
+    "driver": "pnpm test:audio",
+    "privatePulseAudioNullSink": true,
+    "fixtures": ["FLAC", "MP3", "Ogg Opus", "WebM Opus"],
+    "gaplessSilentFrames": 0,
+    "volumeMaximumRampStep": 0.00064087
+  },
+  "limitations": [
+    "Synthetic HTTP fixtures do not prove live YouTube Music or Bilibili availability.",
+    "The WebM DiscardPadding metadata pass still runs before decode and can scan to the end of the container.",
+    "Windows installation, WASAPI and physical listening remain owner verification."
+  ]
+}

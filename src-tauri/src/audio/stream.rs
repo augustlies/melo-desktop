@@ -1,5 +1,5 @@
 use std::{
-    io::{Read, Take},
+    io::{Read, Seek, SeekFrom, Take},
     sync::{
         atomic::{AtomicBool, AtomicU64, Ordering},
         Arc,
@@ -10,9 +10,12 @@ use std::{
 
 use stream_download::{
     http::{reqwest::Client, HttpStream},
+    source::SourceStream,
     storage::temp::TempStorageProvider,
     Settings, StreamDownload,
 };
+use symphonia::core::io::MediaSource;
+use tokio_util::sync::CancellationToken;
 use url::Url;
 
 const MAX_AUDIO_BYTES: u64 = 512 * 1024 * 1024;
@@ -35,6 +38,87 @@ pub enum StreamError {
     Cancelled,
     #[error("audio stream request timed out")]
     Timeout,
+    #[error("audio stream decode failed: {0}")]
+    Decode(String),
+}
+
+/// A stream-download reader exposed as Symphonia's seekable media source. The
+/// decoder reads only the ranges it needs; the download task continues in the
+/// background and is cancelled when the generation changes or the source is
+/// dropped. The mutex is only the adapter required by MediaSource's Sync bound;
+/// no player-engine lock is held while reading or waiting for network bytes.
+struct ProgressiveSource {
+    reader: std::sync::Mutex<StreamDownload<TempStorageProvider>>,
+    cancellation: CancellationToken,
+    timed_out: Arc<AtomicBool>,
+    too_large: Arc<AtomicBool>,
+    watcher_done: Arc<AtomicBool>,
+    watcher: Option<thread::JoinHandle<()>>,
+}
+
+impl Read for ProgressiveSource {
+    fn read(&mut self, buffer: &mut [u8]) -> std::io::Result<usize> {
+        if buffer.is_empty() {
+            return Ok(0);
+        }
+        let mut reader = self
+            .reader
+            .lock()
+            .map_err(|_| std::io::Error::other("stream reader lock poisoned"))?;
+        let position = reader.stream_position()?;
+        if position >= MAX_AUDIO_BYTES {
+            self.too_large.store(true, Ordering::Release);
+            return Err(std::io::Error::other(
+                "audio stream exceeds configured limit",
+            ));
+        }
+        let length = buffer.len().min((MAX_AUDIO_BYTES - position) as usize);
+        reader.read(&mut buffer[..length])
+    }
+}
+
+impl Seek for ProgressiveSource {
+    fn seek(&mut self, position: SeekFrom) -> std::io::Result<u64> {
+        let mut reader = self
+            .reader
+            .lock()
+            .map_err(|_| std::io::Error::other("stream reader lock poisoned"))?;
+        let target = match position {
+            SeekFrom::Start(position) => position,
+            SeekFrom::Current(delta) => reader.stream_position()?.saturating_add_signed(delta),
+            SeekFrom::End(delta) => reader
+                .content_length()
+                .ok_or_else(|| std::io::Error::other("stream length is unknown"))?
+                .saturating_add_signed(delta),
+        };
+        if target > MAX_AUDIO_BYTES {
+            self.too_large.store(true, Ordering::Release);
+            return Err(std::io::Error::other(
+                "audio stream exceeds configured limit",
+            ));
+        }
+        reader.seek(SeekFrom::Start(target))
+    }
+}
+
+impl MediaSource for ProgressiveSource {
+    fn is_seekable(&self) -> bool {
+        true
+    }
+
+    fn byte_len(&self) -> Option<u64> {
+        self.reader.lock().ok()?.content_length()
+    }
+}
+
+impl Drop for ProgressiveSource {
+    fn drop(&mut self) {
+        self.cancellation.cancel();
+        self.watcher_done.store(true, Ordering::Release);
+        if let Some(watcher) = self.watcher.take() {
+            let _ = watcher.join();
+        }
+    }
 }
 
 /// Validate an ephemeral provider URL before any network access. Signed URLs may
@@ -88,6 +172,142 @@ pub fn download_with_headers(
         REQUEST_TIMEOUT,
         headers,
     ))
+}
+
+/// Decode directly from the bounded stream-download source. Unlike the legacy
+/// byte-vector helper, this starts Symphonia as soon as the requested probe and
+/// packet ranges are available and never materializes a second full-track copy.
+pub fn decode_with_headers(
+    value: &str,
+    headers: std::collections::BTreeMap<String, String>,
+    generation: Arc<AtomicU64>,
+    expected: u64,
+) -> Result<crate::audio::decoder::DecodedAudio, StreamError> {
+    if generation.load(Ordering::Acquire) != expected {
+        return Err(StreamError::Cancelled);
+    }
+    let url = validate_audio_url(value)?;
+    let source = tauri::async_runtime::block_on(open_progressive(
+        url,
+        generation.clone(),
+        expected,
+        CONNECT_TIMEOUT,
+        REQUEST_TIMEOUT,
+        headers,
+    ))?;
+    let timed_out = Arc::clone(&source.timed_out);
+    let too_large = Arc::clone(&source.too_large);
+    let decode_generation = Arc::clone(&generation);
+    let decoded = crate::audio::decoder::decode_cancellable_bounded(
+        source,
+        decode_generation.clone(),
+        expected,
+        512 * 1024 * 1024,
+    );
+    if decode_generation.load(Ordering::Acquire) != expected {
+        return Err(StreamError::Cancelled);
+    }
+    if too_large.load(Ordering::Acquire) {
+        return Err(StreamError::TooLarge);
+    }
+    if timed_out.load(Ordering::Acquire) {
+        return Err(StreamError::Timeout);
+    }
+    decoded.map_err(|error| match error {
+        crate::audio::decoder::DecodeError::Cancelled => StreamError::Cancelled,
+        other => StreamError::Decode(other.to_string()),
+    })
+}
+
+async fn open_progressive(
+    url: Url,
+    generation: Arc<AtomicU64>,
+    expected_generation: u64,
+    connect_timeout: Duration,
+    request_timeout: Duration,
+    headers: std::collections::BTreeMap<String, String>,
+) -> Result<ProgressiveSource, StreamError> {
+    let mut media_headers = stream_download::http::reqwest::header::HeaderMap::new();
+    for (key, value) in headers {
+        if ![
+            "user-agent",
+            "referer",
+            "origin",
+            "accept",
+            "accept-language",
+        ]
+        .contains(&key.to_ascii_lowercase().as_str())
+        {
+            continue;
+        }
+        let name = stream_download::http::reqwest::header::HeaderName::from_bytes(key.as_bytes())
+            .map_err(|_| StreamError::InvalidUrl)?;
+        let value = stream_download::http::reqwest::header::HeaderValue::from_str(&value)
+            .map_err(|_| StreamError::InvalidUrl)?;
+        media_headers.insert(name, value);
+    }
+    let client = Client::builder()
+        .default_headers(media_headers)
+        .connect_timeout(connect_timeout)
+        .timeout(request_timeout)
+        .build()
+        .map_err(|error| StreamError::Initialize(error.to_string()))?;
+    let stream = HttpStream::new(client, url)
+        .await
+        .map_err(|error| StreamError::Initialize(error.to_string()))?;
+    if stream
+        .content_length()
+        .is_some_and(|length| length > MAX_AUDIO_BYTES)
+    {
+        return Err(StreamError::TooLarge);
+    }
+    let too_large = Arc::new(AtomicBool::new(false));
+    let progress_too_large = Arc::clone(&too_large);
+    let reader = StreamDownload::from_stream(
+        stream,
+        TempStorageProvider::new(),
+        Settings::default()
+            .prefetch_bytes(PREFETCH_BYTES)
+            .retry_timeout(RETRY_TIMEOUT)
+            .on_progress(move |_, state, cancellation| {
+                if state.current_chunk.end > MAX_AUDIO_BYTES {
+                    progress_too_large.store(true, Ordering::Release);
+                    cancellation.cancel();
+                }
+            }),
+    )
+    .await
+    .map_err(|error| StreamError::Initialize(error.to_string()))?;
+    let cancellation = reader.cancellation_token();
+    let watcher_done = Arc::new(AtomicBool::new(false));
+    let watcher_finished = Arc::clone(&watcher_done);
+    let watcher_generation = Arc::clone(&generation);
+    let watcher_cancel = cancellation.clone();
+    let timed_out = Arc::new(AtomicBool::new(false));
+    let watcher_timed_out = Arc::clone(&timed_out);
+    let started = std::time::Instant::now();
+    let watcher = thread::spawn(move || {
+        while !watcher_finished.load(Ordering::Acquire) {
+            if watcher_generation.load(Ordering::Acquire) != expected_generation {
+                watcher_cancel.cancel();
+                break;
+            }
+            if started.elapsed() >= request_timeout {
+                watcher_timed_out.store(true, Ordering::Release);
+                watcher_cancel.cancel();
+                break;
+            }
+            thread::sleep(Duration::from_millis(5));
+        }
+    });
+    Ok(ProgressiveSource {
+        reader: std::sync::Mutex::new(reader),
+        cancellation,
+        timed_out,
+        too_large,
+        watcher_done,
+        watcher: Some(watcher),
+    })
 }
 
 #[allow(clippy::too_many_arguments)] // Explicit limits/timeouts are independently injected by transport tests.
@@ -316,6 +536,34 @@ mod tests {
         );
         assert!(matches!(result, Err(StreamError::Timeout)));
         assert!(started.elapsed() < Duration::from_secs(2));
+    }
+
+    #[test]
+    fn progressive_source_rejects_advertised_audio_over_the_compressed_limit() {
+        let listener = TcpListener::bind("127.0.0.1:0").expect("bind oversized fixture");
+        let address = listener.local_addr().expect("fixture address");
+        let server = thread::spawn(move || {
+            let (mut socket, _) = listener.accept().expect("accept request");
+            let mut request = [0; 1024];
+            let _ = socket.read(&mut request);
+            write!(
+                socket,
+                "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                MAX_AUDIO_BYTES + 1
+            )
+            .expect("write oversized headers");
+            let _ = socket.flush();
+        });
+        let result = tauri::async_runtime::block_on(open_progressive(
+            Url::parse(&format!("http://{address}/audio")).expect("fixture URL"),
+            Arc::new(AtomicU64::new(1)),
+            1,
+            Duration::from_secs(1),
+            Duration::from_secs(1),
+            Default::default(),
+        ));
+        assert!(matches!(result, Err(StreamError::TooLarge)));
+        server.join().expect("fixture server");
     }
 
     #[test]
