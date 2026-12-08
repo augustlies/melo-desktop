@@ -1,0 +1,49 @@
+{
+  "version": "0.1.28",
+  "commit": "c8735d261f5d6eee85dd140d1ffb23a8418c52dc",
+  "release": {
+    "run": 48050122658,
+    "conclusion": "success",
+    "url": "https://github.com/augustlies/melo-desktop/releases/tag/v0.1.28"
+  },
+  "verification": {
+    "fromVersion": "0.1.1",
+    "anonymous": true,
+    "installerBytes": 61318682,
+    "sha256": "4c9c392885add2a43362e0a0fe1859bf112f0307c5ced2e2a1d57ce346b6d631",
+    "matchesGitHubAssetDigest": true,
+    "productionSignatureAndVersionBinding": true,
+    "tamperAndVersionForgeryRejected": true,
+    "installed": false,
+    "localAndWindowsReleaseRunner": true
+  },
+  "ci": {
+    "run": 48050122539,
+    "commit": "c8735d261f5d6eee85dd140d1ffb23a8418c52dc",
+    "conclusion": "success",
+    "frontend": "success",
+    "linux": "success",
+    "windows": "success",
+    "linuxRustPassed": 198,
+    "windowsRustPassed": 192,
+    "vitestPassed": 116,
+    "chromiumPassed": 52,
+    "matcherStalledCasesPerPlatform": 8,
+    "matcherCancellationRetryOwnerAndPrecommitRollback": "passed on Linux and Windows",
+    "nativeDesktop": "success",
+    "nativeAudio": "success",
+    "gaplessSilentFrames": 0,
+    "volumeMaxFrameStep": 0.00064087,
+    "linuxNaturalCompletedMs": 46518,
+    "linuxSleepTimerSeconds": 60.203,
+    "vaultSyntheticCookieBytes": 10522
+  },
+  "pending": [
+    "Windows installation/restart",
+    "physical audio listening",
+    "live self-hosted servers and YTM/Bilibili accounts",
+    "OS/keyring and other provider blocking-call preemption",
+    "full OS-vault-to-matcher integration",
+    "first local native UI/backend identity mismatch; unchanged code passed full rerun and remote native CI"
+  ]
+}

@@ -62,6 +62,33 @@
     "foreground resolution cancellation IPC",
     "full OS-vault-to-matcher integration",
     "live server acceptance",
-    "Windows hardware/installation/physical listening"
-  ]
+    "Windows hardware/installation/physical listening",
+    "intermittent native UI/backend identity mismatch seen in first desktop run"
+  ],
+  "nativeRegression": {
+    "driver": "pnpm test:desktop",
+    "returnCode": 0,
+    "outerToolExitCode": 0,
+    "isolation": [
+      "private Xvfb/Openbox",
+      "private D-Bus",
+      "private PulseAudio"
+    ],
+    "manualSkipMs": 3162,
+    "naturalCompletedMs": 46505,
+    "sleepTimerSeconds": 60.126,
+    "restoredQueueTracks": 30,
+    "restoredPausedPositionMs": 12000,
+    "freshListeningAfterRestartMs": 501,
+    "restoredMetadataTables": 11,
+    "scope": "Local synthetic playback/window/library regression, separate from matcher HTTP loopback fixtures",
+    "firstRun": {
+      "returnCode": 1,
+      "failure": "Memory fixture did not pause after natural gapless transition",
+      "observedBackendTitle": "Native Radio 02",
+      "observedUiTitle": "Native Radio 42",
+      "rootCause": "unconfirmed; unchanged production code passed complete isolated rerun",
+      "screenshot": "v2-match-cancel-native-first-failure.png"
+    }
+  }
 }
