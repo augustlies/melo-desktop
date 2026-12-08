@@ -710,6 +710,8 @@ mod tests {
     };
 
     fn request(socket: &mut std::net::TcpStream) -> String {
+        // Accepted sockets can inherit a nonblocking listener on Windows.
+        socket.set_nonblocking(false).unwrap();
         socket
             .set_read_timeout(Some(Duration::from_secs(3)))
             .unwrap();
@@ -752,6 +754,7 @@ mod tests {
                             let observed = observed.clone();
                             let stopped = stopped.clone();
                             workers.push(thread::spawn(move || {
+                                socket.set_nonblocking(false).unwrap();
                                 socket.set_read_timeout(Some(Duration::from_secs(1))).unwrap();
                                 let mut headers = Vec::new();
                                 while !headers.ends_with(b"\r\n\r\n") {
@@ -843,9 +846,6 @@ mod tests {
             while !stopped.load(Ordering::Acquire) {
                 match listener.accept() {
                     Ok((mut socket, _)) => {
-                        // Windows accepts inherit the listener's nonblocking
-                        // mode. Read the complete request before polling EOF.
-                        socket.set_nonblocking(false).unwrap();
                         request(&mut socket);
                         write!(socket, "HTTP/1.1 200 OK\r\nContent-Length: 1048576\r\nAccept-Ranges: bytes\r\nConnection: close\r\n\r\nx").unwrap();
                         socket.set_nonblocking(true).unwrap();
@@ -1299,6 +1299,7 @@ mod tests {
             while !server_stop.load(Ordering::Acquire) && std::time::Instant::now() < deadline {
                 match listener.accept() {
                     Ok((mut socket, _)) => {
+                        socket.set_nonblocking(false).unwrap();
                         socket
                             .set_read_timeout(Some(Duration::from_secs(1)))
                             .unwrap();

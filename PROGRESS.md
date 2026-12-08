@@ -14,6 +14,8 @@ Status: IN PROGRESS — 按TASK第二阶段持续打磨至2026-12-20，不写DON
 - **功能已提交推送**：`39113686e1b159fa4270c168ddaf89c4dcdd815b` → origin/main；GitHub API核对 `v0.1.24` tag精确绑定该提交。CI **48015028001** 与签名发行 **48015028114** 已触发，最终结果及匿名公开包验签继续补录；不移动既有tag。
 - **Windows CI实测后修正fixture**：首轮Windows job **147301888653** 的新压力fixture在读请求时返回WSAEWOULDBLOCK **10035**，其173项其他Rust测试通过；Windows accepted socket继承非阻塞listener状态，而Linux未继承。fixture现在在读取完整请求前显式设blocking，再切回非阻塞检测EOF；没有改生产监视器、线程/连接/cache断言或扩大超时。测试修复保持0.1.24/原签名tag，最终CI结果另记。
 - **签名公开发行success**：Windows Release **48015028114**已绿；本机实际匿名0.1.1→0.1.24下载 **61,300,497 bytes**，生产验签/版本绑定与篡改/版本伪造拒绝通过，未运行安装器；SHA-256 `d26283068a154ef4900f18144312b47f77413eb80fbc78734fb0a12a7a4b354d`，GitHub asset digest已核对完全一致；测试fixture修正后fmt/Clippy/180 Rust/Windows MSVC all-targets重跑通过，远端CI最终结果待补录。
+- **测试修复已推送**：`c3dd6df` → origin/main，新CI **48016953491**正在运行；原CI **48015028001** Frontend/Linux均success，Linux逐job证实180 Rust、256次资源回归0线程增量、10522-byte synthetic Cookie/32-byte key真实keyring重启往返、0 gapless静音帧、GTK/drop/多选/11表恢复通过。签名发行runner也已实际匿名下载并验签同一61300497-byte安装包，详见 `docs/releases/v0.1.24-verification.json`；新CI最终结果待补录。
+- **第二轮Windows CI**：新256次压力测试已通过（0.57秒、每轮无残留socket/cache/owner），但旧 `progressive_range_headers_obey_cancellation_and_total_load_deadline` 同样在请求helper报10035。上一处fixture修补覆盖不全；现将blocking设置统一移入共享request helper，并补齐两个自行读取请求的非阻塞listener夹具，保留原超时/断言和生产代码。继续完整本机Rust/Windows编译复查后推送CI，不把首两轮失败隐去。
 - 下一步：核对本轮CI/签名公开发行与匿名实际包验签；后续在engine loading-worker层补交错Load/Stop/错误回退的取消压力回归，保留原load ID与暂停意图。BotGuard/PO-token、可选插件/轻量同步及Windows/live/硬件仍pending，不写DONE。
 
 ## 本轮完成（2026-12-08：第二阶段 0.1.23 远程缺口按需回填）
