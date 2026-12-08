@@ -211,8 +211,7 @@ struct ProgressiveSource {
     cancellation: CancellationToken,
     timed_out: Arc<AtomicBool>,
     too_large: Arc<AtomicBool>,
-    watcher_done: Arc<AtomicBool>,
-    watcher: Option<thread::JoinHandle<()>>,
+    watcher: tokio::task::JoinHandle<()>,
     requests: LoadClient,
     position: u64,
     max_bytes: u64,
@@ -317,10 +316,9 @@ impl Drop for ProgressiveSource {
     fn drop(&mut self) {
         self.requests.cancellation.cancel();
         self.cancellation.cancel();
-        self.watcher_done.store(true, Ordering::Release);
-        if let Some(watcher) = self.watcher.take() {
-            let _ = watcher.join();
-        }
+        // Abort schedules destruction of the monitor on the shared runtime;
+        // never join/sleep on the loading worker while rapidly switching tracks.
+        self.watcher.abort();
     }
 }
 
@@ -433,6 +431,30 @@ async fn open_progressive(
     request_timeout: Duration,
     headers: std::collections::BTreeMap<String, String>,
 ) -> Result<ProgressiveSource, StreamError> {
+    open_progressive_with_storage(
+        max_bytes,
+        url,
+        generation,
+        expected_generation,
+        connect_timeout,
+        request_timeout,
+        headers,
+        TempStorageProvider::new(),
+    )
+    .await
+}
+
+#[allow(clippy::too_many_arguments)] // Isolated resource tests supply their own temporary directory.
+async fn open_progressive_with_storage(
+    max_bytes: u64,
+    url: Url,
+    generation: Arc<AtomicU64>,
+    expected_generation: u64,
+    connect_timeout: Duration,
+    request_timeout: Duration,
+    headers: std::collections::BTreeMap<String, String>,
+    temporary: TempStorageProvider,
+) -> Result<ProgressiveSource, StreamError> {
     let started = std::time::Instant::now();
     if generation.load(Ordering::Acquire) != expected_generation {
         return Err(StreamError::Cancelled);
@@ -493,7 +515,7 @@ async fn open_progressive(
     let reader = StreamDownload::from_stream(
         stream,
         LimitedStorage {
-            temporary: TempStorageProvider::new(),
+            temporary,
             max_bytes,
             too_large: Arc::clone(&too_large),
         },
@@ -509,14 +531,12 @@ async fn open_progressive(
     .await
     .map_err(|error| StreamError::Initialize(error.to_string()))?;
     let cancellation = reader.cancellation_token();
-    let watcher_done = Arc::new(AtomicBool::new(false));
-    let watcher_finished = Arc::clone(&watcher_done);
     let watcher_generation = Arc::clone(&generation);
     let watcher_cancel = cancellation.clone();
     let watcher_timed_out = Arc::clone(&timed_out);
     let watcher_requests = requests.cancellation.clone();
-    let watcher = thread::spawn(move || {
-        while !watcher_finished.load(Ordering::Acquire) {
+    let watcher = tokio::spawn(async move {
+        loop {
             if watcher_generation.load(Ordering::Acquire) != expected_generation {
                 watcher_requests.cancel();
                 watcher_cancel.cancel();
@@ -528,7 +548,13 @@ async fn open_progressive(
                 watcher_cancel.cancel();
                 break;
             }
-            thread::sleep(Duration::from_millis(5));
+            tokio::select! {
+                // A completed download needs no monitor; cached reads still
+                // validate the generation/deadline through LoadClient::check.
+                () = watcher_cancel.cancelled() => break,
+                () = watcher_requests.cancelled() => break,
+                () = tokio::time::sleep(Duration::from_millis(5)) => {},
+            }
         }
     });
     Ok(ProgressiveSource {
@@ -536,8 +562,7 @@ async fn open_progressive(
         cancellation,
         timed_out,
         too_large,
-        watcher_done,
-        watcher: Some(watcher),
+        watcher,
         requests,
         position: 0,
         max_bytes,
@@ -784,6 +809,199 @@ mod tests {
             self.stop.store(true, Ordering::Release);
             self.worker.take().unwrap().join().unwrap();
         }
+    }
+
+    // Run in a child test process: process-wide thread counts otherwise include
+    // unrelated parallel tests. Socket EOF, weak owners and the private cache
+    // directory verify actual cleanup, not just a signalled cancellation token.
+    #[test]
+    fn rapid_remote_loads_release_connections_watchers_and_cache() {
+        const CHILD: &str = "MELO_STREAM_RESOURCE_CHILD";
+        if std::env::var_os(CHILD).is_none() {
+            let status = std::process::Command::new(std::env::current_exe().unwrap())
+                .args(["--exact", "audio::stream::tests::rapid_remote_loads_release_connections_watchers_and_cache", "--nocapture"])
+                .env(CHILD, "1")
+                .status().unwrap();
+            assert!(
+                status.success(),
+                "isolated remote resource regression failed"
+            );
+            return;
+        }
+        const BATCH: usize = 64;
+        const ROUNDS: usize = 4;
+        let cache = tempfile::tempdir().unwrap();
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        listener.set_nonblocking(true).unwrap();
+        let url = Url::parse(&format!("http://{}/audio", listener.local_addr().unwrap())).unwrap();
+        let stop = Arc::new(AtomicBool::new(false));
+        let stopped = stop.clone();
+        let active = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let observed = active.clone();
+        let server = thread::spawn(move || {
+            let mut sockets = Vec::new();
+            while !stopped.load(Ordering::Acquire) {
+                match listener.accept() {
+                    Ok((mut socket, _)) => {
+                        request(&mut socket);
+                        write!(socket, "HTTP/1.1 200 OK\r\nContent-Length: 1048576\r\nAccept-Ranges: bytes\r\nConnection: close\r\n\r\nx").unwrap();
+                        socket.set_nonblocking(true).unwrap();
+                        sockets.push(socket);
+                        observed.fetch_add(1, Ordering::AcqRel);
+                    }
+                    Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => {}
+                    Err(e) => panic!("accept: {e}"),
+                }
+                sockets.retain_mut(|socket| match socket.read(&mut [0; 1]) {
+                    Ok(0) => {
+                        observed.fetch_sub(1, Ordering::AcqRel);
+                        false
+                    }
+                    Err(e)
+                        if matches!(
+                            e.kind(),
+                            std::io::ErrorKind::ConnectionReset
+                                | std::io::ErrorKind::ConnectionAborted
+                        ) =>
+                    {
+                        observed.fetch_sub(1, Ordering::AcqRel);
+                        false
+                    }
+                    Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => true,
+                    other => panic!("unexpected client bytes/close: {other:?}"),
+                });
+                thread::sleep(Duration::from_millis(1));
+            }
+        });
+        let open = |generation| {
+            tauri::async_runtime::block_on(open_progressive_with_storage(
+                MAX_AUDIO_BYTES,
+                url.clone(),
+                generation,
+                1,
+                Duration::from_secs(2),
+                Duration::from_secs(20),
+                Default::default(),
+                TempStorageProvider::new_in(cache.path()),
+            ))
+            .unwrap()
+        };
+        // Warm the shared runtime/client machinery before taking a baseline.
+        drop(open(Arc::new(AtomicU64::new(1))));
+        let wait = |condition: &dyn Fn() -> bool| {
+            let end = std::time::Instant::now() + Duration::from_secs(3);
+            while !condition() {
+                assert!(
+                    std::time::Instant::now() < end,
+                    "resources survived cancellation/drop"
+                );
+                thread::sleep(Duration::from_millis(2));
+            }
+        };
+        wait(&|| active.load(Ordering::Acquire) == 0);
+        #[cfg(target_os = "linux")]
+        let threads_before = std::fs::read_dir("/proc/self/task").unwrap().count();
+        #[cfg(target_os = "linux")]
+        let mut thread_growth = 0;
+        #[cfg(not(target_os = "linux"))]
+        let thread_growth = "not measured on this platform";
+        for round in 0..ROUNDS {
+            let mut sources = Vec::new();
+            let mut owners = Vec::new();
+            for _ in 0..BATCH {
+                let generation = Arc::new(AtomicU64::new(1));
+                owners.push(Arc::downgrade(&generation));
+                let mut source = open(generation);
+                let mut prefix = [0];
+                source.read_exact(&mut prefix).unwrap();
+                assert_eq!(prefix, [b'x']);
+                sources.push(source);
+            }
+            assert_eq!(active.load(Ordering::Acquire), BATCH);
+            assert_eq!(std::fs::read_dir(cache.path()).unwrap().count(), BATCH);
+            #[cfg(target_os = "linux")]
+            {
+                thread_growth = thread_growth.max(
+                    std::fs::read_dir("/proc/self/task")
+                        .unwrap()
+                        .count()
+                        .saturating_sub(threads_before),
+                );
+            }
+            if round % 2 == 0 {
+                for owner in &owners {
+                    owner.upgrade().unwrap().store(2, Ordering::Release);
+                }
+                for source in &mut sources {
+                    assert_eq!(
+                        source.read(&mut [0; 1]).unwrap_err().kind(),
+                        std::io::ErrorKind::Interrupted
+                    );
+                    assert_eq!(
+                        source.seek(SeekFrom::Start(0)).unwrap_err().kind(),
+                        std::io::ErrorKind::Interrupted
+                    );
+                }
+                // Supersession must close stalled bodies even while the old
+                // source is still retained by its decoding worker.
+                wait(&|| {
+                    active.load(Ordering::Acquire) == 0
+                        && sources.iter().all(|source| source.watcher.is_finished())
+                });
+            }
+            drop(sources);
+            wait(&|| {
+                active.load(Ordering::Acquire) == 0
+                    && owners.iter().all(|owner| owner.upgrade().is_none())
+                    && std::fs::read_dir(cache.path()).unwrap().next().is_none()
+            });
+        }
+        stop.store(true, Ordering::Release);
+        server.join().unwrap();
+        println!("Remote cleanup: {} loads, peak {} sockets/cache files, final 0 sockets/cache/owners, OS thread growth {}", BATCH * ROUNDS, BATCH, thread_growth);
+        #[cfg(target_os = "linux")]
+        assert!(
+            thread_growth < 8,
+            "per-load watcher threads grew by {thread_growth}"
+        );
+    }
+
+    #[test]
+    fn completed_download_releases_monitor_but_keeps_cached_reads_fenced() {
+        let url = serve("200 OK", 4, vec![1, 2, 3, 4], Duration::ZERO);
+        let generation = Arc::new(AtomicU64::new(1));
+        let mut source = tauri::async_runtime::block_on(open_progressive(
+            MAX_AUDIO_BYTES,
+            Url::parse(&url).unwrap(),
+            generation.clone(),
+            1,
+            Duration::from_secs(1),
+            Duration::from_secs(3),
+            Default::default(),
+        ))
+        .unwrap();
+        let mut bytes = Vec::new();
+        source.read_to_end(&mut bytes).unwrap();
+        assert_eq!(bytes, [1, 2, 3, 4]);
+        let deadline = std::time::Instant::now() + Duration::from_secs(1);
+        while !source.watcher.is_finished() {
+            assert!(
+                std::time::Instant::now() < deadline,
+                "completed download retained its monitor"
+            );
+            thread::sleep(Duration::from_millis(2));
+        }
+        source.seek(SeekFrom::Start(0)).unwrap();
+        source.read_exact(&mut [0; 4]).unwrap();
+        generation.store(2, Ordering::Release);
+        assert_eq!(
+            source.seek(SeekFrom::Start(0)).unwrap_err().kind(),
+            std::io::ErrorKind::Interrupted
+        );
+        assert_eq!(
+            source.read(&mut [0; 1]).unwrap_err().kind(),
+            std::io::ErrorKind::Interrupted
+        );
     }
 
     #[test]

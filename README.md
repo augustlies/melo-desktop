@@ -275,3 +275,7 @@ See [docs/UPDATES.md](docs/UPDATES.md) for release/key rotation and verification
 0.1.23 在远程 WebM 尾部校验后暂停无关缺口回填，解码器读到缺口时再继续下载。8 MiB Void 合成夹具扫描/闲置只需 2 次请求，含解码回看共 3 次；12,000 帧 PCM 与原始夹具逐样本一致。完整 padding 校验、加载取消和总时限保留；不代表真实上游秒开或 Windows 物理听感验收。
 
 0.1.23 defers unrequested gap downloads after remote WebM tail validation, resuming when the decoder reads a missing range. An 8 MiB Void fixture uses two requests for scan/idle and three including decoder lookbehind, with all 12,000 PCM frames matching the original. Full padding validation, cancellation and the load deadline remain active; live readiness and Windows physical listening remain pending.
+
+0.1.24 将远程加载的取消监视器移到共享异步运行时，切歌时无需等待专用监视线程退出。256 次合成 HTTP 加载回归验证连接关闭、临时缓存删除和任务所有者释放；Linux 的 64 路并发监视器不再增加 64 个系统线程。真实上游与 Windows 物理听感仍待验证。
+
+0.1.24 moves remote-load cancellation monitors onto the shared async runtime, avoiding per-source watcher threads and blocking joins when switching tracks. A 256-load synthetic HTTP regression verifies socket closure, temporary-cache removal and owner release; 64 concurrent monitors no longer add 64 Linux OS threads. Live providers and Windows physical listening remain pending.

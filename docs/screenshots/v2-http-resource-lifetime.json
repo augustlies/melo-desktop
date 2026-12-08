@@ -1,0 +1,60 @@
+{
+  "version": "0.1.24",
+  "environment": "isolated Rust test child, loopback HTTP, private temporary directory; no live providers or audio hardware",
+  "regression": "audio::stream::tests::rapid_remote_loads_release_connections_watchers_and_cache",
+  "loads": 256,
+  "rounds": 4,
+  "concurrent_sources": 64,
+  "before": {
+    "extra_linux_os_threads": 64,
+    "resource_cleanup": "passed",
+    "new_thread_bound_assertion": "failed"
+  },
+  "after": {
+    "extra_linux_os_threads": 0,
+    "socket_eof_while_cancelled_source_retained": true,
+    "zero_sockets_each_round": true,
+    "zero_temporary_files_each_round": true,
+    "all_weak_generation_owners_released_each_round": true,
+    "alternating_actions": [
+      "generation supersession",
+      "drop"
+    ]
+  },
+  "completed_download_regression": "monitor finishes while source retained; cached reads remain available until generation supersession; stale read/seek fail",
+  "limits_unchanged": {
+    "compressed_bytes": 536870912,
+    "pcm_bytes": 536870912,
+    "load_deadline_seconds": 30,
+    "monitor_generation_poll_milliseconds": 5
+  },
+  "pending_owner_verification": [
+    "Windows physical listening and installation/restart",
+    "live provider timing",
+    "real audio hardware"
+  ],
+  "validation": {
+    "rust_passed": 180,
+    "rust_ignored": 2,
+    "vitest_passed": 111,
+    "chromium_passed": 50,
+    "node_passed": 2,
+    "clippy": "passed",
+    "windows_msvc_all_targets": "passed (existing decoration deprecations)",
+    "linux_bundles": [
+      "deb",
+      "rpm"
+    ],
+    "native_desktop_returncode": 0,
+    "native_audio_returncode": 0,
+    "gapless_silent_frames": 0,
+    "volume_max_frame_step": 0.00064087,
+    "natural_completed_ms": 45907,
+    "sleep_timer_seconds": 60.221
+  },
+  "screenshot": {
+    "path": "docs/screenshots/v2-http-resource-native.png",
+    "inspected": true,
+    "scope": "local native UI regression, not HTTP timing evidence"
+  }
+}
