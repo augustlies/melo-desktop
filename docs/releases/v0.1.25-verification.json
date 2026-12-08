@@ -40,5 +40,24 @@
     "linuxNaturalCompletedMs": 46648,
     "linuxSleepTimerSeconds": 60.207,
     "vaultSyntheticCookieBytes": 10522
+  },
+  "followupCi": {
+    "run": 48036660246,
+    "commit": "8036a9b4f38b49014bce3764128291508a32d073",
+    "productionCodeChanged": false,
+    "conclusion": "success",
+    "frontend": "success",
+    "linux": "success",
+    "windows": "success",
+    "linuxRustPassed": 186,
+    "windowsRustPassed": 180,
+    "vitestPassed": 111,
+    "chromiumPassed": 50,
+    "stalledLoadShutdownsPerPlatform": 16,
+    "shutdownSocketAndOwnerRelease": "passed on Linux and Windows",
+    "nativeDesktop": "success",
+    "nativeAudio": "success",
+    "linuxNaturalCompletedMs": 46611,
+    "linuxSleepTimerSeconds": 60.136
   }
 }

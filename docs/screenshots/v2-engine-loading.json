@@ -68,6 +68,17 @@
       "sqlite_tables_restored": 11,
       "screenshot": "v2-engine-loading-native.png",
       "scope": "local UI regression; HTTP/worker behavior asserted separately by Rust fixtures"
+    },
+    "followup_ci": {
+      "run": 48036660246,
+      "commit": "8036a9b4f38b49014bce3764128291508a32d073",
+      "conclusion": "success",
+      "linux_rust_passed": 186,
+      "windows_rust_passed": 180,
+      "stalled_shutdowns_per_platform": 16,
+      "vitest_passed": 111,
+      "chromium_passed": 50,
+      "native_desktop": "passed"
     }
   },
   "limits": "Not Windows installation/audio, live-provider readiness, or physical listening acceptance. Uninterruptible OS/keyring or legacy self-hosted blocking requests can delay the newest foreground task."
